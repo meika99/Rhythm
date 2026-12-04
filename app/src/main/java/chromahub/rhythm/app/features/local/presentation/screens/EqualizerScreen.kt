@@ -5,6 +5,8 @@
 
 package chromahub.rhythm.app.features.local.presentation.screens
 
+import chromahub.rhythm.app.features.local.presentation.screens.equalizer.*
+
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
@@ -86,6 +88,7 @@ import kotlin.system.exitProcess
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsItem
 import chromahub.rhythm.app.shared.presentation.components.common.CollapsibleHeaderScreen
+import chromahub.rhythm.app.features.local.presentation.navigation.Screen
 import chromahub.rhythm.app.shared.presentation.components.common.HeaderAction
 import chromahub.rhythm.app.shared.presentation.components.common.RhythmGroupedMenuContent
 import chromahub.rhythm.app.shared.presentation.components.common.RhythmMenuItem
@@ -710,6 +713,16 @@ fun EqualizerScreen(
                                 val activity = context as? Activity
                                 viewModel.openSystemEqualizer(activity, MainActivity.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL_REQUEST)
                             }
+                        ),
+                        RhythmMenuItem(
+                            title = stringResource(R.string.settings_viper_title),
+                            icon = MaterialSymbolIcon("developer_board", filled = true),
+                            iconContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            onClick = {
+                                showMenu = false
+                                navController.navigate(Screen.TunerViper.route)
+                            }
                         )
                     )
                 )
@@ -1242,6 +1255,7 @@ fun EqualizerScreen(
                         virtualizerCard(Modifier.weight(1f))
                     }
                 }
+
             }
         }
 

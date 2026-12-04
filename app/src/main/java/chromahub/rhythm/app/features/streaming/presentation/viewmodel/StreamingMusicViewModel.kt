@@ -17,6 +17,8 @@ import chromahub.rhythm.app.features.streaming.data.repository.StreamingServiceS
 import chromahub.rhythm.app.features.streaming.data.repository.StreamingServiceSessionRepository
 import chromahub.rhythm.app.features.streaming.di.StreamingMusicModule
 import chromahub.rhythm.app.features.streaming.domain.model.BrowseCategory
+import chromahub.rhythm.app.features.streaming.domain.model.BulkDownloadPlanner
+import chromahub.rhythm.app.features.streaming.domain.model.BulkDownloadProgress
 import chromahub.rhythm.app.features.streaming.domain.model.StreamingAlbum
 import chromahub.rhythm.app.features.streaming.domain.model.StreamingArtist
 import chromahub.rhythm.app.features.streaming.domain.model.StreamingPlaylist
@@ -276,6 +278,11 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
 
     private val _downloadingSongIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadingSongIds: StateFlow<Set<String>> = _downloadingSongIds.asStateFlow()
+
+    /** The running "Download all" of a playlist or album, null while none is running. */
+    private val _bulkDownload = MutableStateFlow<BulkDownloadProgress?>(null)
+    val bulkDownload: StateFlow<BulkDownloadProgress?> = _bulkDownload.asStateFlow()
+    private var bulkDownloadJob: Job? = null
 
     // All provider songs (full catalog exposed by repository)
     private val _allSongs = MutableStateFlow<List<StreamingSong>>(emptyList())
@@ -1015,6 +1022,24 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
     }
     
     /**
+     * Checks if Go mode / streaming service is configured with valid credentials or connection.
+     */
+    fun isConfigured(serviceId: String = appSettings.streamingService.value): Boolean {
+        val normalized = normalizeServiceId(serviceId)
+        val sessionMarkedConnected = serviceSessionRepository.isConnected(normalized)
+        val credentialsExist = providerRepository?.isServiceConnected(normalized) ?: sessionMarkedConnected
+        return credentialsExist || serviceSessionRepository.sessions.value.values.any { it.isConnected }
+    }
+
+    /**
+     * Clears streaming search query and results.
+     */
+    fun clearSearch() {
+        _searchQuery.value = ""
+        _searchResults.value = StreamingSearchResults()
+    }
+
+    /**
      * Search across the streaming service.
      */
     fun search(query: String) {
@@ -1025,26 +1050,29 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
             return
         }
 
+        // Do not search streaming if Go mode is off or not configured
+        if (appSettings.appMode.value != "STREAMING" || !isConfigured()) {
+            _searchResults.value = StreamingSearchResults()
+            return
+        }
+
         viewModelScope.launch {
             _isLoading.value = true
 
             try {
                 if (!checkAndSyncAuthentication()) {
                     _searchResults.value = StreamingSearchResults()
-                    showToast("Connect to a streaming service first")
                     return@launch
                 }
                 
                 // Check network and offline constraints
                 if (!NetworkUtils.canStream(getApplication(), appSettings.allowCellularStreaming.value)) {
                     _searchResults.value = StreamingSearchResults()
-                    showToast("Streaming not allowed on current network")
                     return@launch
                 }
                 
                 if (appSettings.offlineMode.value) {
                     _searchResults.value = StreamingSearchResults()
-                    showToast("Search not available in offline mode")
                     return@launch
                 }
 
@@ -1060,7 +1088,7 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
                     playlists = playlists
                 )
             } catch (e: Exception) {
-                showToast("Search failed: ${e.message}")
+                _searchResults.value = StreamingSearchResults()
             } finally {
                 _isLoading.value = false
             }
@@ -1503,34 +1531,54 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
      * Download a song for offline playback.
      */
     fun downloadSong(song: StreamingSong) {
-        if (!_isOnline.value || !NetworkUtils.isNetworkAvailable(getApplication()) || appSettings.offlineMode.value) {
-            showToast("Cannot download while offline")
+        if (!canDownloadNow()) {
+            showToast(R.string.streaming_download_offline)
             return
         }
         viewModelScope.launch {
-            if (_downloadingSongIds.value.contains(song.id)) return@launch
-            _downloadingSongIds.value = _downloadingSongIds.value + song.id
-            showToast("Downloading ${song.title}...")
-            try {
-                val success = repository.downloadSong(song)
-                if (success) {
-                    val downloaded = repository.getDownloadedSongs().first()
-                    _downloadedSongs.value = downloaded
-                    _downloadedAlbums.value = deriveAlbumsFromSongs(downloaded, limit = 500)
-                    _downloadedArtists.value = deriveArtistsFromSongs(downloaded, limit = 500)
-                    showToast("Downloaded ${song.title}")
-                    if (!_isAuthenticated.value || appSettings.offlineMode.value || !NetworkUtils.isNetworkAvailable(getApplication())) {
-                        switchToDownloadedMode()
-                    }
-                } else {
-                    showToast("Failed to download ${song.title}")
-                }
-            } catch (e: Exception) {
-                showToast("Download failed: ${e.message ?: "Server error"}")
-            } finally {
-                _downloadingSongIds.value = _downloadingSongIds.value - song.id
-            }
+            downloadSongInternal(song, quiet = false)
         }
+    }
+
+    private fun canDownloadNow(): Boolean =
+        _isOnline.value && NetworkUtils.isNetworkAvailable(getApplication()) && !appSettings.offlineMode.value
+
+    /**
+     * One download, shared by the single-track action and "Download all". Returns true when the
+     * track is on the device afterwards. [quiet] drops the per-track toasts, which a 200-track run
+     * would otherwise show twice per track.
+     */
+    private suspend fun downloadSongInternal(song: StreamingSong, quiet: Boolean): Boolean {
+        if (_downloadingSongIds.value.contains(song.id)) return false
+        _downloadingSongIds.value = _downloadingSongIds.value + song.id
+        if (!quiet) showToast("Downloading ${song.title}...")
+        return try {
+            val success = repository.downloadSong(song)
+            if (success) {
+                refreshDownloadedLibrary()
+                if (!quiet) showToast("Downloaded ${song.title}")
+                if (!_isAuthenticated.value || appSettings.offlineMode.value || !NetworkUtils.isNetworkAvailable(getApplication())) {
+                    switchToDownloadedMode()
+                }
+            } else if (!quiet) {
+                showToast("Failed to download ${song.title}")
+            }
+            success
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!quiet) showToast("Download failed: ${e.message ?: "Server error"}")
+            false
+        } finally {
+            _downloadingSongIds.value = _downloadingSongIds.value - song.id
+        }
+    }
+
+    private suspend fun refreshDownloadedLibrary() {
+        val downloaded = repository.getDownloadedSongs().first()
+        _downloadedSongs.value = downloaded
+        _downloadedAlbums.value = deriveAlbumsFromSongs(downloaded, limit = 500)
+        _downloadedArtists.value = deriveArtistsFromSongs(downloaded, limit = 500)
     }
 
     /**
@@ -1601,21 +1649,62 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
     }
 
     /**
-     * Download multiple songs for offline playback (batch).
+     * "Download all": fetch every track of a playlist or album that is not on the device yet, one
+     * at a time, with a single progress value ([bulkDownload]) and one toast at the end instead of
+     * two per track. [targetId] is the playlist or album id, so only its detail screen shows the
+     * progress; [label] names it in the toasts. One run at a time; [cancelBulkDownload] stops it
+     * after the track in flight and keeps what is already downloaded.
      */
-    fun downloadSongs(songs: List<StreamingSong>) {
-        if (!_isOnline.value || !NetworkUtils.isNetworkAvailable(getApplication()) || appSettings.offlineMode.value) {
-            showToast("Cannot download while offline")
+    fun downloadSongs(songs: List<StreamingSong>, targetId: String, label: String) {
+        if (!canDownloadNow()) {
+            showToast(R.string.streaming_download_offline)
             return
         }
-        val pending = songs.filter { !isSongDownloaded(it.id) && !_downloadingSongIds.value.contains(it.id) }
-        if (pending.isEmpty()) return
-        showToast("Downloading ${pending.size} tracks...")
-        viewModelScope.launch {
-            pending.forEach { song ->
-                downloadSong(song)
+        if (bulkDownloadJob?.isActive == true) {
+            showToast(R.string.streaming_download_all_busy)
+            return
+        }
+        val pending = BulkDownloadPlanner.pending(
+            songs,
+            downloadedIds = _downloadedSongs.value.mapTo(HashSet()) { it.id },
+            downloadingIds = _downloadingSongIds.value
+        )
+        if (pending.isEmpty()) {
+            showToast(R.string.streaming_download_all_nothing)
+            return
+        }
+        val app = getApplication<Application>()
+        showToast(app.getString(R.string.streaming_download_all_started, pending.size, label))
+        _bulkDownload.value = BulkDownloadProgress(targetId = targetId, label = label, total = pending.size)
+        bulkDownloadJob = viewModelScope.launch {
+            var completed = 0
+            var failed = 0
+            try {
+                for (song in pending) {
+                    if (downloadSongInternal(song, quiet = true)) completed++ else failed++
+                    _bulkDownload.value = _bulkDownload.value?.copy(completed = completed, failed = failed)
+                }
+                showToast(
+                    app.getString(R.string.streaming_download_all_done, completed, pending.size, label),
+                    Toast.LENGTH_LONG
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                showToast(app.getString(R.string.streaming_download_all_cancelled, completed, pending.size))
+                throw e
+            } finally {
+                _bulkDownload.value = null
             }
         }
+    }
+
+    /** "Download all" for a server playlist; see [downloadSongs]. */
+    fun downloadPlaylist(playlist: StreamingPlaylist) {
+        downloadSongs(playlist.getTracks(), targetId = playlist.id, label = playlist.name)
+    }
+
+    /** Stops a running "Download all" after the track in flight; finished tracks stay. */
+    fun cancelBulkDownload() {
+        bulkDownloadJob?.cancel()
     }
 
     /**
@@ -1680,13 +1769,41 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
     }
 
     /**
+     * Load/refresh a playlist and its tracks from the repository.
+     */
+    suspend fun loadPlaylist(playlistId: String): StreamingPlaylist? {
+        return try {
+            val playlist = repository.getPlaylistById(playlistId) as? StreamingPlaylist
+            if (playlist != null) {
+                val updated = _savedPlaylists.value.filterNot { it.id == playlistId } + playlist
+                _savedPlaylists.value = updated.sortedBy { it.name.lowercase() }
+            }
+            playlist
+        } catch (e: Exception) {
+            Log.e("StreamingMusicViewModel", "Failed to load playlist: $playlistId", e)
+            null
+        }
+    }
+
+    /**
      * Add a song to a playlist.
      */
     fun addSongToPlaylist(playlistId: String, song: StreamingSong) {
         viewModelScope.launch {
             try {
-                repository.addSongsToPlaylist(playlistId, listOf(song.id))
-                _savedPlaylists.value = repository.getPlaylists().first().filterIsInstance<StreamingPlaylist>()
+                val success = repository.addSongsToPlaylist(playlistId, listOf(song.id))
+                if (success) {
+                    val updated = repository.getPlaylistById(playlistId) as? StreamingPlaylist
+                    if (updated != null) {
+                        val current = _savedPlaylists.value.filterNot { it.id == playlistId }
+                        _savedPlaylists.value = (current + updated).sortedBy { it.name.lowercase() }
+                    } else {
+                        _savedPlaylists.value = repository.getPlaylists().first().filterIsInstance<StreamingPlaylist>()
+                    }
+                    showToast("Added to playlist")
+                } else {
+                    showToast("Failed to add song to playlist")
+                }
             } catch (e: Exception) {
                 showToast("Failed to add song to playlist: ${e.message}")
             }
@@ -1696,15 +1813,28 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
     /**
      * Add multiple songs to a playlist.
      */
-    fun addSongsToPlaylist(playlistId: String, songs: List<StreamingSong>) {
+    fun addSongsToPlaylist(playlistId: String, songs: List<StreamingSong>, onComplete: ((Boolean) -> Unit)? = null) {
         if (songs.isEmpty()) return
 
         viewModelScope.launch {
             try {
-                repository.addSongsToPlaylist(playlistId, songs.map { it.id })
-                _savedPlaylists.value = repository.getPlaylists().first().filterIsInstance<StreamingPlaylist>()
+                val success = repository.addSongsToPlaylist(playlistId, songs.map { it.id })
+                if (success) {
+                    val updated = repository.getPlaylistById(playlistId) as? StreamingPlaylist
+                    if (updated != null) {
+                        val current = _savedPlaylists.value.filterNot { it.id == playlistId }
+                        _savedPlaylists.value = (current + updated).sortedBy { it.name.lowercase() }
+                    } else {
+                        _savedPlaylists.value = repository.getPlaylists().first().filterIsInstance<StreamingPlaylist>()
+                    }
+                    showToast(if (songs.size == 1) "Added to playlist" else "Added ${songs.size} songs to playlist")
+                } else {
+                    showToast("Failed to add songs to playlist")
+                }
+                onComplete?.invoke(success)
             } catch (e: Exception) {
                 showToast("Failed to add songs to playlist: ${e.message}")
+                onComplete?.invoke(false)
             }
         }
     }
@@ -1713,12 +1843,34 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
      * Remove a song from a playlist.
      */
     fun removeSongFromPlaylist(playlistId: String, songId: String) {
+        removeSongsFromPlaylist(playlistId, listOf(songId))
+    }
+
+    /**
+     * Remove multiple songs from a playlist in a single operation.
+     */
+    fun removeSongsFromPlaylist(playlistId: String, songIds: List<String>, onComplete: ((Boolean) -> Unit)? = null) {
+        if (songIds.isEmpty()) return
         viewModelScope.launch {
             try {
-                repository.removeSongsFromPlaylist(playlistId, listOf(songId))
-                _savedPlaylists.value = repository.getPlaylists().first().filterIsInstance<StreamingPlaylist>()
+                val success = repository.removeSongsFromPlaylist(playlistId, songIds)
+                if (success) {
+                    val updated = repository.getPlaylistById(playlistId) as? StreamingPlaylist
+                    if (updated != null) {
+                        val current = _savedPlaylists.value.filterNot { it.id == playlistId }
+                        _savedPlaylists.value = (current + updated).sortedBy { it.name.lowercase() }
+                    } else {
+                        _savedPlaylists.value = repository.getPlaylists().first().filterIsInstance<StreamingPlaylist>()
+                    }
+                    val msg = if (songIds.size == 1) "Removed song from playlist" else "Removed ${songIds.size} songs from playlist"
+                    showToast(msg)
+                } else {
+                    showToast("Failed to remove song(s) from playlist")
+                }
+                onComplete?.invoke(success)
             } catch (e: Exception) {
-                showToast("Failed to remove song from playlist: ${e.message}")
+                showToast("Failed to remove songs from playlist: ${e.message}")
+                onComplete?.invoke(false)
             }
         }
     }

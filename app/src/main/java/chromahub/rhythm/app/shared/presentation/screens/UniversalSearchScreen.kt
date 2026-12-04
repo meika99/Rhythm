@@ -41,9 +41,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,7 +117,7 @@ import chromahub.rhythm.app.util.windowScreenHeightDp
 fun UniversalSearchScreen(
     localViewModel: MusicViewModel = viewModel(),
     streamingViewModel: StreamingMusicViewModel = viewModel(),
-    onLocalSongClick: (Song) -> Unit = {},
+    onLocalSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
     onLocalAlbumClick: (Album) -> Unit = {},
     onLocalArtistClick: (Artist) -> Unit = {},
     onLocalPlaylistClick: (Playlist) -> Unit = {},
@@ -120,7 +125,10 @@ fun UniversalSearchScreen(
     onStreamingAlbumClick: (StreamingAlbum) -> Unit = {},
     onStreamingArtistClick: (StreamingArtist) -> Unit = {},
     onStreamingPlaylistClick: (StreamingPlaylist) -> Unit = {},
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    // The query lives above the layout switch (phone <-> landscape rail), so rotating does not empty the box.
+    savedQuery: String = "",
+    onQueryChange: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val appSettings = AppSettings.getInstance(context)
@@ -145,7 +153,24 @@ fun UniversalSearchScreen(
     val isLandscapeTablet = isTablet && windowScreenWidthDp() > windowScreenHeightDp()
     val horizontalPadding = if (isTablet) 32.dp else 24.dp
 
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf(savedQuery) }
+    val searchTextFieldState = rememberTextFieldState(query)
+
+    LaunchedEffect(query) {
+        onQueryChange(query)
+        if (searchTextFieldState.text.toString() != query) {
+            searchTextFieldState.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
+
+    LaunchedEffect(searchTextFieldState) {
+        snapshotFlow { searchTextFieldState.text.toString() }
+            .collect { newText ->
+                if (newText != query) {
+                    query = newText
+                }
+            }
+    }
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -214,6 +239,10 @@ fun UniversalSearchScreen(
     val searchHistory by localViewModel.searchHistory.collectAsState()
     val favoriteSongs by localViewModel.favoriteSongs.collectAsState()
 
+    val streamingSessions by streamingViewModel.serviceSessions.collectAsState()
+    val isGoModeConfigured = remember(streamingSessions) { streamingViewModel.isConfigured() }
+    val isGoModeActive = appMode == "STREAMING" && isGoModeConfigured
+
     val streamingQuery by streamingViewModel.searchQuery.collectAsState()
     val streamingResults by streamingViewModel.searchResults.collectAsState()
     val isStreamingLoading by streamingViewModel.isLoading.collectAsState()
@@ -222,26 +251,32 @@ fun UniversalSearchScreen(
     val isGenreDetectionComplete by localViewModel.isGenreDetectionComplete.collectAsState()
     val streamingBrowseCategories by streamingViewModel.browseCategories.collectAsState()
 
-    val genres = remember(localSongs, streamingBrowseCategories, streamingResults.songs) {
+    val genres = remember(localSongs, streamingBrowseCategories, streamingResults.songs, isGoModeActive) {
         val localGenres = localSongs
             .flatMap { song -> GenreUtils.splitGenres(song.genre) }
-        val streamingGenres = streamingBrowseCategories.map { it.name } +
-            streamingResults.songs.flatMap { song -> GenreUtils.splitGenres(song.genre) }
+        val streamingGenres = if (isGoModeActive) {
+            streamingBrowseCategories.map { it.name } +
+                streamingResults.songs.flatMap { song -> GenreUtils.splitGenres(song.genre) }
+        } else emptyList()
         (localGenres + streamingGenres)
             .distinctBy { it.lowercase() }
             .sortedBy { it.lowercase() }
     }
 
-    val genreSongCounts = remember(genres, localSongs, streamingResults.songs) {
+    val genreSongCounts = remember(genres, localSongs, streamingResults.songs, isGoModeActive) {
         genres.associateWith { genre ->
             localSongs.count { song -> GenreUtils.matchesGenre(song.genre, genre) } +
-                streamingResults.songs.count { song -> GenreUtils.matchesGenre(song.genre, genre) }
+                if (isGoModeActive) streamingResults.songs.count { song -> GenreUtils.matchesGenre(song.genre, genre) } else 0
         }
     }
 
-    LaunchedEffect(query) {
-        if (query.isNotBlank() && streamingQuery != query) {
-            streamingViewModel.search(query)
+    LaunchedEffect(query, isGoModeActive) {
+        if (query.isNotBlank() && isGoModeActive) {
+            if (streamingQuery != query) {
+                streamingViewModel.search(query)
+            }
+        } else {
+            streamingViewModel.clearSearch()
         }
     }
 
@@ -277,10 +312,10 @@ fun UniversalSearchScreen(
         else localPlaylists.filter { it.name.contains(query, true) }
     }
 
-    val matchedStreamingSongs = if (filterSongs) streamingResults.songs else emptyList()
-    val matchedStreamingAlbums = if (filterAlbums) streamingResults.albums else emptyList()
-    val matchedStreamingArtists = if (filterArtists) streamingResults.artists else emptyList()
-    val matchedStreamingPlaylists = if (filterPlaylists) streamingResults.playlists else emptyList()
+    val matchedStreamingSongs = if (filterSongs && isGoModeActive) streamingResults.songs else emptyList()
+    val matchedStreamingAlbums = if (filterAlbums && isGoModeActive) streamingResults.albums else emptyList()
+    val matchedStreamingArtists = if (filterArtists && isGoModeActive) streamingResults.artists else emptyList()
+    val matchedStreamingPlaylists = if (filterPlaylists && isGoModeActive) streamingResults.playlists else emptyList()
 
     val hasResults = matchedLocalSongs.isNotEmpty() || matchedStreamingSongs.isNotEmpty() ||
             matchedLocalAlbums.isNotEmpty() || matchedStreamingAlbums.isNotEmpty() ||
@@ -619,7 +654,10 @@ fun UniversalSearchScreen(
                                     Spacer(modifier = Modifier.height(20.dp))
 
                                     Text(
-                                        text = stringResource(R.string.universalsearchscreen_search_across_local_streaming),
+                                        text = stringResource(
+                                            if (isGoModeActive) R.string.universalsearchscreen_search_across_local_streaming
+                                            else R.string.universalsearchscreen_search_everywhere
+                                        ),
                                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center,
@@ -688,7 +726,7 @@ fun UniversalSearchScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            if (isStreamingLoading && !hasResults) {
+                            if (isGoModeActive && isStreamingLoading && !hasResults) {
                                 item(key = "loading_left") {
                                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                                         M3CircularLoader(modifier = Modifier.size(48.dp), strokeWidth = 4f)
@@ -699,7 +737,7 @@ fun UniversalSearchScreen(
                                     matchedLocalSongs.take(3).forEach { song ->
                                         add(SongSearchItem("LOCAL", song.title, "${song.artist} • ${song.album}", song.artworkUri, song) {
                                             if (query.isNotBlank()) localViewModel.addSearchQuery(query)
-                                            handleAction("LOCAL") { onLocalSongClick(song) }
+                                            handleAction("LOCAL") { onLocalSongClick(song, matchedLocalSongs) }
                                         })
                                     }
                                     matchedStreamingSongs.take(3).forEach { song ->
@@ -913,7 +951,7 @@ fun UniversalSearchScreen(
                                 }
                             }
 
-                            if (isStreamingLoading) {
+                            if (isGoModeActive && isStreamingLoading) {
                                 item(key = "streaming_loading_right") {
                                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).animateItem(), contentAlignment = Alignment.Center) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -936,7 +974,7 @@ fun UniversalSearchScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        if (isStreamingLoading && !hasResults) {
+                        if (isGoModeActive && isStreamingLoading && !hasResults) {
                             item(key = "loading") {
                                 Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp).animateItem(), contentAlignment = Alignment.Center) {
                                     M3CircularLoader(modifier = Modifier.size(48.dp), strokeWidth = 4f)
@@ -947,7 +985,7 @@ fun UniversalSearchScreen(
                                 matchedLocalSongs.take(3).forEach { song ->
                                     add(SongSearchItem("LOCAL", song.title, "${song.artist} • ${song.album}", song.artworkUri, song) {
                                         if (query.isNotBlank()) localViewModel.addSearchQuery(query)
-                                        handleAction("LOCAL") { onLocalSongClick(song) }
+                                        handleAction("LOCAL") { onLocalSongClick(song, matchedLocalSongs) }
                                     })
                                 }
                                 matchedStreamingSongs.take(3).forEach { song ->
@@ -1148,7 +1186,7 @@ fun UniversalSearchScreen(
                                 }
                             }
 
-                            if (isStreamingLoading) {
+                            if (isGoModeActive && isStreamingLoading) {
                                 item(key = "streaming_loading") {
                                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).animateItem(), contentAlignment = Alignment.Center) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1226,15 +1264,14 @@ fun UniversalSearchScreen(
                         Icon(RhythmIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.width(8.dp))
                         BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
+                            state = searchTextFieldState,
                             modifier = Modifier.weight(1f).focusRequester(focusRequester),
                             textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium),
-                            singleLine = true,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            decorationBox = { innerTextField ->
+                            decorator = { innerTextField ->
                                 Box(contentAlignment = Alignment.CenterStart) {
-                                    if (query.isEmpty()) {
+                                    if (searchTextFieldState.text.isEmpty()) {
                                         Text(stringResource(R.string.universalsearchscreen_search_everywhere), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     innerTextField()
@@ -1442,7 +1479,7 @@ fun UniversalSearchScreen(
                     selectedSongForOptions = songObj
                     showSongOptionsSheet = true
                 },
-                onLocalSongClick = { song -> handleAction("LOCAL") { onLocalSongClick(song) } },
+                onLocalSongClick = { song, songsList -> handleAction("LOCAL") { onLocalSongClick(song, songsList) } },
                 onStreamingSongClick = { song -> handleAction("STREAMING") { onStreamingSongClick(song) } },
                 haptics = haptics
             )
@@ -1468,7 +1505,7 @@ fun UniversalSearchScreen(
                 onPlay = {
                     handleAction(if (isLocal) "LOCAL" else "STREAMING") {
                         if (localSong != null) {
-                            onLocalSongClick(localSong)
+                            onLocalSongClick(localSong, matchedLocalSongs)
                         } else if (streamingSong != null) {
                             onStreamingSongClick(streamingSong)
                         }
@@ -2034,7 +2071,7 @@ fun UniversalAllSongsPage(
     streamingSongs: List<StreamingSong>,
     onBack: () -> Unit,
     onOptionsClick: (Any) -> Unit,
-    onLocalSongClick: (Song) -> Unit,
+    onLocalSongClick: (Song, List<Song>) -> Unit,
     onStreamingSongClick: (StreamingSong) -> Unit,
     haptics: androidx.compose.ui.hapticfeedback.HapticFeedback
 ) {
@@ -2084,7 +2121,7 @@ fun UniversalAllSongsPage(
                     artworkUri = artworkUri,
                     mode = item.second,
                     onClick = {
-                        if (isLocal) onLocalSongClick(item.first as Song)
+                        if (isLocal) onLocalSongClick(item.first as Song, localSongs)
                         else onStreamingSongClick(item.first as StreamingSong)
                     },
                     onMoreClick = {

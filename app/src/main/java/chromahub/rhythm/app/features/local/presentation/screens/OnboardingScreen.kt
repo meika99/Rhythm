@@ -97,7 +97,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
  
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -141,6 +143,8 @@ import android.content.ActivityNotFoundException
 import android.widget.Toast
 import android.provider.DocumentsContract
 import android.util.Log
+import java.io.File
+import chromahub.rhythm.app.util.StoragePathUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import chromahub.rhythm.app.R
@@ -368,7 +372,7 @@ fun OnboardingScreen(
                     .fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Column(
+                Box(
                     modifier = Modifier
                         .let {
                             if (isTablet) {
@@ -394,7 +398,7 @@ fun OnboardingScreen(
                     OnboardingCard(
                         isTablet = isTablet,
                         containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxSize()
                     ) {
                 HorizontalPager(
                     state = pagerState,
@@ -414,8 +418,8 @@ fun OnboardingScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .statusBarsPadding()
-                            .padding(top = 30.dp, start = horizontalPadding, end = horizontalPadding, bottom = 0.dp)
+                            .let { if (!isTablet) it.statusBarsPadding() else it }
+                            .padding(top = if (isTablet) 0.dp else 8.dp, start = horizontalPadding, end = horizontalPadding, bottom = 0.dp)
                             .graphicsLayer {
                                 val absOffset = kotlin.math.abs(pageOffset).coerceIn(0f, 1f)
                                 alpha = 1f - absOffset
@@ -424,19 +428,7 @@ fun OnboardingScreen(
                             },
                         contentAlignment = Alignment.TopCenter
                     )    {
-                        val hasBackButton = stepIndex > 0
-                        val isAlone = currentStep == OnboardingStep.FULL_TOUR_PROMPT
-                        val tabletBackButton: (@Composable () -> Unit)? = if (hasBackButton) {
-                            {
-                                OnboardingBackButton(
-                                    onClick = onPrevStep,
-                                    height = 48.dp,
-                                    modifier = Modifier.height(48.dp),
-                                    isFirst = true,
-                                    isLast = isAlone
-                                )
-                            }
-                        } else null
+                        val tabletBackButton: (@Composable () -> Unit)? = null
 
                         val tabletNextButton: @Composable () -> Unit = {
                             OnboardingNextButton(
@@ -487,7 +479,7 @@ fun OnboardingScreen(
                                     else -> RhythmIcons.Forward
                                 },
                                 isError = currentStep == OnboardingStep.PERMISSIONS && permissionScreenState == PermissionScreenState.RedirectToSettings,
-                                isFirst = !hasBackButton,
+                                isFirst = true,
                                 isLast = true,
                                 height = 48.dp,
                                 modifier = Modifier.height(48.dp)
@@ -685,65 +677,83 @@ fun OnboardingScreen(
                                 Box(modifier = Modifier.fillMaxSize())
                             }
                         }
+
+                        if (isTablet && page > 0 && step != OnboardingStep.WELCOME && step != OnboardingStep.FULL_TOUR_PROMPT) {
+                            OnboardingStepHeader(
+                                showBack = true,
+                                onBack = onPrevStep,
+                                applyStatusBarInset = false,
+                                modifier = Modifier.align(Alignment.TopStart)
+                            )
+                        }
                     }
                 }
             }
         }
 
+
+        }
+    }
+    }
+    
+        if (currentStep != OnboardingStep.WELCOME && currentStep != OnboardingStep.FULL_TOUR_PROMPT && !isTablet) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(24.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.surfaceHigh,
+                                MaterialTheme.colorScheme.surfaceHigh.copy(alpha = 0.75f),
+                                MaterialTheme.colorScheme.surfaceHigh.copy(alpha = 0.35f),
+                                MaterialTheme.colorScheme.surfaceHigh.copy(alpha = 0f)
+                            )
+                        )
+                    )
+            )
+
+            OnboardingStepHeader(
+                showBack = stepIndex > 0,
+                onBack = onPrevStep,
+                applyStatusBarInset = true
+            )
+        }
+
         // Bottom navigation bar
         AnimatedVisibility(
             visible = currentStep != OnboardingStep.WELCOME && currentStep != OnboardingStep.FULL_TOUR_PROMPT && !isTablet,
+            modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { it })
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceHigh,
-                tonalElevation = 0.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.surfaceHigh.copy(alpha = 0f),
+                                MaterialTheme.colorScheme.surfaceHigh.copy(alpha = 0.55f),
+                                MaterialTheme.colorScheme.surfaceHigh.copy(alpha = 0.88f),
+                                MaterialTheme.colorScheme.surfaceHigh
+                            )
+                        )
+                    )
+                    .padding(top = 10.dp)
             ) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = if (isTablet) 48.dp else 24.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 24.dp, vertical = 8.dp)
                 ) {
-                    // Back button with spring animation
-                    AnimatedVisibility(
-                        visible = stepIndex > 0,
-                        enter = fadeIn(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
-                        ) + expandHorizontally(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
-                        ),
-                        exit = fadeOut(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
-                        ) + shrinkHorizontally(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
-                        )
-                    ) {
-                        OnboardingBackButton(
-                            onClick = onPrevStep,
-                            modifier = Modifier.height(48.dp)
-                        )
-                    }
-
-                    // App logo and step count - centered between back and next buttons
                     Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.align(Alignment.CenterStart)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.rhythm_splash_logo),
@@ -815,15 +825,14 @@ fun OnboardingScreen(
                             else -> RhythmIcons.Forward
                         },
                         isError = currentStep == OnboardingStep.PERMISSIONS && permissionScreenState == PermissionScreenState.RedirectToSettings,
-                        modifier = Modifier.height(48.dp)
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .height(48.dp)
                     )
                 }
             }
         }
-        }
-    }
-    }
-    }
+}
 
     // Bottom sheets for advanced configuration
     if (showLibraryTabOrderBottomSheet) {
@@ -1370,7 +1379,13 @@ fun EnhancedPermissionContent(
         )
     }
 
-    val essentialPermissions = storagePermissions + bluetoothPermissions + notificationPermissions
+    val localNetworkPermissions = if (Build.VERSION.SDK_INT >= 37) {
+        listOf("android.permission.ACCESS_LOCAL_NETWORK")
+    } else {
+        emptyList()
+    }
+
+    val essentialPermissions = storagePermissions + bluetoothPermissions + notificationPermissions + localNetworkPermissions
     val permissionsState = rememberMultiplePermissionsState(essentialPermissions)
     val scrollState = rememberScrollState()
 
@@ -5728,10 +5743,52 @@ fun SettingsDropdownItem(
 }
 
 @Composable
+private fun OnboardingStepHeader(
+    showBack: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    applyStatusBarInset: Boolean = true
+) {
+    Box(
+        modifier = modifier
+            .let { if (applyStatusBarInset) it.fillMaxWidth().statusBarsPadding() else it }
+            .padding(
+                start = if (applyStatusBarInset) 24.dp else 0.dp,
+                top = if (applyStatusBarInset) 16.dp else 44.dp
+            )
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showBack,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.CenterStart)
+        ) {
+            IconButton(onClick = onBack) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = RhythmIcons.Back,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(25.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun OnboardingProgressIndicator(
     currentStep: Int,
     totalSteps: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showCounter: Boolean = true
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -5739,7 +5796,7 @@ fun OnboardingProgressIndicator(
     ) {
         // Step indicator dots with enhanced animations
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             repeat(totalSteps) { index ->
@@ -5828,26 +5885,27 @@ fun OnboardingProgressIndicator(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        if (showCounter) {
+            Spacer(modifier = Modifier.height(12.dp))
 
-        // Animated progress text with smooth transitions
-        androidx.compose.animation.AnimatedContent(
-            targetState = currentStep,
-            transitionSpec = {
-                (slideInVertically { height -> height / 2 } + fadeIn()).togetherWith(
-                    slideOutVertically { height -> -height / 2 } + fadeOut()
+            androidx.compose.animation.AnimatedContent(
+                targetState = currentStep,
+                transitionSpec = {
+                    (slideInVertically { height -> height / 2 } + fadeIn()).togetherWith(
+                        slideOutVertically { height -> -height / 2 } + fadeOut()
+                    )
+                },
+                label = "progressText"
+            ) { step ->
+                Text(
+                    text = stringResource(R.string.onboarding_step_counter, step + 1, totalSteps),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.5.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            },
-            label = "progressText"
-        ) { step ->
-            Text(
-                text = stringResource(R.string.onboarding_step_counter, step + 1, totalSteps),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.5.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            }
         }
     }
 }
@@ -5879,33 +5937,45 @@ fun EnhancedMediaScanContent(
         if (result.resultCode == Activity.RESULT_OK) {
             result.data?.data?.let { uri ->
                 try {
-                    val docId = DocumentsContract.getTreeDocumentId(uri)
-                    val split = docId.split(":")
+                    val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    context.contentResolver.takePersistableUriPermission(uri, takeFlags)
+                } catch (e: Exception) {
+                    Log.w("OnboardingMediaScan", "Failed to take persistable URI permission", e)
+                }
 
-                    if (split.size >= 2) {
-                        val storageType = split[0]
-                        val relativePath = split[1]
-
-                        val fullPath = when (storageType) {
-                            "primary" -> "/storage/emulated/0/$relativePath"
-                            "home" -> "/storage/emulated/0/$relativePath"
-                            else -> {
-                                if (storageType.contains("-")) {
-                                    "/storage/$storageType/$relativePath"
-                                } else {
-                                    "/storage/emulated/0/$relativePath"
-                                }
-                            }
-                        }
-
+                try {
+                    val fullPath = StoragePathUtils.getPathFromTreeUri(context, uri)
+                    if (!fullPath.isNullOrBlank()) {
+                        val folderName = File(fullPath).name.ifEmpty { fullPath }
                         if (isBlacklistMode) {
                             appSettings.addFolderToBlacklist(fullPath)
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.folder_blocked_success, folderName),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         } else {
                             appSettings.addFolderToWhitelist(fullPath)
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.folder_whitelisted_success, folderName),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
+                    } else {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.error_folder_add_failed),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 } catch (e: Exception) {
                     Log.e("OnboardingMediaScan", "Error parsing folder path", e)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.error_folder_add_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -9393,8 +9463,8 @@ private fun AppModeChoiceHeader(
         val containerWidth = constraints.maxWidth
 
         layout(containerWidth, totalHeight) {
-            val shiftAmountPx = if (isTablet) 0f else (goPlaceable.width + spacingPx) / 2f
-            val baseLogoX = if (isTablet) 0 else (containerWidth - logoPlaceable.width) / 2
+            val shiftAmountPx = (goPlaceable.width + spacingPx) / 2f
+            val baseLogoX = (containerWidth - logoPlaceable.width) / 2
             val baseGoX = baseLogoX + logoPlaceable.width + spacingPx
 
             val logoY = (totalHeight - logoPlaceable.height) / 2
@@ -9942,7 +10012,7 @@ fun EnhancedStreamingSetupContent(
 
     var serverUrl by rememberSaveable(selectedProvider) { mutableStateOf(currentSession.serverUrl) }
     var username by rememberSaveable(selectedProvider) { mutableStateOf(currentSession.username) }
-    var password by rememberSaveable(selectedProvider) { mutableStateOf("") }
+    val passwordState = rememberSaveable(selectedProvider, saver = TextFieldState.Saver) { TextFieldState("") }
     var showDiscoverySheet by remember { mutableStateOf(false) }
 
     val scanner = remember(selectedProvider) { NearbyServerScanner(context, selectedProvider, scope) }
@@ -9958,7 +10028,7 @@ fun EnhancedStreamingSetupContent(
         if (serverUrl.isBlank()) {
             isAutoScanning = true
             scanner.startScan()
-            delay(3500)
+            delay(5000)
             isAutoScanning = false
             if (scanner.discoveredServers.isNotEmpty() && serverUrl.isBlank()) {
                 showDiscoverySheet = true
@@ -9967,7 +10037,7 @@ fun EnhancedStreamingSetupContent(
     }
 
     val isConnected = currentSession.isConnected
-    val canSubmit = username.isNotBlank() && password.isNotBlank() && (!requiresServerUrl || serverUrl.isNotBlank())
+    val canSubmit = username.isNotBlank() && passwordState.text.isNotBlank() && (!requiresServerUrl || serverUrl.isNotBlank())
     val scrollState = rememberScrollState()
 
     val providerDisplayName = if (selectedProvider == "JELLYFIN") {
@@ -10083,8 +10153,7 @@ fun EnhancedStreamingSetupContent(
                     onServerUrlChange = { serverUrl = it },
                     username = username,
                     onUsernameChange = { username = it },
-                    password = password,
-                    onPasswordChange = { password = it },
+                    passwordState = passwordState,
                     isConnected = isConnected,
                     isLoading = isLoading,
                     error = error,
@@ -10104,7 +10173,7 @@ fun EnhancedStreamingSetupContent(
                             serviceId = selectedProvider,
                             serverUrl = serverUrl,
                             username = username,
-                            password = password
+                            password = passwordState.text.toString()
                         )
                     },
                     onDisconnect = {
@@ -10188,8 +10257,7 @@ fun EnhancedStreamingSetupContent(
                 onServerUrlChange = { serverUrl = it },
                 username = username,
                 onUsernameChange = { username = it },
-                password = password,
-                onPasswordChange = { password = it },
+                passwordState = passwordState,
                 isConnected = isConnected,
                 isLoading = isLoading,
                 error = error,
@@ -10209,7 +10277,7 @@ fun EnhancedStreamingSetupContent(
                         serviceId = selectedProvider,
                         serverUrl = serverUrl,
                         username = username,
-                        password = password
+                        password = passwordState.text.toString()
                     )
                 },
                 onDisconnect = {
@@ -10284,8 +10352,7 @@ private fun StreamingSetupSelectionAndForm(
     onServerUrlChange: (String) -> Unit,
     username: String,
     onUsernameChange: (String) -> Unit,
-    password: String,
-    onPasswordChange: (String) -> Unit,
+    passwordState: TextFieldState,
     isConnected: Boolean,
     isLoading: Boolean,
     error: String?,
@@ -10345,14 +10412,17 @@ private fun StreamingSetupSelectionAndForm(
                 enabled = !isLoading && !isConnected
             )
 
-            OutlinedTextField(
-                value = password,
-                onValueChange = onPasswordChange,
+            OutlinedSecureTextField(
+                state = passwordState,
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.streaming_service_setup_password)) },
                 placeholder = { Text(stringResource(R.string.onboardingscreen_enter_server_password)) },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                ),
                 enabled = !isLoading && !isConnected
             )
 
@@ -10688,7 +10758,6 @@ private fun OutlinedTextField(
     suffix: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
     isError: Boolean = false,
-    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
     keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
     singleLine: Boolean = false,
@@ -10718,7 +10787,6 @@ private fun OutlinedTextField(
         suffix = suffix,
         supportingText = supportingText,
         isError = isError,
-        visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         singleLine = singleLine,

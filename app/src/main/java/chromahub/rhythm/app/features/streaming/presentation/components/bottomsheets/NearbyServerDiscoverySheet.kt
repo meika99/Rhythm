@@ -9,9 +9,14 @@ import chromahub.rhythm.app.shared.presentation.components.bottomsheets.RhythmAd
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SheetAdaptiveType
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -130,7 +135,11 @@ class NearbyServerScanner(
             else -> "_http._tcp"
         }
 
-        val serviceTypesToScan = listOf(targetServiceType, "_http._tcp")
+        val serviceTypesToScan = if (targetServiceType != "_http._tcp") {
+            listOf(targetServiceType)
+        } else {
+            listOf("_http._tcp")
+        }
 
         if (upperServiceId == StreamingServiceId.JELLYFIN) {
             jellyfinUdpJob = scope.launch(Dispatchers.IO) {
@@ -389,6 +398,26 @@ fun NearbyServerDiscoverySheet(
         NearbyServerScanner(context, upperServiceId, scope)
     }
 
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            effectiveScanner.rescan()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 37) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                "android.permission.ACCESS_LOCAL_NETWORK"
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPerm) {
+                permissionLauncher.launch("android.permission.ACCESS_LOCAL_NETWORK")
+            }
+        }
+    }
+
     DisposableEffect(effectiveScanner) {
         if (scanner == null) {
             effectiveScanner.startScan()
@@ -403,10 +432,10 @@ fun NearbyServerDiscoverySheet(
     val discoveredServers = effectiveScanner.discoveredServers
     val isScanning = effectiveScanner.isScanning
 
-    // Automatically stop scanning after 10 seconds to conserve battery
+    // Automatically stop scanning after 20 seconds to conserve battery and allow resolution
     LaunchedEffect(effectiveScanner.isScanning) {
         if (effectiveScanner.isScanning) {
-            delay(10000)
+            delay(20000)
             effectiveScanner.stopScan()
         }
     }

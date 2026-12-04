@@ -176,6 +176,8 @@ class StreamingMusicRepositoryImpl(
 
     private fun loadDownloadedSongsIndex() {
         try {
+            // Leftovers of transfers that died before the rename in downloadSong().
+            downloadDirectory.listFiles { f -> f.name.endsWith(PART_SUFFIX) }?.forEach { it.delete() }
             val indexFile = java.io.File(downloadDirectory, "downloaded_songs.json")
             if (indexFile.exists()) {
                 val json = indexFile.readText()
@@ -220,34 +222,30 @@ class StreamingMusicRepositoryImpl(
         }
     }
 
+    /**
+     * Serialised on [downloadedSongsMap]: "Download all" finishes tracks back to back on IO, and
+     * two unsynchronised writers would race on the map and on the index file.
+     */
     private fun saveDownloadedSongsIndex() {
-        val list = downloadedSongsMap.values.toList()
-        downloadedSongsFlow.value = list
-        try {
-            val indexFile = java.io.File(downloadDirectory, "downloaded_songs.json")
-            val json = gson.toJson(list)
-            indexFile.writeText(json)
-        } catch (e: Exception) {
-            Log.e("StreamingMusicRepo", "Error saving downloaded songs index", e)
-        }
-    }
-
-    private val audioExtensions = listOf(".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".wma", ".webm")
-
-    fun getDownloadFile(songId: String, extension: String = ".mp3"): java.io.File {
-        val safeName = songId.replace(":", "_").replace("/", "_").replace("\\", "_")
-        val ext = if (extension.startsWith(".")) extension else ".$extension"
-        val exactFile = java.io.File(downloadDirectory, "$safeName$ext")
-        if (exactFile.exists() && exactFile.length() > 0) return exactFile
-
-        for (candidateExt in audioExtensions) {
-            val candidate = java.io.File(downloadDirectory, "$safeName$candidateExt")
-            if (candidate.exists() && candidate.length() > 0) {
-                return candidate
+        synchronized(downloadedSongsMap) {
+            val list = downloadedSongsMap.values.toList()
+            downloadedSongsFlow.value = list
+            try {
+                val indexFile = java.io.File(downloadDirectory, "downloaded_songs.json")
+                val json = gson.toJson(list)
+                indexFile.writeText(json)
+            } catch (e: Exception) {
+                Log.e("StreamingMusicRepo", "Error saving downloaded songs index", e)
             }
         }
-        return exactFile
     }
+
+    /**
+     * Also called from `init` (through [loadDownloadedSongsIndex]), so it must not touch
+     * instance fields declared below the `init` block; see [DownloadFiles].
+     */
+    fun getDownloadFile(songId: String, extension: String = ".mp3"): java.io.File =
+        DownloadFiles.resolve(downloadDirectory, songId, extension)
 
     private fun extractExtension(contentDisposition: String?, contentType: String?): String {
         if (!contentDisposition.isNullOrBlank()) {
@@ -256,7 +254,7 @@ class StreamingMusicRepositoryImpl(
             val filename = filenameMatch?.groupValues?.get(1)?.trim()
             if (!filename.isNullOrBlank() && filename.contains(".")) {
                 val ext = "." + filename.substringAfterLast(".").lowercase()
-                if (ext in audioExtensions) return ext
+                if (ext in DownloadFiles.AUDIO_EXTENSIONS) return ext
             }
         }
         if (!contentType.isNullOrBlank()) {
@@ -1186,17 +1184,31 @@ class StreamingMusicRepositoryImpl(
 
             val ext = extractExtension(response.header("Content-Disposition"), response.header("Content-Type"))
             val file = getDownloadFile(songId, ext)
-            downloadedFile = file
+            // Stream into a .part file and rename once the body is complete: isDownloaded() and
+            // playback treat any non-empty file as a finished download, so a transfer that dies
+            // halfway (process killed, connection dropped) must never leave bytes at the final path.
+            val partFile = java.io.File(file.parentFile, file.name + PART_SUFFIX)
+            downloadedFile = partFile
 
             response.use { resp ->
                 val body = resp.body
                 body.byteStream().use { inputStream ->
-                    file.outputStream().use { outputStream ->
+                    partFile.outputStream().use { outputStream ->
                         inputStream.copyTo(outputStream)
                     }
                 }
             }
-            
+            if (partFile.length() == 0L) {
+                partFile.delete()
+                return@withContext false
+            }
+            if (file.exists()) file.delete()
+            if (!partFile.renameTo(file)) {
+                partFile.copyTo(file, overwrite = true)
+                partFile.delete()
+            }
+            downloadedFile = file
+
             // 4. Download and cache the artwork if present and not a local file
             var localArtworkPath: String? = null
             var artworkUri = finalSong.artworkUri
@@ -1259,8 +1271,10 @@ class StreamingMusicRepositoryImpl(
                 artworkUri = localArtworkPath ?: finalSong.artworkUri
             )
             
-            downloadedSongsMap[songId] = downloadedSong
-            saveDownloadedSongsIndex()
+            synchronized(downloadedSongsMap) {
+                downloadedSongsMap[songId] = downloadedSong
+                saveDownloadedSongsIndex()
+            }
             true
         } catch (e: Exception) {
             Log.e("StreamingMusicRepo", "Error downloading song $songId", e)
@@ -1274,7 +1288,7 @@ class StreamingMusicRepositoryImpl(
         val deletedFile = if (file.exists()) file.delete() else true
 
         val safeSongId = songId.replace(":", "_").replace("/", "_").replace("\\", "_")
-        for (candidateExt in audioExtensions) {
+        for (candidateExt in DownloadFiles.AUDIO_EXTENSIONS) {
             val candidate = java.io.File(downloadDirectory, "$safeSongId$candidateExt")
             if (candidate.exists()) {
                 candidate.delete()
@@ -1287,10 +1301,10 @@ class StreamingMusicRepositoryImpl(
             songArtFile.delete()
         }
         
-        val removedSong = downloadedSongsMap.remove(songId)
+        val removedSong = synchronized(downloadedSongsMap) {
+            downloadedSongsMap.remove(songId)?.also { saveDownloadedSongsIndex() }
+        }
         if (removedSong != null) {
-            saveDownloadedSongsIndex()
-
             val safeAlbumKey = (removedSong.albumId ?: "${removedSong.artist}_${removedSong.album}")
                 .replace(":", "_").replace("/", "_").replace("\\", "_").replace(" ", "_").lowercase()
             val anyRemainingInAlbum = downloadedSongsMap.values.any { other ->
@@ -1619,21 +1633,19 @@ class StreamingMusicRepositoryImpl(
     }
 
     override suspend fun syncPlaylists(): List<StreamingPlaylist> {
-        if (appSettings.offlineMode.value) {
-            playlistsFlow.value = emptyList()
-            return emptyList()
-        }
+        // With no way to ask the server the cached playlists stay as they are; they used to be cleared here and
+        // the empty list saved over the cache, so offline the playlists were gone.
+        val cachedPlaylists = playlistsFlow.value.filterIsInstance<StreamingPlaylist>()
+        if (appSettings.offlineMode.value) return cachedPlaylists
         val serviceId = activeServiceId()
-        if (!isServiceConnected(serviceId)) {
-            playlistsFlow.value = emptyList()
-            return emptyList()
-        }
+        if (!isServiceConnected(serviceId)) return cachedPlaylists
 
         val result = when (serviceId) {
             StreamingServiceId.SUBSONIC -> subsonicClient.getPlaylists()
             StreamingServiceId.JELLYFIN -> jellyfinClient.getPlaylists()
             else -> Result.success(emptyList())
         }
+        if (result.isFailure) return cachedPlaylists // a failed fetch says nothing about the server's playlists
 
         val playlists = coroutineScope {
             result.getOrElse { emptyList() }
@@ -1740,7 +1752,32 @@ class StreamingMusicRepositoryImpl(
     }
 
     override suspend fun getPlaylistById(id: String): PlaylistItem? {
-        return playlistsFlow.value.firstOrNull { it.id == id }
+        val cached = playlistsFlow.value.firstOrNull { it.id == id } as? StreamingPlaylist
+        if (appSettings.offlineMode.value) return cached
+
+        val decoded = decodePlaylistId(id) ?: return cached
+        val serviceId = decoded.first
+        val providerPlaylistId = decoded.second
+        if (!isServiceConnected(serviceId)) return cached
+
+        val tracks = fetchPlaylistTracks(serviceId, providerPlaylistId)
+        val updatedPlaylist = if (cached != null) {
+            cached.withTracks(tracks)
+        } else {
+            val providerPlaylist = when (serviceId) {
+                StreamingServiceId.SUBSONIC -> subsonicClient.getPlaylists().getOrNull()?.firstOrNull { it.providerId == providerPlaylistId }
+                StreamingServiceId.JELLYFIN -> jellyfinClient.getPlaylists().getOrNull()?.firstOrNull { it.providerId == providerPlaylistId }
+                else -> null
+            }
+            providerPlaylist?.let { mapProviderPlaylist(serviceId, it, tracks) }
+        }
+
+        if (updatedPlaylist != null) {
+            playlistsFlow.value = (playlistsFlow.value.filterNot { it.id == id } + updatedPlaylist)
+                .sortedBy { it.name.lowercase() }
+        }
+
+        return updatedPlaylist ?: cached
     }
 
     override suspend fun getSongsForAlbum(albumId: String): List<PlayableItem> {
@@ -2564,6 +2601,9 @@ class StreamingMusicRepositoryImpl(
     private companion object {
         private const val SEARCH_LIMIT = 100
         private const val MAX_CACHE_SIZE = 4000
+
+        /** A download in progress lives at "<final name>.part" until its body is complete. */
+        private const val PART_SUFFIX = ".part"
 
         /** Compiled once; normalizeKey() runs per artist during catalog mapping. */
         private val WHITESPACE_REGEX = "\\s+".toRegex()

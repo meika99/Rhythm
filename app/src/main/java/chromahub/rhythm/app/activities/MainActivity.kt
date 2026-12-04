@@ -188,6 +188,7 @@ class MainActivity : AppCompatActivity() {
         const val DISPLAY_AUDIO_EFFECT_CONTROL_PANEL_REQUEST = 1002
         const val EXTRA_OPEN_PLAYER = "OPEN_PLAYER"
         const val EXTRA_OPEN_QUEUE = "OPEN_QUEUE"
+        const val EXTRA_OPEN_SETTINGS_SUBROUTE = "OPEN_SETTINGS_SUBROUTE"
     }
     
     // Track coroutine jobs to prevent memory leaks
@@ -323,7 +324,8 @@ class MainActivity : AppCompatActivity() {
                                     it.action == "chromahub.rhythm.app.action.SHORTCUT_SKIP_NEXT" ||
                                     it.action == "chromahub.rhythm.app.action.SHORTCUT_SKIP_PREVIOUS" ||
                                     it.getBooleanExtra(EXTRA_OPEN_PLAYER, false) ||
-                                    it.getBooleanExtra(EXTRA_OPEN_QUEUE, false)
+                                    it.getBooleanExtra(EXTRA_OPEN_QUEUE, false) ||
+                                    !it.getStringExtra(EXTRA_OPEN_SETTINGS_SUBROUTE).isNullOrBlank()
                             } == true
 
                             if (shouldHandleStartupIntent) {
@@ -800,6 +802,14 @@ class MainActivity : AppCompatActivity() {
         Log.d(TAG, "Handling intent: ${intent.action}, data: ${intent.data}")
         
         try {
+            val settingsSubroute = intent.getStringExtra(EXTRA_OPEN_SETTINGS_SUBROUTE)
+            if (!settingsSubroute.isNullOrBlank()) {
+                Log.d(TAG, "Opening settings subroute from intent: $settingsSubroute")
+                appSettings.setInitialSettingsSubroute(settingsSubroute)
+                appSettings.requestTopLevelRoute("settings")
+                return
+            }
+
             val shouldOpenPlayer = intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)
 
             // OPEN_PLAYER/OPEN_QUEUE are navigation hints, not content intents.
@@ -855,6 +865,18 @@ class MainActivity : AppCompatActivity() {
                     } ?: run {
                         Log.w(TAG, "ACTION_VIEW intent received without data")
                     }
+                }
+                Intent.ACTION_MAIN,
+                "android.intent.action.MUSIC_PLAYER" -> {
+                    Log.d(TAG, "Received music player launch intent: ${intent.action}")
+                }
+                "android.media.action.MEDIA_PLAY_FROM_SEARCH",
+                android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> {
+                    Log.d(TAG, "Received MEDIA_PLAY_FROM_SEARCH intent from automation or assistant")
+                    val playIntent = Intent(this, chromahub.rhythm.app.infrastructure.service.MediaPlaybackService::class.java).apply {
+                        action = chromahub.rhythm.app.infrastructure.service.MediaPlaybackService.ACTION_PLAY_PAUSE
+                    }
+                    ServiceStartUtils.startServiceSafely(this, playIntent, TAG, "media_play_from_search")
                 }
                 else -> {
                     Log.d(TAG, "Unhandled intent action: ${intent.action}")

@@ -41,6 +41,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -48,10 +51,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -136,6 +141,15 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             keywords = listOf("miniplayer", "mini player", "compact player", "bottom bar", "progress"),
             icon = MaterialSymbolIcon("dock_to_bottom"),
             route = SettingsRoutes.MINIPLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_section_appearance)
+        ))
+        add(SearchableSettingItem(
+            id = "external_player_customization",
+            title = context.getString(R.string.settings_external_player_customization),
+            description = context.getString(R.string.settings_external_player_customization_desc),
+            keywords = listOf("external player", "external", "intent", "audio file", "background playback", "lyrics", "haptics"),
+            icon = MaterialSymbolIcon("open_in_new"),
+            route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_section_appearance)
         ))
         add(SearchableSettingItem(
@@ -436,6 +450,15 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             icon = RhythmIcons.Equalizer,
             route = SettingsRoutes.EQUALIZER,
             parentScreen = context.getString(R.string.settings_section_audio_lyrics)
+        ))
+        add(SearchableSettingItem(
+            id = "viper4android",
+            title = context.getString(R.string.settings_viper_title),
+            description = context.getString(R.string.settings_viper_desc),
+            keywords = listOf("viper", "viper4android", "dsp", "clarity", "ddc", "convolver", "irs", "audio", "effects", "enhancement"),
+            icon = MaterialSymbolIcon("developer_board", filled = true),
+            route = SettingsRoutes.VIPER,
+            parentScreen = context.getString(R.string.settings_viper_group)
         ))
         add(SearchableSettingItem(
             id = "battery_saver",
@@ -1937,6 +1960,43 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             route = SettingsRoutes.MINIPLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_miniplayer_customization)
         ))
+
+        add(SearchableSettingItem(
+            id = "external_player_continue_playback",
+            title = context.getString(R.string.external_player_continue_playback),
+            description = context.getString(R.string.external_player_continue_playback_desc),
+            keywords = listOf("external", "background", "playback", "continue", "close", "dismiss"),
+            icon = MaterialSymbolIcon("play_circle"),
+            route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_external_player_customization)
+        ))
+        add(SearchableSettingItem(
+            id = "external_player_auto_close",
+            title = context.getString(R.string.external_player_auto_close),
+            description = context.getString(R.string.external_player_auto_close_desc),
+            keywords = listOf("external", "auto dismiss", "close", "completion", "finish"),
+            icon = MaterialSymbolIcon("timer"),
+            route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_external_player_customization)
+        ))
+        add(SearchableSettingItem(
+            id = "external_player_lyrics",
+            title = context.getString(R.string.external_player_show_lyrics),
+            description = context.getString(R.string.external_player_show_lyrics_desc),
+            keywords = listOf("external", "lyrics", "synchronized", "lrc"),
+            icon = MaterialSymbolIcon("lyrics"),
+            route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_external_player_customization)
+        ))
+        add(SearchableSettingItem(
+            id = "external_player_haptics",
+            title = context.getString(R.string.external_player_haptics),
+            description = context.getString(R.string.external_player_haptics_desc),
+            keywords = listOf("external", "haptic", "vibration", "feedback"),
+            icon = MaterialSymbolIcon("vibration"),
+            route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_external_player_customization)
+        ))
         
         // ======================== GESTURES SCREEN ========================
         add(SearchableSettingItem(
@@ -2818,6 +2878,22 @@ fun SettingsSearchBar(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val textFieldState = rememberTextFieldState(query)
+
+    LaunchedEffect(query) {
+        if (textFieldState.text.toString() != query) {
+            textFieldState.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
+
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }
+            .collect { newText ->
+                if (newText != query) {
+                    onQueryChange(newText)
+                }
+            }
+    }
     
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -2843,8 +2919,7 @@ fun SettingsSearchBar(
             Spacer(modifier = Modifier.width(12.dp))
             
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                state = textFieldState,
                 modifier = Modifier
                     .weight(1f)
                     .focusRequester(focusRequester)
@@ -2853,13 +2928,15 @@ fun SettingsSearchBar(
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = MaterialTheme.typography.bodyLarge.fontSize
                 ),
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = keyboardOptions,
-                keyboardActions = keyboardActions,
-                decorationBox = { innerTextField ->
+                onKeyboardAction = { performDefaultAction ->
+                    performDefaultAction()
+                },
+                decorator = { innerTextField ->
                     Box {
-                        if (query.isEmpty()) {
+                        if (textFieldState.text.isEmpty()) {
                             Text(
                                 text = hint,
                                 style = MaterialTheme.typography.bodyLarge,

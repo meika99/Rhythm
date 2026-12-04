@@ -85,6 +85,7 @@ import chromahub.rhythm.app.shared.presentation.components.common.RhythmSortMenu
 import chromahub.rhythm.app.shared.presentation.components.common.RhythmSortOption
 import chromahub.rhythm.app.shared.presentation.components.common.HeaderAction
 import chromahub.rhythm.app.shared.presentation.components.common.HeaderActionGroup
+import chromahub.rhythm.app.shared.presentation.components.common.DownloadAllActionButton
 import chromahub.rhythm.app.shared.presentation.components.common.RhythmDetailActionButton
 import chromahub.rhythm.app.shared.presentation.components.common.RhythmButtonType
 import chromahub.rhythm.app.util.ArtistSeparator
@@ -217,6 +218,11 @@ fun AlbumDetailScreen(
         onComplete: (successCount: Int, failCount: Int) -> Unit
     ) -> Unit)? = null,
     isStreamingMode: Boolean = false,
+    // "Download all" for server albums (Go mode); the button is hidden while onDownloadAll is null.
+    onDownloadAll: (() -> Unit)? = null,
+    onCancelDownloadAll: () -> Unit = {},
+    downloadedSongCount: Int = 0,
+    activeDownloadProgress: Pair<Int, Int>? = null,
     viewModel: MusicViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -244,9 +250,23 @@ fun AlbumDetailScreen(
 
     val allDisplaySongs = remember(album, songsOverride, allLibrarySongs, albumId, albumName) {
         songsOverride ?: album?.songs?.takeIf { it.isNotEmpty() } ?: run {
+            val decodedAlbumId = runCatching { Uri.decode(albumId.trim()) }.getOrNull()
+            val decodedAlbumName = runCatching { Uri.decode(albumName.trim()) }.getOrNull()
             val matchingSongs = allLibrarySongs.filter { song ->
-                (albumId.isNotBlank() && song.albumId.trim() == albumId.trim()) ||
-                (albumName.isNotBlank() && song.album.trim().equals(albumName.trim(), ignoreCase = true))
+                val sId = song.albumId.trim()
+                val sIdSafe = sId.replace('/', '_')
+                val targetId = albumId.trim()
+                val matchesId = targetId.isNotBlank() && (
+                    sId == targetId || sIdSafe == targetId ||
+                    (decodedAlbumId != null && (sId == decodedAlbumId || sIdSafe == decodedAlbumId))
+                )
+                val sName = song.album.trim()
+                val targetName = albumName.trim()
+                val matchesName = targetName.isNotBlank() && (
+                    sName.equals(targetName, ignoreCase = true) ||
+                    (decodedAlbumName != null && sName.equals(decodedAlbumName, ignoreCase = true))
+                )
+                matchesId || matchesName
             }
             matchingSongs.takeIf { it.isNotEmpty() } ?: album?.songs ?: emptyList()
         }
@@ -362,11 +382,6 @@ fun AlbumDetailScreen(
     var showSongOptionsSheet by remember { mutableStateOf(false) }
     var selectedSongForOptions by remember { mutableStateOf<Song?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
-
-    var addToQueuePressed by remember { mutableStateOf(false) }
-    val addToQueueScale by animateFloatAsState(targetValue = if (addToQueuePressed) 0.96f else 1f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "addToQueueScale")
-
-    LaunchedEffect(addToQueuePressed) { if (addToQueuePressed) { delay(150); addToQueuePressed = false } }
 
     val totalDuration = songDisplayState.totalDuration
     val aggregatedArtists = remember(allDisplaySongs, effectiveDelimiters, artistSeparatorEnabled) {
@@ -622,6 +637,43 @@ fun AlbumDetailScreen(
                                     text = stringResource(R.string.action_shuffle),
                                     fontWeight = FontWeight.Medium
                                 )
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                RhythmDetailActionButton(
+                                    onClick = {
+                                        HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
+                                        displaySongs.forEach { onAddToQueue(it) }
+                                    },
+                                    height = 50.dp,
+                                    type = RhythmButtonType.Tonal,
+                                    isFirst = true,
+                                    isLast = onDownloadAll == null,
+                                    enabled = displaySongs.isNotEmpty(),
+                                    icon = RhythmIcons.Queue,
+                                    text = stringResource(R.string.action_add_to_queue),
+                                    fontWeight = FontWeight.Medium
+                                )
+
+                                if (onDownloadAll != null) {
+                                    DownloadAllActionButton(
+                                        songCount = displaySongs.size,
+                                        downloadedSongCount = downloadedSongCount,
+                                        activeDownloadProgress = activeDownloadProgress,
+                                        onDownloadAll = onDownloadAll,
+                                        onCancelDownloadAll = onCancelDownloadAll,
+                                        height = 50.dp,
+                                        isFirst = false,
+                                        isLast = true,
+                                        compact = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -1073,37 +1125,38 @@ fun AlbumDetailScreen(
                                             )
                                         }
 
-                                        FilledTonalButton(
-                                            onClick = {
-                                                HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
-                                                addToQueuePressed = true
-                                                displaySongs.forEach { onAddToQueue(it) }
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(48.dp)
-                                                .graphicsLayer {
-                                                    scaleX = addToQueueScale
-                                                    scaleY = addToQueueScale
-                                                },
-                                            shape = RoundedCornerShape(24.dp),
-                                            colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                contentColor = MaterialTheme.colorScheme.onSurface
-                                            ),
-                                            enabled = displaySongs.isNotEmpty()
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = RhythmIcons.Queue,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
+                                            RhythmDetailActionButton(
+                                                onClick = {
+                                                    HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
+                                                    displaySongs.forEach { onAddToQueue(it) }
+                                                },
+                                                height = 52.dp,
+                                                type = RhythmButtonType.Tonal,
+                                                isFirst = true,
+                                                isLast = onDownloadAll == null,
+                                                enabled = displaySongs.isNotEmpty(),
+                                                icon = RhythmIcons.Queue,
                                                 text = stringResource(R.string.action_add_to_queue),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold
+                                                fontWeight = FontWeight.Medium
                                             )
+
+                                            if (onDownloadAll != null) {
+                                                DownloadAllActionButton(
+                                                    songCount = displaySongs.size,
+                                                    downloadedSongCount = downloadedSongCount,
+                                                    activeDownloadProgress = activeDownloadProgress,
+                                                    onDownloadAll = onDownloadAll,
+                                                    onCancelDownloadAll = onCancelDownloadAll,
+                                                    height = 52.dp,
+                                                    isFirst = false,
+                                                    isLast = true,
+                                                    compact = false
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1244,10 +1297,12 @@ fun AlbumDetailScreen(
                 onShowSongInfo(targetSong)
                 showSongOptionsSheet = false
             },
-            onAddToBlacklist = {
-                onAddToBlacklist(targetSong)
-                showSongOptionsSheet = false
-            },
+            onAddToBlacklist = if (!isStreamingMode) {
+                {
+                    onAddToBlacklist(targetSong)
+                    showSongOptionsSheet = false
+                }
+            } else null,
             onDeleteSong = if (!isStreamingMode) {
                 {
                     viewModel.deleteSong(targetSong)
