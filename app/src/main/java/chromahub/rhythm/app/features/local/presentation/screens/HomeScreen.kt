@@ -84,6 +84,21 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import android.net.Uri
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.runtime.produceState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
+import chromahub.rhythm.app.shared.presentation.components.player.spatialAccentColor
+import chromahub.rhythm.app.shared.presentation.components.player.spatialColorsFromBitmap
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.carousel.CarouselDefaults
 import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
@@ -2171,40 +2186,38 @@ private fun ModernSectionTitle(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (onPlayAll != null || onShufflePlay != null) {
-                RhythmGroupedButton(
-                    size = RhythmButtonSize.Small,
-                    isFillMaxWidth = false,
-                    modifier = Modifier.widthIn(max = 120.dp)
+            // Botones compactos de solo icono (antes eran dos botones anchos que tapaban el titulo de la seccion)
+            if (onPlayAll != null) {
+                FilledIconButton(
+                    onClick = {
+                        HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                        onPlayAll()
+                    },
+                    modifier = Modifier.size(38.dp)
                 ) {
-                    val playAction = onPlayAll
-                    val shuffleAction = onShufflePlay
-                    if (playAction != null) {
-                        RhythmButtonWeighted(
-                            onClick = {
-                                HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                                playAction()
-                            },
-                            weight = 1f,
-                            isFirst = true,
-                            isLast = shuffleAction == null,
-                            text = context.getString(R.string.action_play)
-                        )
-                    }
-
-                    if (shuffleAction != null) {
-                        RhythmButtonWeighted(
-                            onClick = {
-                                HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                                shuffleAction()
-                            },
-                            weight = 1f,
-                            isFirst = playAction == null,
-                            isLast = true,
-                            icon = RhythmIcons.Shuffle,
-                            text = if (playAction == null) context.getString(R.string.cd_shuffle) else null
-                        )
-                    }
+                    Icon(
+                        imageVector = RhythmIcons.Play,
+                        contentDescription = context.getString(R.string.cd_play),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            if (onShufflePlay != null) {
+                FilledIconButton(
+                    onClick = {
+                        HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                        onShufflePlay()
+                    },
+                    modifier = Modifier.size(38.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors()
+                ) {
+                    Icon(
+                        imageVector = RhythmIcons.Shuffle,
+                        contentDescription = context.getString(R.string.cd_shuffle),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
@@ -2436,179 +2449,296 @@ private fun ModernFeaturedSection(
             }
         }
     } else {
-        val carouselState = rememberCarouselState { albums.size }
+        ModernFeaturedPager(
+            albums = albums,
+            onAlbumClick = onAlbumClick,
+            showAlbumName = showAlbumName,
+            showArtistName = showArtistName,
+            showYear = showYear,
+            showPlayButton = showPlayButton,
+            showGradient = showGradient,
+            onPlayAlbum = onPlayAlbum
+        )
+    }
+}
 
-        DisposableEffect(lifecycleOwner) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    if (albums.isNotEmpty() && !carouselState.isScrollInProgress) {
-                        coroutineScope.launch {
-                            carouselState.scrollToItem(carouselState.currentItem.coerceIn(0, albums.lastIndex))
-                        }
-                    }
-                }
+// ---------------------------------------------------------------------------------------------------------------------
+// Carrusel principal (telefono): tarjetas altas con la portada a sangre, la siguiente asoma a la derecha.
+// Minimalista: portada + titulo + artista + un boton de play redondo. Brillo suave del color de la portada activa.
+// ---------------------------------------------------------------------------------------------------------------------
+
+private const val HERO_CARD_WIDTH_FRACTION = 0.76f   // ancho de la tarjeta (fraccion del ancho de pantalla)
+private const val HERO_CARD_ASPECT = 1.22f            // alto = ancho x esto
+private const val HERO_AUTO_SCROLL_MS = 5000L         // tiempo entre avances automaticos
+private const val HERO_PARALLAX = 0.12f               // cuanto se desplaza la portada dentro de la tarjeta al deslizar (0 = nada)
+
+/** Color de acento de la portada (para el brillo del carrusel). Se calcula una vez por portada. */
+private val homeHeroGlowCache = android.util.LruCache<String, Int>(24)
+
+private suspend fun homeHeroGlowColor(context: android.content.Context, uri: Uri, isDark: Boolean): Color? {
+    val key = uri.toString() + if (isDark) "|d" else "|l"
+    homeHeroGlowCache.get(key)?.let { return Color(it) }
+    return withContext(Dispatchers.Default) {
+        try {
+            val bitmap = withContext(Dispatchers.IO) { ImageUtils.loadArtworkBitmap(context, uri, 96) }
+            if (bitmap == null) {
+                null
+            } else {
+                val accent = spatialAccentColor(spatialColorsFromBitmap(bitmap).first, isDark)
+                homeHeroGlowCache.put(key, accent.toArgb())
+                accent
             }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose {
-                lifecycleOwner.lifecycle.removeObserver(observer)
-            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
         }
+    }
+}
 
-        LaunchedEffect(albums.size) {
-            if (albums.size > 1) {
-                if (!carouselState.isScrollInProgress) {
-                    carouselState.scrollToItem(carouselState.currentItem.coerceIn(0, albums.lastIndex))
-                }
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ModernFeaturedPager(
+    albums: List<Album>,
+    onAlbumClick: (Album) -> Unit,
+    showAlbumName: Boolean,
+    showArtistName: Boolean,
+    showYear: Boolean,
+    showPlayButton: Boolean,
+    showGradient: Boolean,
+    onPlayAlbum: ((Album) -> Unit)?
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val viewModel = viewModel<chromahub.rhythm.app.viewmodel.MusicViewModel>()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val onBackground = MaterialTheme.colorScheme.onBackground
+    val fallbackGlow = MaterialTheme.colorScheme.primary
+
+    val screenWidth = windowScreenWidthDp().dp
+    val sidePadding = 20.dp
+    val cardWidth = screenWidth * HERO_CARD_WIDTH_FRACTION
+    val cardHeight = cardWidth * HERO_CARD_ASPECT
+    val cardShape = RoundedCornerShape(28.dp)
+
+    val pagerState = rememberPagerState(pageCount = { albums.size })
+
+    // Avance automatico solo mientras la app esta a la vista (con la pantalla apagada o en segundo plano no gasta nada)
+    LaunchedEffect(albums.size, lifecycleOwner) {
+        if (albums.size > 1) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    delay(4500)
-                    if (!carouselState.isScrollInProgress) {
-                        val currentItem = carouselState.currentItem
-                        val nextItem = (currentItem + 1) % albums.size
-                        carouselState.animateScrollToItem(
-                            nextItem,
-                            animationSpec = tween(durationMillis = 900)
-                        )
+                    delay(HERO_AUTO_SCROLL_MS)
+                    if (!pagerState.isScrollInProgress) {
+                        val next = (pagerState.currentPage + 1) % albums.size
+                        pagerState.animateScrollToPage(next, animationSpec = tween(durationMillis = 800))
                     }
                 }
             }
         }
-        val headerHeight = when (heightSizeClass) {
-            WindowHeightSizeClass.Compact -> 280.dp
-            else -> screenWidth
-        }
+    }
 
+    // Brillo: acento de la portada que se ve en ese momento (el color se anima, el dibujo solo lee el valor)
+    val activeUri: Uri? = albums.getOrNull(pagerState.currentPage)?.artworkUri
+    val glowTarget by produceState(initialValue = fallbackGlow, activeUri, isDark) {
+        value = if (activeUri == null) fallbackGlow else homeHeroGlowColor(context, activeUri, isDark) ?: fallbackGlow
+    }
+    val glow = animateColorAsState(targetValue = glowTarget, animationSpec = tween(700), label = "HomeHeroGlow")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 20.dp)
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(headerHeight)
+                .height(cardHeight + 56.dp),
+            contentAlignment = Alignment.Center
         ) {
-            HorizontalUncontainedCarousel(
-                state = carouselState,
-                itemWidth = screenWidth,
-                itemSpacing = 0.dp,
-                contentPadding = PaddingValues(0.dp),
-                flingBehavior = CarouselDefaults.singleAdvanceFlingBehavior(state = carouselState),
-                modifier = Modifier.fillMaxSize()
+            if (showGradient) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            val strength = if (isDark) 0.38f else 0.26f
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(glow.value.copy(alpha = strength), glow.value.copy(alpha = 0f)),
+                                    center = Offset(sidePadding.toPx() + cardWidth.toPx() / 2f, size.height / 2f),
+                                    radius = cardWidth.toPx() * 1.05f
+                                )
+                            )
+                        }
+                )
+            }
+
+            HorizontalPager(
+                state = pagerState,
+                pageSize = PageSize.Fixed(cardWidth),
+                contentPadding = PaddingValues(horizontal = sidePadding),
+                pageSpacing = 12.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(cardHeight)
             ) { page ->
-                val album = albums.getOrNull(page) ?: return@HorizontalUncontainedCarousel
+                val album = albums.getOrNull(page) ?: return@HorizontalPager
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RectangleShape)
+                        .graphicsLayer {
+                            // La tarjeta activa a tamano completo; las vecinas un poco mas pequenas y tenues (profundidad suave)
+                            val distance = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                .absoluteValue.coerceIn(0f, 1f)
+                            val s = 1f - 0.06f * distance
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - 0.25f * distance
+                        }
+                        .clip(cardShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
                         .clickable {
                             HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
                             onAlbumClick(album)
                         }
                 ) {
-                    M3ImageUtils.AlbumArt(
-                        imageUrl = album.artworkUri,
-                        albumName = album.title,
-                        modifier = Modifier.fillMaxSize(),
-                        applyExpressiveShape = false
-                    )
+                    // Portada a sangre con paralaje: se mueve un poco menos que la tarjeta al deslizar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val offset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                    .coerceIn(-1f, 1f)
+                                translationX = offset * size.width * HERO_PARALLAX
+                                scaleX = 1.25f
+                                scaleY = 1.25f
+                            }
+                    ) {
+                        M3ImageUtils.AlbumArt(
+                            imageUrl = album.artworkUri,
+                            albumName = album.title,
+                            modifier = Modifier.fillMaxSize(),
+                            applyExpressiveShape = false
+                        )
+                    }
 
+                    // Degradado oscuro abajo para que el texto blanco se lea sobre cualquier portada
                     if (showGradient) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.background,
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
-                                            Color.Transparent,
-                                            Color.Transparent,
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
-                                            MaterialTheme.colorScheme.background
-                                        ),
-                                        startY = 0f,
-                                        endY = Float.POSITIVE_INFINITY
+                                        0.00f to Color.Transparent,
+                                        0.50f to Color.Transparent,
+                                        1.00f to Color.Black.copy(alpha = 0.78f)
                                     )
                                 )
                         )
                     }
 
-                    Column(
+                    // Ano (solo si hay y esta activado)
+                    if (showYear && album.year > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(16.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.35f))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = album.year.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    // Titulo + artista a la izquierda, play redondo a la derecha
+                    Row(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
-                            .padding(24.dp)
+                            .padding(start = 20.dp, end = 16.dp, bottom = 20.dp),
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        if (showAlbumName) {
-                            Text(
-                                text = album.title,
-                                style = MaterialTheme.typography.displaySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (showAlbumName) {
+                                Text(
+                                    text = album.title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (showArtistName) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = album.artist,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-
-                        if (showArtistName) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = album.artist,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(24.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (showPlayButton) {
-                                Button(
-                                    onClick = {
+                        if (showPlayButton) {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.92f))
+                                    .clickable {
                                         HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
                                         if (onPlayAlbum != null) onPlayAlbum(album) else viewModel.playAlbum(album)
                                     },
-                                    shape = RoundedCornerShape(percent = 50),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
-                                    modifier = Modifier.height(56.dp)
-                                ) {
-                                    Text(
-                                        text = context.getString(R.string.action_play),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                contentAlignment = Alignment.Center
                             ) {
-                                if (showYear && album.year > 0) {
-                                    Text(
-                                        text = album.year.toString(),
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.Black,
-                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f),
-                                        modifier = Modifier.padding(end = 4.dp)
-                                    )
-                                }
-                                album.songs.firstOrNull()?.let { firstSong ->
-                                    AudioQualityIcon(song = firstSong)
-                                }
+                                Icon(
+                                    imageVector = RhythmIcons.Play,
+                                    contentDescription = context.getString(R.string.cd_play),
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(26.dp)
+                                )
                             }
                         }
                     }
                 }
+            }
+        }
+
+        // Indicador minimo: una linea fina con un tramo que se desliza con el carrusel
+        if (albums.size > 1) {
+            Spacer(modifier = Modifier.height(8.dp))
+            val trackWidth = 72.dp
+            val thumbWidth = maxOf(trackWidth / albums.size, 16.dp)
+            Box(
+                modifier = Modifier
+                    .padding(start = sidePadding)
+                    .width(trackWidth)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(onBackground.copy(alpha = 0.16f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            val progress = ((pagerState.currentPage + pagerState.currentPageOffsetFraction) /
+                                (albums.size - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+                            IntOffset(((trackWidth - thumbWidth).toPx() * progress).roundToInt(), 0)
+                        }
+                        .width(thumbWidth)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(onBackground)
+                )
             }
         }
     }
