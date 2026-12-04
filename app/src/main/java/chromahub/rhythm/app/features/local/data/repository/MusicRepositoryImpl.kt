@@ -726,6 +726,11 @@ class MusicRepository(context: Context) {
         }
     })
     
+    // Negative caches (circuit breakers) to avoid repeated remote lookups for assets missing online
+    internal val negativeArtistImageCache = Collections.synchronizedSet(LinkedHashSet<String>())
+    internal val negativeAlbumImageCache = Collections.synchronizedSet(LinkedHashSet<String>())
+    internal val negativeTrackArtworkCache = Collections.synchronizedSet(LinkedHashSet<String>())
+    
     // Rate limiting for API calls
     private val lastApiCalls = mutableMapOf<String, Long>()
     private val apiCallCounts = mutableMapOf<String, Int>()
@@ -737,12 +742,126 @@ class MusicRepository(context: Context) {
         
         // Precompiled regex for primary artist extraction
         private val PRIMARY_ARTIST_REGEX = Regex("""(?i)\s+(feat\.|ft\.|featuring|with|and|&)\s+.*""")
+        private val DISC_FOLDER_REGEX = Regex("""/(?:cd|disc|disk)\s*\d+$""", RegexOption.IGNORE_CASE)
+        private val GENERIC_DIRECTORY_NAMES = setOf(
+            "download",
+            "downloads",
+            "music",
+            "audio",
+            "media",
+            "bluetooth",
+            "internal storage",
+            "sdcard",
+            "0",
+            "emulated"
+        )
+
+        internal fun getRootAlbumFolder(path: String?): String? {
+            if (path.isNullOrBlank()) return null
+            val parent = path.substringBeforeLast('/', "")
+            if (parent.isBlank()) return null
+            val normalized = DISC_FOLDER_REGEX.replace(parent, "")
+            return normalized.lowercase(Locale.ROOT).takeIf { it.isNotBlank() }
+        }
+
+        internal fun isGenericRootDirectory(folderPath: String): Boolean {
+            val trimmed = folderPath.trimEnd('/').lowercase(Locale.ROOT)
+            if (trimmed == "/storage/emulated/0" ||
+                trimmed == "/storage/emulated" ||
+                trimmed == "/storage" ||
+                trimmed == "/sdcard" ||
+                trimmed == "/mnt/sdcard") {
+                return true
+            }
+
+            val rootPrefixes = listOf(
+                "/storage/emulated/0/",
+                "/sdcard/",
+                "/mnt/sdcard/"
+            )
+            for (prefix in rootPrefixes) {
+                if (trimmed.startsWith(prefix)) {
+                    val rel = trimmed.removePrefix(prefix)
+                    if (!rel.contains('/') && rel in GENERIC_DIRECTORY_NAMES) {
+                        return true
+                    }
+                }
+            }
+
+            if (trimmed.startsWith("/storage/")) {
+                val parts = trimmed.removePrefix("/storage/").split('/')
+                if (parts.size == 1) return true
+                if (parts.size == 2 && parts[1] in GENERIC_DIRECTORY_NAMES) return true
+            }
+
+            return false
+        }
+
+        internal fun extractPrimaryArtist(artistStr: String): String {
+            val trimmed = artistStr.trim()
+            if (trimmed.isBlank() || trimmed.equals("<unknown>", ignoreCase = true)) return "Unknown Artist"
+            val main = trimmed.replace(PRIMARY_ARTIST_REGEX, "").trim()
+            return if (main.isNotBlank()) main else trimmed
+        }
+
+        internal fun getAlbumGroupingKey(song: Song): String {
+            val normAlbum = song.album.trim().lowercase(Locale.ROOT).ifBlank { "unknown album" }
+
+            val rootAlbumFolder = getRootAlbumFolder(song.path)
+            val isGeneric = rootAlbumFolder != null && isGenericRootDirectory(rootAlbumFolder)
+
+            if (rootAlbumFolder != null && !isGeneric) {
+                return "folder_${rootAlbumFolder}|${normAlbum}"
+            }
+
+            val normAlbumArtist = song.albumArtist?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) }
+                ?.lowercase(Locale.ROOT)
+
+            if (normAlbumArtist != null) {
+                return "albumartist_${normAlbumArtist}|${normAlbum}"
+            }
+
+            val primaryArtist = extractPrimaryArtist(song.artist).lowercase(Locale.ROOT)
+            if (primaryArtist.isNotBlank() && primaryArtist != "unknown artist") {
+                return "artist_${primaryArtist}|${normAlbum}"
+            }
+
+            val normAlbumId = song.albumId.trim().takeIf { it.isNotBlank() && it != "0" && it != "-1" }
+            if (normAlbumId != null && normAlbumId.all { it.isDigit() }) {
+                return "mediastore_${normAlbumId}|${normAlbum}"
+            }
+
+            if (rootAlbumFolder != null) {
+                return "folder_${rootAlbumFolder}|${normAlbum}"
+            }
+
+            return "artist_${primaryArtist}|${normAlbum}"
+        }
         
         // API rate limiting constants
         private const val DEEZER_MIN_DELAY = 200L
         private const val YTMUSIC_MIN_DELAY = 300L
         private const val LRCLIB_MIN_DELAY = 100L
         private const val MAX_CALLS_PER_MINUTE = 30
+
+        fun getArtistImageFileName(artistName: String): String {
+            val cleanName = artistName.trim()
+            val hash = MessageDigest.getInstance("SHA-256")
+                .digest(cleanName.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(16)
+            val safeSlug = cleanName
+                .replace(Regex("""[\\/:*?"<>|\r\n\t\x00]"""), "_")
+                .take(40)
+                .trimEnd('.', ' ')
+                .ifBlank { "artist" }
+            return "${safeSlug}_${hash}.jpg"
+        }
+
+        fun getLegacyArtistImageFileName(artistName: String): String {
+            return "${artistName}.jpg".replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        }
     }
     
     private fun calculateApiDelay(apiName: String, currentTime: Long): Long {
@@ -1902,38 +2021,6 @@ class MusicRepository(context: Context) {
         }
     }
 
-    private fun extractPrimaryArtist(artistStr: String): String {
-        val trimmed = artistStr.trim()
-        if (trimmed.isBlank() || trimmed.equals("<unknown>", ignoreCase = true)) return "Unknown Artist"
-        val main = trimmed.replace(PRIMARY_ARTIST_REGEX, "").trim()
-        return if (main.isNotBlank()) main else trimmed
-    }
-
-    private fun getAlbumGroupingKey(song: Song): String {
-        val normAlbum = song.album.trim().lowercase(Locale.ROOT).ifBlank { "unknown album" }
-
-        val normAlbumArtist = song.albumArtist?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) }
-            ?.lowercase(Locale.ROOT)
-
-        if (normAlbumArtist != null) {
-            return "albumartist_${normAlbumArtist}|${normAlbum}"
-        }
-
-        val normAlbumId = song.albumId.trim().takeIf { it.isNotBlank() && it != "0" && it != "-1" }
-        if (normAlbumId != null && normAlbumId.all { it.isDigit() }) {
-            return "mediastore_${normAlbumId}|${normAlbum}"
-        }
-
-        val parentFolder = song.path?.substringBeforeLast('/', "")?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
-        if (!parentFolder.isNullOrBlank()) {
-            return "folder_${parentFolder}|${normAlbum}"
-        }
-
-        val primaryArtist = extractPrimaryArtist(song.artist).lowercase(Locale.ROOT)
-        return "artist_${primaryArtist}|${normAlbum}"
-    }
-
     private fun findBestAlbumArtist(songs: List<Song>): String {
         val explicitAlbumArtists = songs
             .mapNotNull { it.albumArtist?.trim()?.takeIf { a -> a.isNotBlank() && !a.equals("<unknown>", ignoreCase = true) } }
@@ -2604,6 +2691,19 @@ class MusicRepository(context: Context) {
                         continue
                     }
 
+                    // Circuit breaker: skip network search if artist failed in negative cache
+                    val artistKey = artist.name.lowercase().trim()
+                    if (negativeArtistImageCache.contains(artistKey)) {
+                        Log.d(TAG, "Artist ${artist.name} in negative cache, skipping online lookup")
+                        val cached = artistImageCache[artist.name]
+                        if (cached != null) {
+                            updatedArtists.add(artist.copy(artworkUri = cached))
+                        } else {
+                            updatedArtists.add(artist)
+                        }
+                        continue
+                    }
+
                     // Skip artists with empty or "Unknown" names
                     if (artist.name.isBlank() || artist.name.equals(
                             "Unknown Artist",
@@ -2760,11 +2860,13 @@ class MusicRepository(context: Context) {
                             cacheDir = context.cacheDir
                         )
                     artistImageCache[artist.name] = placeholderUri
+                    negativeArtistImageCache.add(artist.name.lowercase().trim())
                     placeholderArtists.add(artist.id)
                     updatedArtists.add(artist.copy(artworkUri = placeholderUri))
 
                 } catch (e: Exception) {
                     Log.e(TAG, "Error fetching artist image for ${artist.name}", e)
+                    negativeArtistImageCache.add(artist.name.lowercase().trim())
                     try {
                         val placeholderUri =
                             chromahub.rhythm.app.util.ImageUtils.generatePlaceholderImage(
@@ -2903,9 +3005,13 @@ class MusicRepository(context: Context) {
                         return@use extractLyricsFromFLAC(filePath)
                     }
                     
-                    // For M4A files, try direct iTunes metadata parsing
-                    if (filePath?.endsWith(".m4a", ignoreCase = true) == true) {
-                        Log.d(TAG, "===== Detected M4A file, trying M4A extraction =====")
+                    // For MP4/M4A/ALAC/M4B/AAC files, try direct iTunes metadata parsing
+                    if (filePath?.endsWith(".m4a", ignoreCase = true) == true ||
+                        filePath?.endsWith(".mp4", ignoreCase = true) == true ||
+                        filePath?.endsWith(".m4b", ignoreCase = true) == true ||
+                        filePath?.endsWith(".alac", ignoreCase = true) == true ||
+                        filePath?.endsWith(".aac", ignoreCase = true) == true) {
+                        Log.d(TAG, "===== Detected MP4/M4A file, trying M4A extraction =====")
                         return@use extractLyricsFromM4A(filePath)
                     }
                     
@@ -2993,8 +3099,17 @@ class MusicRepository(context: Context) {
     private fun parseVorbisComments(data: ByteArray): LyricsData? {
         val commentEntries = parseVorbisCommentEntries(data) ?: return null
 
+        val recognizedKeys = setOf(
+            "LYRICS",
+            "UNSYNCEDLYRICS",
+            "SYNCEDLYRICS",
+            "UNSYNCED LYRICS",
+            "SYNCED LYRICS"
+        )
+
         for ((key, value) in commentEntries) {
-            if ((key == "LYRICS" || key == "UNSYNCEDLYRICS") && value.isNotBlank()) {
+            val upperKey = key.uppercase(java.util.Locale.ROOT).trim()
+            if (upperKey in recognizedKeys && value.isNotBlank()) {
                 Log.d(TAG, "Found $key tag in Vorbis comments (${value.length} chars)")
                 return parseLyricsData(value)
             }
@@ -4585,7 +4700,9 @@ class MusicRepository(context: Context) {
 
         // No lyrics found from any source
         Log.d(TAG, "No lyrics found from any source for: $artist - $title")
-        return@withContext LyricsData("No lyrics found for this song", null, null)
+        val notFoundLyrics = LyricsData("No lyrics found for this song", null, null)
+        lyricsCache[cacheKey] = notFoundLyrics
+        return@withContext notFoundLyrics
     }
 
     private fun canonicalizeForMatch(str: String): String {
@@ -5385,6 +5502,16 @@ class MusicRepository(context: Context) {
 
             // Check cache first
             val cacheKey = "${album.artist}:${album.title}"
+            val normalizedAlbumKey = cacheKey.lowercase().trim()
+            if (negativeAlbumImageCache.contains(normalizedAlbumKey)) {
+                val cached = albumImageCache[cacheKey]
+                if (cached != null) {
+                    updatedAlbums.add(album.copy(artworkUri = cached))
+                } else {
+                    updatedAlbums.add(album)
+                }
+                continue
+            }
             val cachedUri = albumImageCache[cacheKey]
             if (cachedUri != null) {
                 updatedAlbums.add(album.copy(artworkUri = cachedUri))
@@ -5512,6 +5639,7 @@ class MusicRepository(context: Context) {
                             "No valid image found for album: ${album.title}, using generated placeholder"
                         )
                         albumImageCache[cacheKey] = placeholderUri
+                        negativeAlbumImageCache.add(normalizedAlbumKey)
                         updatedAlbums.add(album.copy(artworkUri = placeholderUri))
                     }
                 } else {
@@ -5521,11 +5649,13 @@ class MusicRepository(context: Context) {
                         "No valid image found for album: ${album.title}, using generated placeholder"
                     )
                     albumImageCache[cacheKey] = placeholderUri
+                    negativeAlbumImageCache.add(normalizedAlbumKey)
                     updatedAlbums.add(album.copy(artworkUri = placeholderUri))
                 }
 
             } catch (e: Exception) {
                 Log.e(TAG, "Error fetching album artwork for ${album.title}", e)
+                negativeAlbumImageCache.add(normalizedAlbumKey)
                 // Try to use a generated placeholder
                 try {
                     val placeholderUri =
@@ -5579,6 +5709,16 @@ class MusicRepository(context: Context) {
 
         for (song in songs) {
             val cacheKey = "${song.artist}:${song.title}"
+            val normalizedTrackKey = cacheKey.lowercase().trim()
+            if (negativeTrackArtworkCache.contains(normalizedTrackKey)) {
+                val cached = albumImageCache[cacheKey]
+                if (cached != null) {
+                    updatedSongs.add(song.copy(artworkUri = cached))
+                } else {
+                    updatedSongs.add(song)
+                }
+                continue
+            }
             
             // Skip songs with empty or "Unknown" title
             if (song.title.isBlank() || song.title.equals("Unknown", ignoreCase = true)) {
@@ -5632,6 +5772,7 @@ class MusicRepository(context: Context) {
                 albumImageCache[cacheKey] = fetchedUri
                 updatedSongs.add(song.copy(artworkUri = fetchedUri))
             } else {
+                negativeTrackArtworkCache.add(normalizedTrackKey)
                 updatedSongs.add(song)
             }
         }
@@ -5776,18 +5917,35 @@ class MusicRepository(context: Context) {
      * Finds locally stored artist image
      */
     private fun findLocalArtistImage(artistName: String): Uri? {
-        val fileName = "${artistName}.jpg".replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val file = File(context.filesDir, "artist_images/$fileName")
-        return if (file.exists()) {
-            Uri.fromFile(file).buildUpon().appendQueryParameter("t", file.lastModified().toString()).build()
-        } else {
-            null
+        if (artistName.isBlank()) return null
+        val imageDir = File(context.filesDir, "artist_images")
+        val fileName = getArtistImageFileName(artistName)
+        val file = File(imageDir, fileName)
+        if (file.exists()) {
+            return Uri.fromFile(file).buildUpon().appendQueryParameter("t", file.lastModified().toString()).build()
         }
+
+        val legacyFileName = getLegacyArtistImageFileName(artistName)
+        val legacyBaseName = legacyFileName.removeSuffix(".jpg")
+        if (!legacyBaseName.all { it == '_' }) {
+            val legacyFile = File(imageDir, legacyFileName)
+            if (legacyFile.exists()) {
+                try {
+                    if (!imageDir.exists()) imageDir.mkdirs()
+                    legacyFile.copyTo(file, overwrite = true)
+                    return Uri.fromFile(file).buildUpon().appendQueryParameter("t", file.lastModified().toString()).build()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to migrate legacy artist image for $artistName", e)
+                    return Uri.fromFile(legacyFile).buildUpon().appendQueryParameter("t", legacyFile.lastModified().toString()).build()
+                }
+            }
+        }
+
+        return null
     }
 
     /**
      * Finds artist image from song-adjacent folders.
-     * Checks common names like artist.jpg or band.jpg in album/artist parent folders.
      */
     private fun findArtistImageInLibraryFolders(
         artistName: String,
@@ -5828,7 +5986,24 @@ class MusicRepository(context: Context) {
 
         if (candidateDirs.isEmpty()) return null
 
-        val preferredNames = listOf(
+        val imageExtensions = listOf(".jpg", ".jpeg", ".png", ".webp")
+        val artistSpecificNames = imageExtensions.map { ext -> "${normalizedArtistName.lowercase(Locale.ROOT)}$ext" }
+
+        for (dir in candidateDirs) {
+            val files = dir.listFiles() ?: continue
+            if (files.isEmpty()) continue
+
+            val byLowerName = files
+                .filter { it.isFile }
+                .associateBy { it.name.lowercase(Locale.ROOT) }
+
+            for (specificName in artistSpecificNames) {
+                val match = byLowerName[specificName] ?: continue
+                return Uri.fromFile(match)
+            }
+        }
+
+        val preferredGenericNames = listOf(
             "artist.jpg",
             "artist.jpeg",
             "artist.png",
@@ -5840,14 +6015,34 @@ class MusicRepository(context: Context) {
         )
 
         for (dir in candidateDirs) {
+            val isHostArtistForDir = dir.name.equals(normalizedArtistName, ignoreCase = true) || candidateSongs.any { song ->
+                val songPath = getFilePathFromUri(song.uri) ?: return@any false
+                val songFile = File(songPath)
+                val albumDir = songFile.parentFile
+                val isUnderDir = albumDir == dir || albumDir?.parentFile == dir || albumDir?.parentFile?.parentFile == dir
+                if (!isUnderDir) return@any false
+
+                val explicitAlbumArtist = song.albumArtist?.trim().orEmpty()
+                val primaryArtist = if (explicitAlbumArtist.isNotBlank() && !explicitAlbumArtist.equals("<unknown>", ignoreCase = true)) {
+                    explicitAlbumArtist
+                } else {
+                    song.artist
+                }
+                val firstSplitArtist = splitArtistNames(primaryArtist, preloadedCharDelimiters).firstOrNull()?.trim()
+                primaryArtist.equals(normalizedArtistName, ignoreCase = true) ||
+                    firstSplitArtist.equals(normalizedArtistName, ignoreCase = true)
+            }
+
+            if (!isHostArtistForDir) continue
+
             val files = dir.listFiles() ?: continue
             if (files.isEmpty()) continue
 
             val byLowerName = files
                 .filter { it.isFile }
-                .associateBy { it.name.lowercase() }
+                .associateBy { it.name.lowercase(Locale.ROOT) }
 
-            for (preferred in preferredNames) {
+            for (preferred in preferredGenericNames) {
                 val match = byLowerName[preferred] ?: continue
                 return Uri.fromFile(match)
             }
@@ -5861,7 +6056,7 @@ class MusicRepository(context: Context) {
      */
     private fun saveLocalArtistImage(artistName: String, imageUrl: String) {
         try {
-            val fileName = "${artistName}.jpg".replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val fileName = getArtistImageFileName(artistName)
             val imageDir = File(context.filesDir, "artist_images")
             imageDir.mkdirs()
 
@@ -5883,7 +6078,7 @@ class MusicRepository(context: Context) {
      */
     suspend fun saveArtistArtwork(artistName: String, artworkUri: Uri?): Uri? = withContext(Dispatchers.IO) {
         try {
-            val fileName = "${artistName}.jpg".replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val fileName = getArtistImageFileName(artistName)
             val imageDir = File(context.filesDir, "artist_images")
             if (!imageDir.exists()) {
                 imageDir.mkdirs()
@@ -5893,6 +6088,14 @@ class MusicRepository(context: Context) {
             if (artworkUri == null) {
                 if (file.exists()) {
                     file.delete()
+                }
+                val legacyFileName = getLegacyArtistImageFileName(artistName)
+                val legacyBaseName = legacyFileName.removeSuffix(".jpg")
+                if (!legacyBaseName.all { it == '_' }) {
+                    val legacyFile = File(imageDir, legacyFileName)
+                    if (legacyFile.exists()) {
+                        legacyFile.delete()
+                    }
                 }
                 artistImageCache.remove(artistName)
                 roomDb.artistDao().updateArtworkForArtist(artistName, null)
@@ -5982,6 +6185,9 @@ class MusicRepository(context: Context) {
             synchronized(lyricsCache) {
                 lyricsCache.clear()
             }
+            negativeArtistImageCache.clear()
+            negativeAlbumImageCache.clear()
+            negativeTrackArtworkCache.clear()
             // Also clear the song in-memory cache
             cachedSongs = null
             cacheTimestamp = 0L

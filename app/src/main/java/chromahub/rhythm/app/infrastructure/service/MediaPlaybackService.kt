@@ -124,6 +124,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var rhythmBassBoostProcessor: chromahub.rhythm.app.infrastructure.audio.RhythmBassBoostProcessor? = null
     private var rhythmSpatializationProcessor: chromahub.rhythm.app.infrastructure.audio.RhythmSpatializationProcessor? = null
     private var rhythmMonoAudioProcessor: chromahub.rhythm.app.infrastructure.audio.RhythmMonoAudioProcessor? = null
+    private var rhythmViperProcessor: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
     
     private var virtualizerStrength: Short = 0 // Store strength for virtualizer
     private var isInitializingAudioEffects: Boolean = false // Prevent concurrent initialization
@@ -457,18 +458,32 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
 
     private val repeatCommand: CommandButton
-        get() = when (val mode = controller?.repeatMode ?: Player.REPEAT_MODE_OFF) {
-            Player.REPEAT_MODE_OFF -> customCommands[2]
-            Player.REPEAT_MODE_ALL -> customCommands[3]
-            Player.REPEAT_MODE_ONE -> customCommands[4]
-            else -> customCommands[2] // Fallback to REPEAT_MODE_OFF command
+        get() {
+            val mode = if (::player.isInitialized) {
+                player.repeatMode
+            } else {
+                controller?.repeatMode ?: Player.REPEAT_MODE_OFF
+            }
+            return when (mode) {
+                Player.REPEAT_MODE_OFF -> customCommands[2]
+                Player.REPEAT_MODE_ALL -> customCommands[3]
+                Player.REPEAT_MODE_ONE -> customCommands[4]
+                else -> customCommands[2] // Fallback to REPEAT_MODE_OFF command
+            }
         }
 
     private val shuffleCommand: CommandButton
-        get() = if (controller?.shuffleModeEnabled == true) {
-            customCommands[1]
-        } else {
-            customCommands[0]
+        get() {
+            val isShuffle = if (::player.isInitialized) {
+                player.shuffleModeEnabled
+            } else {
+                controller?.shuffleModeEnabled == true
+            }
+            return if (isShuffle) {
+                customCommands[1]
+            } else {
+                customCommands[0]
+            }
         }
 
     private fun getCurrentFavoriteCommand(): CommandButton {
@@ -612,6 +627,15 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             rhythmMonoAudioProcessor = chromahub.rhythm.app.infrastructure.audio.RhythmMonoAudioProcessor().apply {
                 setEnabled(appSettings.monoAudioEnabled.value)
             }
+            val viperRepo = chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(applicationContext)
+            rhythmViperProcessor = chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply {
+                updateConfig(viperRepo.configFlow.value)
+            }
+            serviceScope.launch {
+                viperRepo.configFlow.collect { newConfig ->
+                    rhythmViperProcessor?.updateConfig(newConfig)
+                }
+            }
             isBassBoostAvailable = true
             appSettings.setBassBoostAvailable(true)
             Log.d(TAG, "Rhythm audio processors initialized early with saved settings (mono=${appSettings.monoAudioEnabled.value}, bass=${appSettings.bassBoostEnabled.value}, spatial=${appSettings.virtualizerEnabled.value})")
@@ -620,6 +644,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             rhythmBassBoostProcessor = null
             rhythmSpatializationProcessor = null
             rhythmMonoAudioProcessor = null
+            rhythmViperProcessor = null
             isBassBoostAvailable = false
             appSettings.setBassBoostAvailable(false)
         }
@@ -953,7 +978,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             this, 
             bassBoostProcessor = rhythmBassBoostProcessor,
             spatializationProcessor = rhythmSpatializationProcessor,
-            monoProcessor = rhythmMonoAudioProcessor
+            monoProcessor = rhythmMonoAudioProcessor,
+            viperProcessor = rhythmViperProcessor
         )
         rhythmPlayerEngine.initialize()
         serviceScope.launch {
@@ -1012,6 +1038,14 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         // Add listener to initialize audio effects when session ID is ready and handle errors
         // Store reference for proper cleanup in onDestroy
         playerListener = object : Player.Listener {
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                this@MediaPlaybackService.onRepeatModeChanged(repeatMode)
+            }
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                this@MediaPlaybackService.onShuffleModeEnabledChanged(shuffleModeEnabled)
+            }
+
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 if (::preloadController.isInitialized) {
                     val mediaItems = mutableListOf<MediaItem>()
@@ -1702,8 +1736,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             mediaSession?.setCustomLayout(ImmutableList.of(currentShuffleCommand, currentRepeatCommand))
             
             // Update state tracking after successful update
-            lastShuffleState = controller?.shuffleModeEnabled ?: false
-            lastRepeatMode = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
+            lastShuffleState = if (::player.isInitialized) player.shuffleModeEnabled else (controller?.shuffleModeEnabled ?: false)
+            lastRepeatMode = if (::player.isInitialized) player.repeatMode else (controller?.repeatMode ?: Player.REPEAT_MODE_OFF)
             lastFavoriteState = isCurrentSongFavorite()
             
             val currentMediaItem = player.currentMediaItem
@@ -1721,8 +1755,16 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         // This helps prevent unnecessary recreations and flickering
         mediaSession?.let { session ->
             try {
-                val currentShuffleState = controller?.shuffleModeEnabled ?: false
-                val currentRepeatMode = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
+                val currentShuffleState = if (::player.isInitialized) {
+                    player.shuffleModeEnabled
+                } else {
+                    controller?.shuffleModeEnabled ?: false
+                }
+                val currentRepeatMode = if (::player.isInitialized) {
+                    player.repeatMode
+                } else {
+                    controller?.repeatMode ?: Player.REPEAT_MODE_OFF
+                }
                 val currentFavoriteState = isCurrentSongFavorite()
                 
                 // Check if anything actually changed
@@ -2563,8 +2605,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             args: Bundle
         ): ListenableFuture<SessionResult> {
             val serviceController = this@MediaPlaybackService.controller
-            if (serviceController == null) {
-                Log.w(TAG, "Controller not ready for custom command: ${customCommand.customAction}")
+            if (serviceController == null && !::player.isInitialized) {
+                Log.w(TAG, "Neither controller nor player ready for custom command: ${customCommand.customAction}")
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
             }
             
@@ -2622,27 +2664,77 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     }
 
                     SHUFFLE_MODE_ON -> {
-                        serviceController.shuffleModeEnabled = true
+                        serviceController?.shuffleModeEnabled = true
+                        if (::player.isInitialized) {
+                            player.shuffleModeEnabled = true
+                        }
+                        if (appSettings.shuffleModePersistence.value) {
+                            appSettings.setSavedShuffleState(true)
+                        }
+                        serviceScope.launch {
+                            delay(50)
+                            updateCustomLayoutSmart()
+                        }
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
 
                     SHUFFLE_MODE_OFF -> {
-                        serviceController.shuffleModeEnabled = false
+                        serviceController?.shuffleModeEnabled = false
+                        if (::player.isInitialized) {
+                            player.shuffleModeEnabled = false
+                        }
+                        if (appSettings.shuffleModePersistence.value) {
+                            appSettings.setSavedShuffleState(false)
+                        }
+                        serviceScope.launch {
+                            delay(50)
+                            updateCustomLayoutSmart()
+                        }
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
 
                     REPEAT_MODE_OFF -> {
-                        serviceController.repeatMode = Player.REPEAT_MODE_OFF
+                        serviceController?.repeatMode = Player.REPEAT_MODE_OFF
+                        if (::player.isInitialized) {
+                            player.repeatMode = Player.REPEAT_MODE_OFF
+                        }
+                        if (appSettings.repeatModePersistence.value) {
+                            appSettings.setSavedRepeatMode(Player.REPEAT_MODE_OFF)
+                        }
+                        serviceScope.launch {
+                            delay(50)
+                            updateCustomLayoutSmart()
+                        }
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
 
                     REPEAT_MODE_ONE -> {
-                        serviceController.repeatMode = Player.REPEAT_MODE_ONE
+                        serviceController?.repeatMode = Player.REPEAT_MODE_ONE
+                        if (::player.isInitialized) {
+                            player.repeatMode = Player.REPEAT_MODE_ONE
+                        }
+                        if (appSettings.repeatModePersistence.value) {
+                            appSettings.setSavedRepeatMode(Player.REPEAT_MODE_ONE)
+                        }
+                        serviceScope.launch {
+                            delay(50)
+                            updateCustomLayoutSmart()
+                        }
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
 
                     REPEAT_MODE_ALL -> {
-                        serviceController.repeatMode = Player.REPEAT_MODE_ALL
+                        serviceController?.repeatMode = Player.REPEAT_MODE_ALL
+                        if (::player.isInitialized) {
+                            player.repeatMode = Player.REPEAT_MODE_ALL
+                        }
+                        if (appSettings.repeatModePersistence.value) {
+                            appSettings.setSavedRepeatMode(Player.REPEAT_MODE_ALL)
+                        }
+                        serviceScope.launch {
+                            delay(50)
+                            updateCustomLayoutSmart()
+                        }
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
 
@@ -2740,6 +2832,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         super.onShuffleModeEnabledChanged(shuffleModeEnabled)
         Log.d(TAG, "Shuffle mode changed to: $shuffleModeEnabled")
 
+        if (appSettings.shuffleModePersistence.value) {
+            appSettings.setSavedShuffleState(shuffleModeEnabled)
+        }
+
         // Broadcast explicit shuffle state updates so UI can reconcile queue order immediately.
         val intent = Intent(ACTION_SHUFFLE_STATE_CHANGED).apply {
             setPackage(packageName)
@@ -2748,14 +2844,23 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         sendBroadcast(intent)
 
         // Use debounced update to prevent rapid UI changes
-        scheduleCustomLayoutUpdate(100)
+        scheduleCustomLayoutUpdate(50)
+        if (::player.isInitialized) {
+            updateWidgetFromMediaItem(player.currentMediaItem)
+        }
     }
 
     override fun onRepeatModeChanged(repeatMode: Int) {
         super<Player.Listener>.onRepeatModeChanged(repeatMode)
         Log.d(TAG, "Repeat mode changed to: $repeatMode")
+        if (appSettings.repeatModePersistence.value) {
+            appSettings.setSavedRepeatMode(repeatMode)
+        }
         // Use debounced update to prevent rapid UI changes
-        scheduleCustomLayoutUpdate(100)
+        scheduleCustomLayoutUpdate(50)
+        if (::player.isInitialized) {
+            updateWidgetFromMediaItem(player.currentMediaItem)
+        }
     }
     
     // Mute state tracking
@@ -2908,7 +3013,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
             }
 
-            val isA2dpOn = try { audioManager.isBluetoothA2dpOn } catch (_: Exception) { true }
+            val isA2dpOn = outputDevices.any {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+            }
             val mediaRouterSelectedRoute = try {
                 androidx.mediarouter.media.MediaRouter.getInstance(this).selectedRoute
             } catch (_: Exception) { null }
@@ -3439,6 +3547,18 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 Log.e(TAG, "Failed to create mono audio processor", e)
             }
         }
+
+        if (rhythmViperProcessor == null) {
+            Log.w(TAG, "Rhythm ViPER processor is null, creating new instance")
+            try {
+                val viperRepo = chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(applicationContext)
+                rhythmViperProcessor = chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply {
+                    updateConfig(viperRepo.configFlow.value)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to create ViPER processor", e)
+            }
+        }
     }
 
     fun initializeAudioEffects() {
@@ -3962,9 +4082,11 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             rhythmBassBoostProcessor?.reset()
             rhythmSpatializationProcessor?.reset()
             rhythmMonoAudioProcessor?.reset()
+            rhythmViperProcessor?.reset()
             rhythmBassBoostProcessor = null
             rhythmSpatializationProcessor = null
             rhythmMonoAudioProcessor = null
+            rhythmViperProcessor = null
             
             Log.d(TAG, "Audio effects released")
         } catch (e: Exception) {

@@ -21,6 +21,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import chromahub.rhythm.app.util.GsonUtils
 import chromahub.rhythm.app.util.ArtistSeparator
+import chromahub.rhythm.app.util.StoragePathUtils
 import chromahub.rhythm.app.worker.BackupWorker
 import chromahub.rhythm.app.worker.RhythmPulseNotificationWorker
 import chromahub.rhythm.app.worker.UpdateNotificationWorker
@@ -195,6 +196,13 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_MINI_PLAYER_THEME_ID = "miniplayer_theme_id"
         private const val KEY_USE_EXPERIMENTAL_PLAYER_UI = "use_experimental_player_ui"
         private const val KEY_ENABLE_ALBUM_EDITING = "enable_album_editing"
+
+        private const val KEY_EXTERNAL_PLAYER_CONTINUE_PLAYBACK_ON_CLOSE = "external_player_continue_playback_on_close"
+        private const val KEY_EXTERNAL_PLAYER_HAPTIC_FEEDBACK = "external_player_haptic_feedback"
+        private const val KEY_EXTERNAL_PLAYER_SHOW_LYRICS = "external_player_show_lyrics"
+        private const val KEY_EXTERNAL_PLAYER_SHOW_AUDIO_DETAILS = "external_player_show_audio_details"
+        private const val KEY_EXTERNAL_PLAYER_SHOW_WAVE_SEEKER = "external_player_show_wave_seeker"
+        private const val KEY_EXTERNAL_PLAYER_AUTO_CLOSE_ON_FINISH = "external_player_auto_close_on_finish"
         
         // Library Settings
         private const val KEY_ALBUM_VIEW_TYPE = "album_view_type"
@@ -675,13 +683,29 @@ class AppSettings private constructor(context: Context) {
     private val context: Context = context.applicationContext
     val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private val _pendingTopLevelRoute = MutableStateFlow<String?>(null)
+    val pendingTopLevelRoute: StateFlow<String?> = _pendingTopLevelRoute.asStateFlow()
+
+    fun requestTopLevelRoute(route: String?) {
+        _pendingTopLevelRoute.value = route
+    }
+
+    fun clearPendingTopLevelRoute() {
+        _pendingTopLevelRoute.value = null
+    }
+
+    private val _pendingSettingsSubroute = MutableStateFlow<String?>(prefs.getString(KEY_INITIAL_SETTINGS_SUBROUTE, null))
+    val pendingSettingsSubroute: StateFlow<String?> = _pendingSettingsSubroute.asStateFlow()
+
     fun setInitialSettingsSubroute(route: String?) {
         prefs.edit { putString(KEY_INITIAL_SETTINGS_SUBROUTE, route) }
+        _pendingSettingsSubroute.value = route
     }
 
     fun consumeInitialSettingsSubroute(): String? {
         val v = prefs.getString(KEY_INITIAL_SETTINGS_SUBROUTE, null)
         if (v != null) prefs.edit { remove(KEY_INITIAL_SETTINGS_SUBROUTE) }
+        _pendingSettingsSubroute.value = null
         return v
     }
 
@@ -895,6 +919,24 @@ class AppSettings private constructor(context: Context) {
     
     private val _miniPlayerThemeId = MutableStateFlow(prefs.getString(KEY_MINI_PLAYER_THEME_ID, "EXPRESSIVE") ?: "EXPRESSIVE")
     val miniPlayerThemeId: StateFlow<String> = _miniPlayerThemeId.asStateFlow()
+
+    private val _externalPlayerContinuePlaybackOnClose = MutableStateFlow(prefs.getBoolean(KEY_EXTERNAL_PLAYER_CONTINUE_PLAYBACK_ON_CLOSE, false))
+    val externalPlayerContinuePlaybackOnClose: StateFlow<Boolean> = _externalPlayerContinuePlaybackOnClose.asStateFlow()
+
+    private val _externalPlayerHapticFeedback = MutableStateFlow(prefs.getBoolean(KEY_EXTERNAL_PLAYER_HAPTIC_FEEDBACK, true))
+    val externalPlayerHapticFeedback: StateFlow<Boolean> = _externalPlayerHapticFeedback.asStateFlow()
+
+    private val _externalPlayerShowLyrics = MutableStateFlow(prefs.getBoolean(KEY_EXTERNAL_PLAYER_SHOW_LYRICS, true))
+    val externalPlayerShowLyrics: StateFlow<Boolean> = _externalPlayerShowLyrics.asStateFlow()
+
+    private val _externalPlayerShowAudioDetails = MutableStateFlow(prefs.getBoolean(KEY_EXTERNAL_PLAYER_SHOW_AUDIO_DETAILS, true))
+    val externalPlayerShowAudioDetails: StateFlow<Boolean> = _externalPlayerShowAudioDetails.asStateFlow()
+
+    private val _externalPlayerShowWaveSeeker = MutableStateFlow(prefs.getBoolean(KEY_EXTERNAL_PLAYER_SHOW_WAVE_SEEKER, true))
+    val externalPlayerShowWaveSeeker: StateFlow<Boolean> = _externalPlayerShowWaveSeeker.asStateFlow()
+
+    private val _externalPlayerAutoCloseOnFinish = MutableStateFlow(prefs.getBoolean(KEY_EXTERNAL_PLAYER_AUTO_CLOSE_ON_FINISH, false))
+    val externalPlayerAutoCloseOnFinish: StateFlow<Boolean> = _externalPlayerAutoCloseOnFinish.asStateFlow()
     
     // Library Settings
     private val _albumViewType = MutableStateFlow(
@@ -1311,7 +1353,7 @@ class AppSettings private constructor(context: Context) {
     private val _savedShuffleState = MutableStateFlow(prefs.getBoolean(KEY_SAVED_SHUFFLE_STATE, false))
     val savedShuffleState: StateFlow<Boolean> = _savedShuffleState.asStateFlow()
     
-    private val _savedRepeatMode = MutableStateFlow(prefs.getInt(KEY_SAVED_REPEAT_MODE, 0)) // 0 = OFF, 1 = ALL, 2 = ONE
+    private val _savedRepeatMode = MutableStateFlow(prefs.getInt(KEY_SAVED_REPEAT_MODE, 0))
     val savedRepeatMode: StateFlow<Int> = _savedRepeatMode.asStateFlow()
     
     private val _playbackSpeed = MutableStateFlow(prefs.getFloat(KEY_PLAYBACK_SPEED, 1.0f))
@@ -2139,7 +2181,12 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         try {
             val json = prefs.getString(KEY_BLACKLISTED_FOLDERS, null)
             if (json != null) {
-                Gson().fromJson(json, object : TypeToken<List<String>>() {}.type)
+                val rawList: List<String> = Gson().fromJson(json, object : TypeToken<List<String>>() {}.type) ?: emptyList()
+                val sanitized = rawList.map { StoragePathUtils.sanitizeAndNormalizePath(it) }.filter { it.isNotBlank() }.distinct()
+                if (sanitized != rawList) {
+                    prefs.edit { putString(KEY_BLACKLISTED_FOLDERS, Gson().toJson(sanitized)) }
+                }
+                sanitized
             } else {
                 emptyList()
             }
@@ -2171,7 +2218,12 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
             val json = prefs.getString(KEY_WHITELISTED_FOLDERS, null)
             if (json != null) {
                 val type = object : com.google.gson.reflect.TypeToken<List<String>>() {}.type
-                Gson().fromJson(json, type) ?: emptyList()
+                val rawList: List<String> = Gson().fromJson(json, type) ?: emptyList()
+                val sanitized = rawList.map { StoragePathUtils.sanitizeAndNormalizePath(it) }.filter { it.isNotBlank() }.distinct()
+                if (sanitized != rawList) {
+                    prefs.edit { putString(KEY_WHITELISTED_FOLDERS, Gson().toJson(sanitized)) }
+                }
+                sanitized
             } else {
                 emptyList()
             }
@@ -2672,6 +2724,36 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     fun setMiniPlayerThemeId(themeId: String) {
         prefs.edit { putString(KEY_MINI_PLAYER_THEME_ID, themeId) }
         _miniPlayerThemeId.value = themeId
+    }
+
+    fun setExternalPlayerContinuePlaybackOnClose(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_EXTERNAL_PLAYER_CONTINUE_PLAYBACK_ON_CLOSE, enabled) }
+        _externalPlayerContinuePlaybackOnClose.value = enabled
+    }
+
+    fun setExternalPlayerHapticFeedback(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_EXTERNAL_PLAYER_HAPTIC_FEEDBACK, enabled) }
+        _externalPlayerHapticFeedback.value = enabled
+    }
+
+    fun setExternalPlayerShowLyrics(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_EXTERNAL_PLAYER_SHOW_LYRICS, enabled) }
+        _externalPlayerShowLyrics.value = enabled
+    }
+
+    fun setExternalPlayerShowAudioDetails(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_EXTERNAL_PLAYER_SHOW_AUDIO_DETAILS, enabled) }
+        _externalPlayerShowAudioDetails.value = enabled
+    }
+
+    fun setExternalPlayerShowWaveSeeker(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_EXTERNAL_PLAYER_SHOW_WAVE_SEEKER, enabled) }
+        _externalPlayerShowWaveSeeker.value = enabled
+    }
+
+    fun setExternalPlayerAutoCloseOnFinish(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_EXTERNAL_PLAYER_AUTO_CLOSE_ON_FINISH, enabled) }
+        _externalPlayerAutoCloseOnFinish.value = enabled
     }
     
     // Library Settings Methods
@@ -4285,9 +4367,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     
     // Blacklisted Folders Methods
     fun addFolderToBlacklist(folderPath: String) {
+        val normalized = StoragePathUtils.sanitizeAndNormalizePath(folderPath)
+        if (normalized.isBlank()) return
         val currentList = _blacklistedFolders.value.toMutableList()
-        if (!currentList.contains(folderPath)) {
-            currentList.add(folderPath)
+        if (!currentList.contains(normalized)) {
+            currentList.add(normalized)
             val json = Gson().toJson(currentList)
             prefs.edit { putString(KEY_BLACKLISTED_FOLDERS, json) }
             _blacklistedFolders.value = currentList
@@ -4295,8 +4379,9 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     }
     
     fun removeFolderFromBlacklist(folderPath: String) {
+        val normalized = StoragePathUtils.sanitizeAndNormalizePath(folderPath)
         val currentList = _blacklistedFolders.value.toMutableList()
-        if (currentList.remove(folderPath)) {
+        if (currentList.remove(normalized) || currentList.remove(folderPath)) {
             val json = Gson().toJson(currentList)
             prefs.edit { putString(KEY_BLACKLISTED_FOLDERS, json) }
             _blacklistedFolders.value = currentList
@@ -4304,38 +4389,15 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     }
     
     fun normalizeStoragePath(path: String): String {
-        var normalized = path.trim().replace('\\', '/')
-        while (normalized.contains("//")) {
-            normalized = normalized.replace("//", "/")
-        }
-        if (normalized.length > 1 && normalized.endsWith('/')) {
-            normalized = normalized.substring(0, normalized.length - 1)
-        }
-        // Resolve legacy symlink aliases (e.g. /sdcard, /storage/self/primary) to the
-        // canonical external storage path using OS-level symlink resolution
-        val externalStorage = android.os.Environment.getExternalStorageDirectory().absolutePath
-        if (normalized.startsWith("/") && !normalized.startsWith(externalStorage)) {
-            normalized = try {
-                val candidate = File(normalized).canonicalPath
-                if (candidate.startsWith(externalStorage)) candidate else normalized
-            } catch (_: java.io.IOException) {
-                normalized
-            }
-        }
-        return normalized
+        return StoragePathUtils.sanitizeAndNormalizePath(path)
     }
 
     private fun isFolderSubdirectoryOrEqual(parent: String, child: String): Boolean {
-        val normParent = normalizeStoragePath(parent)
-        val normChild = normalizeStoragePath(child)
-        return normParent.equals(normChild, ignoreCase = true) ||
-            normChild.startsWith(if (normParent.endsWith('/')) normParent else "$normParent/", ignoreCase = true)
+        return StoragePathUtils.isFolderSubdirectoryOrEqual(parent, child)
     }
 
     fun isFolderBlacklisted(folderPath: String): Boolean {
-        return _blacklistedFolders.value.any { blacklistedPath ->
-            isFolderSubdirectoryOrEqual(blacklistedPath, folderPath)
-        }
+        return StoragePathUtils.isPathInFolders(folderPath, _blacklistedFolders.value)
     }
     
     fun clearFolderBlacklist() {
@@ -4398,9 +4460,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         
         // Check folder blacklist
         if (songPath != null) {
-            return _blacklistedFolders.value.any { folderPath ->
-                isFolderSubdirectoryOrEqual(folderPath, songPath)
-            }
+            return StoragePathUtils.isPathInFolders(songPath, _blacklistedFolders.value)
         }
         
         return false
@@ -4438,9 +4498,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     // Song Rating Methods
     // Whitelisted Folders Methods
     fun addFolderToWhitelist(folderPath: String) {
+        val normalized = StoragePathUtils.sanitizeAndNormalizePath(folderPath)
+        if (normalized.isBlank()) return
         val currentList = _whitelistedFolders.value.toMutableList()
-        if (!currentList.contains(folderPath)) {
-            currentList.add(folderPath)
+        if (!currentList.contains(normalized)) {
+            currentList.add(normalized)
             val json = Gson().toJson(currentList)
             prefs.edit { putString(KEY_WHITELISTED_FOLDERS, json) }
             _whitelistedFolders.value = currentList
@@ -4449,8 +4511,9 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     }
     
     fun removeFolderFromWhitelist(folderPath: String) {
+        val normalized = StoragePathUtils.sanitizeAndNormalizePath(folderPath)
         val currentList = _whitelistedFolders.value.toMutableList()
-        if (currentList.remove(folderPath)) {
+        if (currentList.remove(normalized) || currentList.remove(folderPath)) {
             val json = Gson().toJson(currentList)
             prefs.edit { putString(KEY_WHITELISTED_FOLDERS, json) }
             _whitelistedFolders.value = currentList
@@ -4459,9 +4522,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     }
     
     fun isFolderWhitelisted(folderPath: String): Boolean {
-        return _whitelistedFolders.value.any { whitelistedPath ->
-            isFolderSubdirectoryOrEqual(whitelistedPath, folderPath)
-        }
+        return StoragePathUtils.isPathInFolders(folderPath, _whitelistedFolders.value)
     }
     
     fun clearFolderWhitelist() {
@@ -4515,9 +4576,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         
         // Check folder whitelist
         if (songPath != null) {
-            return _whitelistedFolders.value.any { folderPath ->
-                isFolderSubdirectoryOrEqual(folderPath, songPath)
-            }
+            return StoragePathUtils.isPathInFolders(songPath, _whitelistedFolders.value)
         }
         
         return false
@@ -5637,6 +5696,13 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         // General Broadcast Status Settings
         _broadcastStatusEnabled.value = prefs.getBoolean(KEY_BROADCAST_STATUS_ENABLED, false)
         _bluetoothLyricsEnabled.value = prefs.getBoolean(KEY_BLUETOOTH_LYRICS_ENABLED, false)
+
+        _externalPlayerContinuePlaybackOnClose.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_CONTINUE_PLAYBACK_ON_CLOSE, false)
+        _externalPlayerHapticFeedback.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_HAPTIC_FEEDBACK, true)
+        _externalPlayerShowLyrics.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_SHOW_LYRICS, true)
+        _externalPlayerShowAudioDetails.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_SHOW_AUDIO_DETAILS, true)
+        _externalPlayerShowWaveSeeker.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_SHOW_WAVE_SEEKER, true)
+        _externalPlayerAutoCloseOnFinish.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_AUTO_CLOSE_ON_FINISH, false)
         
         // App Updates
         _autoCheckForUpdates.value = prefs.getBoolean(KEY_AUTO_CHECK_FOR_UPDATES, BuildConfig.FLAVOR != "fdroid")
@@ -5748,7 +5814,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _playerLyricsOverlayIntensity.value = prefs.getFloat(KEY_PLAYER_LYRICS_OVERLAY_INTENSITY, 0.1f)
         _playerLyricsTransition.value = prefs.getInt(KEY_PLAYER_LYRICS_TRANSITION, 2) // 2 = Scale
         _playerAmbientBackdropEnabled.value = prefs.getBoolean(KEY_PLAYER_AMBIENT_BACKDROP_ENABLED, false)
-        _playerAmbientBackdropIntensity.value = prefs.getFloat(KEY_PLAYER_AMBIENT_BACKDROP_INTENSITY, 0.85f)
+        _playerAmbientBackdropIntensity.value = prefs.getFloat(KEY_PLAYER_AMBIENT_BACKDROP_INTENSITY, 0.6f)
         _playerAmbientInfiniteZoom.value = prefs.getBoolean(KEY_PLAYER_AMBIENT_INFINITE_ZOOM, true)
         _playerAccentBackgroundEnabled.value = prefs.getBoolean(KEY_PLAYER_ACCENT_BACKGROUND_ENABLED, true)
         // Normalize legacy state: ambient and accent cannot both be on — ambient wins.
@@ -6225,7 +6291,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _playerMergeControlsToBottom.value = enabled
     }
 
-    private val _playerAmbientBackdropIntensity = MutableStateFlow(prefs.getFloat(KEY_PLAYER_AMBIENT_BACKDROP_INTENSITY, 0.85f))
+    private val _playerAmbientBackdropIntensity = MutableStateFlow(prefs.getFloat(KEY_PLAYER_AMBIENT_BACKDROP_INTENSITY, 0.6f))
     val playerAmbientBackdropIntensity: StateFlow<Float> = _playerAmbientBackdropIntensity.asStateFlow()
     fun setPlayerAmbientBackdropIntensity(value: Float) {
         _playerAmbientBackdropIntensity.value = value.coerceIn(0f, 1f)

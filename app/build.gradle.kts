@@ -23,7 +23,11 @@ plugins {
 
 android {
     namespace = "chromahub.rhythm.app"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "chromahub.rhythm.app"
@@ -32,11 +36,11 @@ android {
         
         val overrideVersionCode = project.findProperty("versionCodeOverride")?.toString()?.toIntOrNull()
         val overrideVersionName = project.findProperty("versionNameOverride")?.toString()
-        versionCode = overrideVersionCode ?: 554991302
-        versionName = overrideVersionName ?: "5.5.499.1302"
+        versionCode = overrideVersionCode ?: 565061360
+        versionName = overrideVersionName ?: "5.6.506.1360"
 
         val overrideReleaseDate = project.findProperty("releaseDateOverride")?.toString()
-        buildConfigField("String", "RELEASE_DATE", "\"${overrideReleaseDate ?: "2026-10-13"}\"")
+        buildConfigField("String", "RELEASE_DATE", "\"${overrideReleaseDate ?: "2026-11-24"}\"")
 
         val isNightly = project.findProperty("nightly")?.toString() == "true"
         buildConfigField("boolean", "IS_NIGHTLY", isNightly.toString())
@@ -280,6 +284,7 @@ dependencies {
     
     // Fragment
     implementation(libs.androidx.fragment.ktx)
+    implementation(libs.androidx.documentfile)
     
     // MediaRouter for Android media output switching
     implementation(libs.androidx.mediarouter)

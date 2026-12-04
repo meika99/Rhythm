@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,38 +45,42 @@ import androidx.compose.ui.res.stringResource
 data class LanguageOption(
     val code: String,
     val displayName: String,
-    val nativeName: String
+    val nativeName: String,
+    val translationPercentage: Int = 100
 )
 
 object LanguageHelper {
     val supportedLanguages = listOf(
-        LanguageOption("en", "English", "English"),
-        LanguageOption("ar", "Arabic", "العربية"),
-        LanguageOption("bn", "Bengali", "বাংলা"),
-        LanguageOption("de", "German", "Deutsch"),
-        LanguageOption("es", "Spanish", "Español"),
-        LanguageOption("et", "Estonian", "Eesti"),
-        LanguageOption("fr", "French", "Français"),
-        LanguageOption("fr-CA", "French (Canada)", "Français (Canada)"),
-        LanguageOption("hi", "Hindi", "हिन्दी"),
-        LanguageOption("id", "Indonesian", "Bahasa Indonesia"),
-        LanguageOption("it", "Italian", "Italiano"),
-        LanguageOption("ja", "Japanese", "日本語"),
-        LanguageOption("ko", "Korean", "한국어"),
-        LanguageOption("nl", "Dutch", "Nederlands"),
-        LanguageOption("pl", "Polish", "Polski"),
-        LanguageOption("pt", "Portuguese", "Português"),
-        LanguageOption("pt-BR", "Portuguese (Brazil)", "Português (Brasil)"),
-        LanguageOption("ru", "Russian", "Русский"),
-        LanguageOption("sv", "Swedish", "Svenska"),
-        LanguageOption("ta", "Tamil", "தமிழ்"),
-        LanguageOption("th", "Thai", "ไทย"),
-        LanguageOption("tr", "Turkish", "Türkçe"),
-        LanguageOption("uk", "Ukrainian", "Українська"),
-        LanguageOption("uz", "Uzbek", "Oʻzbekcha"),
-        LanguageOption("vi", "Vietnamese", "Tiếng Việt"),
-        LanguageOption("zh", "Chinese (Simplified)", "简体中文"),
-        LanguageOption("zh-TW", "Chinese (Traditional)", "繁體中文")
+        LanguageOption("en", "English", "English", 100),
+        LanguageOption("ar", "Arabic", "العربية", 74),
+        LanguageOption("be", "Belarusian", "Беларуская", 0),
+        LanguageOption("bn", "Bengali", "বাংলা", 74),
+        LanguageOption("de", "German", "Deutsch", 76),
+        LanguageOption("el", "Greek", "Ελληνικά", 2),
+        LanguageOption("es", "Spanish", "Español", 84),
+        LanguageOption("et", "Estonian", "Eesti", 6),
+        LanguageOption("fr", "French", "Français", 81),
+        LanguageOption("fr-CA", "French (Canada)", "Français (Canada)", 74),
+        LanguageOption("hi", "Hindi", "हिन्दी", 74),
+        LanguageOption("hy", "Armenian", "Հայերեն", 1),
+        LanguageOption("id", "Indonesian", "Bahasa Indonesia", 91),
+        LanguageOption("it", "Italian", "Italiano", 74),
+        LanguageOption("ja", "Japanese", "日本語", 77),
+        LanguageOption("ko", "Korean", "한국어", 74),
+        LanguageOption("nl", "Dutch", "Nederlands", 74),
+        LanguageOption("pl", "Polish", "Polski", 75),
+        LanguageOption("pt", "Portuguese", "Português", 74),
+        LanguageOption("pt-BR", "Portuguese (Brazil)", "Português (Brasil)", 96),
+        LanguageOption("ru", "Russian", "Русский", 78),
+        LanguageOption("sv", "Swedish", "Svenska", 74),
+        LanguageOption("ta", "Tamil", "தமிழ்", 74),
+        LanguageOption("th", "Thai", "ไทย", 74),
+        LanguageOption("tr", "Turkish", "Türkçe", 74),
+        LanguageOption("uk", "Ukrainian", "Українська", 74),
+        LanguageOption("uz", "Uzbek", "Oʻzbekcha", 0),
+        LanguageOption("vi", "Vietnamese", "Tiếng Việt", 74),
+        LanguageOption("zh", "Chinese (Simplified)", "简体中文", 78),
+        LanguageOption("zh-TW", "Chinese (Traditional)", "繁體中文", 76)
     )
     
     fun getCurrentLanguage(context: Context): String {
@@ -98,7 +103,9 @@ object LanguageHelper {
         
         // Try to match by language code (e.g. fr, pt, zh)
         val languageCode = locale.language
-        val codeMatch = supportedLanguages.firstOrNull { it.code.equals(languageCode, ignoreCase = true) }
+        val codeMatch = supportedLanguages.firstOrNull {
+            it.code.equals(languageCode, ignoreCase = true) || (it.code == "id" && languageCode == "in")
+        }
         if (codeMatch != null) return codeMatch.code
         
         return "en" // default fallback
@@ -206,13 +213,43 @@ fun LanguageSwitcherBottomSheet(
                                 )
                             }
 
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = RhythmIcons.CheckCircle,
-                                    contentDescription = stringResource(R.string.streaming_selected),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f)
+                                    } else if (language.translationPercentage >= 95) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    }
+                                ) {
+                                    Text(
+                                        text = "${language.translationPercentage}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else if (language.translationPercentage >= 95) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = RhythmIcons.CheckCircle,
+                                        contentDescription = stringResource(R.string.streaming_selected),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
                     }

@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
+import androidx.media3.common.Player
 import androidx.core.view.WindowCompat
 import androidx.core.graphics.get
 import androidx.compose.animation.core.Spring
@@ -19,7 +20,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -1213,7 +1214,7 @@ fun ExpressivePlayerScreen(
                                 }
                                 .pointerInput(gesturePlayerSwipeTracks) {
                                     if (gesturePlayerSwipeTracks) {
-                                        detectDragGestures(
+                                        detectHorizontalDragGestures(
                                             onDragEnd = {
                                                 if (artworkOffsetX < -artworkSwipeThreshold) {
                                                     HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
@@ -1225,9 +1226,9 @@ fun ExpressivePlayerScreen(
                                                 artworkOffsetX = 0f
                                             },
                                             onDragCancel = { artworkOffsetX = 0f },
-                                            onDrag = { change, dragAmount ->
+                                            onHorizontalDrag = { change, dragAmount ->
                                                 change.consume()
-                                                artworkOffsetX += dragAmount.x
+                                                artworkOffsetX += dragAmount
                                             }
                                         )
                                     }
@@ -1779,8 +1780,8 @@ fun ExpressivePlayerScreen(
                                             }
                                             "REPEAT" -> {
                                                 val repeatIcon = when (repeatMode) {
-                                                    2 -> RhythmIcons.Player.RepeatOne
-                                                    1 -> RhythmIcons.Player.Repeat
+                                                    Player.REPEAT_MODE_ONE -> RhythmIcons.Player.RepeatOne
+                                                    Player.REPEAT_MODE_ALL -> RhythmIcons.Player.Repeat
                                                     else -> RhythmIcons.Player.Repeat
                                                 }
                                                 RhythmDetailActionButton(
@@ -2066,8 +2067,8 @@ fun ExpressivePlayerScreen(
                                             }
                                             "REPEAT" -> {
                                                 val repeatIcon = when (repeatMode) {
-                                                    2 -> RhythmIcons.Player.RepeatOne
-                                                    1 -> RhythmIcons.Player.Repeat
+                                                    Player.REPEAT_MODE_ONE -> RhythmIcons.Player.RepeatOne
+                                                    Player.REPEAT_MODE_ALL -> RhythmIcons.Player.Repeat
                                                     else -> RhythmIcons.Player.Repeat
                                                 }
                                                 RhythmDetailActionButton(

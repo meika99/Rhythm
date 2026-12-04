@@ -205,6 +205,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import chromahub.rhythm.app.R
+import chromahub.rhythm.app.features.streaming.domain.model.OfflineSummary
+import chromahub.rhythm.app.shared.presentation.components.common.OfflineStatusChip
 import chromahub.rhythm.app.shared.data.model.Album
 import chromahub.rhythm.app.shared.data.model.Artist
 import chromahub.rhythm.app.shared.data.model.Playlist
@@ -1780,7 +1782,8 @@ fun LibraryScreen(
                                         onExportPlaylists = if (isStreamingMode) null else ({ showBulkExportDialog = true }),
                                         appSettings = appSettings,
                                         onRefreshClick = onRefreshClick,
-                                        bottomPadding = baseLibraryBottomPadding
+                                        bottomPadding = baseLibraryBottomPadding,
+                                        downloadedSongIds = if (isStreamingMode) streamingDownloadedSongIds else emptySet()
                                     )
                                     "ALBUMS" -> {
                                         SingleCardAlbumsContent(
@@ -1879,7 +1882,17 @@ fun LibraryScreen(
                                     )
                                     "EXPLORER" -> SingleCardExplorerContent(
                                         songs = songs,
-                                        onSongClick = onSongClick,
+                                        onSongClick = { song ->
+                                            val folderSongs = explorerFolderSongs
+                                            val index = folderSongs.indexOfFirst {
+                                                it.id == song.id || (it.path != null && it.path == song.path)
+                                            }
+                                            if (index >= 0) {
+                                                onPlayQueueFromIndex(folderSongs, index)
+                                            } else {
+                                                onPlayQueueFromIndex(listOf(song), 0)
+                                            }
+                                        },
                                         listState = explorerListState,
                                         onAddToPlaylist = { song ->
                                             songsToAddToPlaylist = listOf(song)
@@ -2645,7 +2658,8 @@ fun SingleCardPlaylistsContent(
     onExportPlaylists: (() -> Unit)? = null,
     appSettings: AppSettings,
     onRefreshClick: (() -> Unit)? = null,
-    bottomPadding: androidx.compose.ui.unit.Dp = 0.dp
+    bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    downloadedSongIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
     val playlistViewType by appSettings.playlistViewType.collectAsState()
@@ -2787,7 +2801,8 @@ fun SingleCardPlaylistsContent(
                                 playlist = playlist,
                                 onClick = { onPlaylistClick(playlist) },
                                 haptics = haptics,
-                                shape = shape
+                                shape = shape,
+                                downloadedSongIds = downloadedSongIds
                             )
                         }
                     }
@@ -2824,7 +2839,8 @@ fun SingleCardPlaylistsContent(
                                 playlist = playlist,
                                 onClick = { onPlaylistClick(playlist) },
                                 haptics = haptics,
-                                itemShape = groupedLibraryItemShape(index, preparedPlaylists.size)
+                                itemShape = groupedLibraryItemShape(index, preparedPlaylists.size),
+                                downloadedSongIds = downloadedSongIds
                             )
                         }
                     }
@@ -3764,9 +3780,13 @@ fun PlaylistItem(
     onClick: () -> Unit,
     haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
     itemShape: RoundedCornerShape = RoundedCornerShape(20.dp),
-    horizontalPadding: androidx.compose.ui.unit.Dp = 0.dp
+    horizontalPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    downloadedSongIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
+    val offline = remember(playlist.songs, downloadedSongIds) {
+        OfflineSummary.of(playlist.songs, downloadedSongIds, { it.id }, { it.codec })
+    }
     
     val albumArts = remember(playlist.id, playlist.songs.size) {
         playlist.songs
@@ -3879,6 +3899,7 @@ fun PlaylistItem(
                             )
                         }
                     }
+                    OfflineStatusChip(offline)
 
                     if (playlist.songs.isNotEmpty()) {
                         val totalDurationMs = playlist.songs.sumOf { it.duration }
@@ -4490,9 +4511,13 @@ fun PlaylistGridItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
-    shape: Shape = RoundedCornerShape(20.dp)
+    shape: Shape = RoundedCornerShape(20.dp),
+    downloadedSongIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
+    val offline = remember(playlist.songs, downloadedSongIds) {
+        OfflineSummary.of(playlist.songs, downloadedSongIds, { it.id }, { it.codec })
+    }
     
     Card(
         onClick = {
@@ -4590,6 +4615,7 @@ fun PlaylistGridItem(
                         )
                     }
                 }
+                OfflineStatusChip(offline, compact = true)
             }
         }
     }
@@ -6846,8 +6872,8 @@ fun YearGroupedSongsContent(
             },
             onShowSongInfo = { onShowSongInfo(targetSong) },
             onEditSong = onEditSong?.let { fn -> { fn(targetSong) } },
-            onAddToBlacklist = { onAddToBlacklist(targetSong) },
-            onDeleteSong = { onDeleteSong(targetSong) },
+            onAddToBlacklist = if (!isStreamingMode) { { onAddToBlacklist(targetSong) } } else null,
+            onDeleteSong = if (!isStreamingMode) { { onDeleteSong(targetSong) } } else null,
             isDownloaded = isStreamingMode && streamingDownloadedSongIds.contains(targetSong.id),
             isDownloading = isStreamingMode && streamingDownloadingSongIds.contains(targetSong.id),
             onToggleDownload = if (isStreamingMode) ({ onStreamingToggleDownload?.invoke(targetSong) }) else null,

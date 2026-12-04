@@ -83,7 +83,8 @@ class RhythmPlayerEngine(
     private val context: Context,
     private val bassBoostProcessor: RhythmBassBoostProcessor? = null,
     private val spatializationProcessor: RhythmSpatializationProcessor? = null,
-    private val monoProcessor: RhythmMonoAudioProcessor? = null
+    private val monoProcessor: RhythmMonoAudioProcessor? = null,
+    private val viperProcessor: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
 ) {
     companion object {
         private const val TAG = "RhythmPlayerEngine"
@@ -104,6 +105,8 @@ class RhythmPlayerEngine(
     private var playerBSpatialization: RhythmSpatializationProcessor? = null
     private var playerAMono: RhythmMonoAudioProcessor? = null
     private var playerBMono: RhythmMonoAudioProcessor? = null
+    private var playerAViper: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
+    private var playerBViper: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
     private lateinit var playerAReplayGain: ReplayGainAudioProcessor
     private lateinit var playerBReplayGain: ReplayGainAudioProcessor
     private var activeReplayGainProcessor: ReplayGainAudioProcessor? = null
@@ -131,7 +134,7 @@ class RhythmPlayerEngine(
             initializationDurationMs: Long
         ) {
             playerADecoderName = decoderName
-            val format = (playerA as? ExoPlayer)?.audioFormat ?: playerA.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
+            val format = playerA.audioFormat ?: playerA.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
             if (format != null && masterPlayer === playerA) {
                 _currentEngineFormat.value = EngineAudioFormat(format, decoderName)
             }
@@ -156,7 +159,7 @@ class RhythmPlayerEngine(
             initializationDurationMs: Long
         ) {
             playerBDecoderName = decoderName
-            val format = (playerB as? ExoPlayer)?.audioFormat ?: playerB.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
+            val format = playerB.audioFormat ?: playerB.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
             if (format != null && masterPlayer === playerB) {
                 _currentEngineFormat.value = EngineAudioFormat(format, decoderName)
             }
@@ -308,20 +311,24 @@ class RhythmPlayerEngine(
         val aBass = bassBoostProcessor?.let { RhythmBassBoostProcessor().apply { setParent(it) } }
         val aSpatial = spatializationProcessor?.let { RhythmSpatializationProcessor().apply { setParent(it) } }
         val aMono = monoProcessor?.let { RhythmMonoAudioProcessor().apply { setParent(it) } }
+        val aViper = viperProcessor?.let { chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply { setParent(it) } }
         val aReplayGain = ReplayGainAudioProcessor()
         playerABassBoost = aBass
         playerASpatialization = aSpatial
         playerAMono = aMono
+        playerAViper = aViper
         playerAReplayGain = aReplayGain
 
         // Instantiate child processors for Player B
         val bBass = bassBoostProcessor?.let { RhythmBassBoostProcessor().apply { setParent(it) } }
         val bSpatial = spatializationProcessor?.let { RhythmSpatializationProcessor().apply { setParent(it) } }
         val bMono = monoProcessor?.let { RhythmMonoAudioProcessor().apply { setParent(it) } }
+        val bViper = viperProcessor?.let { chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply { setParent(it) } }
         val bReplayGain = ReplayGainAudioProcessor()
         playerBBassBoost = bBass
         playerBSpatialization = bSpatial
         playerBMono = bMono
+        playerBViper = bViper
         playerBReplayGain = bReplayGain
 
         // Apply settings initially
@@ -329,8 +336,8 @@ class RhythmPlayerEngine(
         applyReplayGainSettingsOnProcessor(aReplayGain, appSettings.replayGain.value)
         applyReplayGainSettingsOnProcessor(bReplayGain, appSettings.replayGain.value)
 
-        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain)
-        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain)
+        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain, viperProcessor = aViper)
+        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain, viperProcessor = bViper)
 
         val initVolume = if (appSettings.useSystemVolume.value) 1.0f else appSettings.appVolume.value
         userVolume = initVolume
@@ -375,6 +382,12 @@ class RhythmPlayerEngine(
             }
             launch { appSettings.gaplessPlayback.collect { updateTrackSelectionParameters() } }
             launch { appSettings.skipSilenceEnabled.collect { updateTrackSelectionParameters() } }
+            launch {
+                try {
+                    chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(context)
+                        .configFlow.collect { updateTrackSelectionParameters() }
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -412,7 +425,8 @@ class RhythmPlayerEngine(
         bassProcessor: RhythmBassBoostProcessor? = null,
         spatialProcessor: RhythmSpatializationProcessor? = null,
         monoProcessor: RhythmMonoAudioProcessor? = null,
-        replayGainProcessor: ReplayGainAudioProcessor? = null
+        replayGainProcessor: ReplayGainAudioProcessor? = null,
+        viperProcessor: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
     ): ExoPlayer {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 30_000, 1_500, 2_500)
@@ -424,11 +438,16 @@ class RhythmPlayerEngine(
         val isPlaybackRateModified =
             kotlin.math.abs(appSettings.playbackSpeed.value - 1f) > 0.001f ||
             kotlin.math.abs(appSettings.playbackPitch.value - 1f) > 0.001f
+        val isViperActive = viperProcessor?.isEnabled() == true ||
+            try {
+                chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(context).configFlow.value.masterEnabled
+            } catch (_: Exception) { false }
         val hasActiveProcessors =
             appSettings.bassBoostEnabled.value ||
             appSettings.virtualizerEnabled.value ||
             appSettings.monoAudioEnabled.value ||
             appSettings.skipSilenceEnabled.value ||
+            isViperActive ||
             isPlaybackRateModified
 
         val floatOutputPref = appSettings.audioEngineFloatOutput.value &&
@@ -459,6 +478,9 @@ class RhythmPlayerEngine(
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink? {
                 val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+                if (replayGainProcessor != null) {
+                    processors.add(replayGainProcessor)
+                }
                 if (bassProcessor != null) {
                     processors.add(bassProcessor)
                 }
@@ -468,8 +490,8 @@ class RhythmPlayerEngine(
                 if (monoProcessor != null) {
                     processors.add(monoProcessor)
                 }
-                if (replayGainProcessor != null) {
-                    processors.add(replayGainProcessor)
+                if (viperProcessor != null) {
+                    processors.add(viperProcessor)
                 }
                 
                 val silenceSkippingProcessor = SilenceSkippingAudioProcessor(
@@ -864,7 +886,7 @@ class RhythmPlayerEngine(
 
         _activeAudioSessionId.value = playerA.audioSessionId
 
-        val swappedFormat = (playerA as? ExoPlayer)?.audioFormat ?: playerA.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
+        val swappedFormat = playerA.audioFormat ?: playerA.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
         val swappedDecoder = if (playerA === incomingPlayer) {
             if (incomingPlayer === playerA) playerADecoderName else playerBDecoderName
         } else playerADecoderName
@@ -958,22 +980,30 @@ class RhythmPlayerEngine(
         playerB.clearMediaItems()
 
         try {
-            playerB.seekTo(0)
+            if (!playerB.currentTimeline.isEmpty) {
+                playerB.seekTo(0)
+            }
             playerB.playbackParameters = playerA.playbackParameters
         } catch (e: Exception) {
-            playerB.release()
+            Log.w(TAG, "Failed to reset playerB standby parameters, falling back to clean rebuild", e)
+            try {
+                playerB.release()
+            } catch (_: Exception) {}
             val otherReplayGain = if (incomingReplayGain === playerAReplayGain) playerBReplayGain else playerAReplayGain
             val otherBassBoost = if (incomingReplayGain === playerAReplayGain) playerBBassBoost else playerABassBoost
             val otherSpatial = if (incomingReplayGain === playerAReplayGain) playerBSpatialization else playerASpatialization
             val otherMono = if (incomingReplayGain === playerAReplayGain) playerBMono else playerAMono
+            val otherViper = if (incomingReplayGain === playerAReplayGain) playerBViper else playerAViper
             playerB = buildPlayer(
                 handleAudioFocus = false,
                 bassProcessor = otherBassBoost,
                 spatialProcessor = otherSpatial,
                 monoProcessor = otherMono,
-                replayGainProcessor = otherReplayGain
+                replayGainProcessor = otherReplayGain,
+                viperProcessor = otherViper
             ).apply {
                 playbackParameters = playerA.playbackParameters
+                addAnalyticsListener(analyticsListenerB)
             }
         }
     }
@@ -1030,11 +1060,15 @@ class RhythmPlayerEngine(
             kotlin.math.abs(appSettings.playbackPitch.value - 1f) > 0.001f
 
         val isSkipSilenceEnabled = appSettings.skipSilenceEnabled.value
+        val isViperActive = viperProcessor?.isEnabled() == true ||
+            try {
+                chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(context).configFlow.value.masterEnabled
+            } catch (_: Exception) { false }
 
         val isOffloadSupported = appSettings.isAudioOffloadActive.value &&
             (!isCrossfadeEnabled && !isEqualizerEnabled && !isReplayGainEnabled &&
              !isBassBoostEnabled && !isVirtualizerEnabled && !isMonoAudioEnabled &&
-             !isPlaybackRateModified && !isSkipSilenceEnabled)
+             !isPlaybackRateModified && !isSkipSilenceEnabled && !isViperActive)
 
         val audioOffloadPreferences = TrackSelectionParameters.AudioOffloadPreferences.Builder()
             .setAudioOffloadMode(
@@ -1081,7 +1115,7 @@ class RhythmPlayerEngine(
             if (playerB.trackSelectionParameters != paramsB) {
                 playerB.trackSelectionParameters = paramsB
             }
-            Log.d(TAG, "Updated track selection parameters: offloadActive=${appSettings.isAudioOffloadActive.value}, crossfadeEnabled=${appSettings.crossfade.value}, eqEnabled=${appSettings.equalizerEnabled.value}, bassEnabled=${appSettings.bassBoostEnabled.value}, virtualizerEnabled=${appSettings.virtualizerEnabled.value}, monoAudioEnabled=${appSettings.monoAudioEnabled.value}, speed=${appSettings.playbackSpeed.value}, pitch=${appSettings.playbackPitch.value}")
+            Log.d(TAG, "Updated track selection parameters: offloadActive=${appSettings.isAudioOffloadActive.value}, crossfadeEnabled=${appSettings.crossfade.value}, eqEnabled=${appSettings.equalizerEnabled.value}, viperActive=${viperProcessor?.isEnabled() == true}, bassEnabled=${appSettings.bassBoostEnabled.value}, virtualizerEnabled=${appSettings.virtualizerEnabled.value}, monoAudioEnabled=${appSettings.monoAudioEnabled.value}, speed=${appSettings.playbackSpeed.value}, pitch=${appSettings.playbackPitch.value}")
         }
     }
 

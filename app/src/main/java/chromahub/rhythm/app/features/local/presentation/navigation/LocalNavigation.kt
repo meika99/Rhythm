@@ -262,6 +262,7 @@ sealed class Screen(val route: String) {
     object TunerBackupRestore : Screen("tuner_backup_restore_settings")
     object TunerThemeCustomization : Screen("tuner_theme_customization_settings")
     object TunerEqualizer : Screen("tuner_equalizer_settings")
+    object TunerViper : Screen("tuner_viper_settings")
     object TunerSleepTimer : Screen("tuner_sleep_timer_settings")
     object TunerCrashLogHistory : Screen("tuner_crash_log_history_settings")
     object TunerQueue : Screen("tuner_queue_settings")
@@ -270,6 +271,7 @@ sealed class Screen(val route: String) {
     object TunerExpressiveShapes : Screen("tuner_expressive_shapes_settings")
     object TunerPlayerCustomization : Screen("tuner_player_customization_settings")
     object TunerMiniPlayerCustomization : Screen("tuner_miniplayer_customization_settings")
+    object TunerExternalPlayerCustomization : Screen("tuner_external_player_customization_settings")
     object TunerBatterySaver : Screen("tuner_battery_saver_settings")
     object TunerLibrarySettings : Screen("tuner_library_settings")
     object TunerRhythmGuard : Screen("tuner_rhythm_guard_settings")
@@ -519,6 +521,9 @@ fun LocalNavigation(
     val context = LocalContext.current
     val windowSizeClass = calculateWindowSizeClass(context as android.app.Activity)
     val postureState by rememberDevicePosture()
+    // Kept above the phone/landscape layout switch (LocalNavigationContent is composed in either branch), so a
+    // rotation does not reset the search box.
+    var universalSearchQuery by rememberSaveable { mutableStateOf("") }
     val isTablet = windowSizeClass.widthSizeClass >= WindowWidthSizeClass.Medium || postureState is DevicePosture.Book || postureState is DevicePosture.Separated
 
     val onPlayPause = { viewModel.togglePlayPause() }
@@ -585,6 +590,20 @@ fun LocalNavigation(
                     launchSingleTop = true
                 }
             }
+        }
+    }
+
+    val pendingTopLevelRoute by appSettings.pendingTopLevelRoute.collectAsState()
+    LaunchedEffect(pendingTopLevelRoute) {
+        pendingTopLevelRoute?.let { route ->
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+            appSettings.clearPendingTopLevelRoute()
         }
     }
 
@@ -685,6 +704,8 @@ fun LocalNavigation(
             ) {
                 // Main content wrapped in Scaffold (without bottom nav)
                 LocalNavigationContent(
+                    universalSearchQuery = universalSearchQuery,
+                    onUniversalSearchQueryChange = { universalSearchQuery = it },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(start = tabletContentStartPadding)
@@ -794,6 +815,8 @@ fun LocalNavigation(
         } else {
             // Main content wrapped in Scaffold for phone
             LocalNavigationContent(
+                universalSearchQuery = universalSearchQuery,
+                onUniversalSearchQueryChange = { universalSearchQuery = it },
                 modifier = Modifier.fillMaxSize(),
                 navController = navController,
                 viewModel = viewModel,
@@ -877,6 +900,8 @@ fun LocalNavigation(
 
 @Composable
 private fun LocalNavigationContent(
+    universalSearchQuery: String,
+    onUniversalSearchQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     navController: NavHostController,
     viewModel: MusicViewModel,
@@ -949,6 +974,7 @@ private fun LocalNavigationContent(
     val streamingDownloadedArtists by streamingMusicViewModel.downloadedArtists.collectAsState()
     val streamingAllSongs by streamingMusicViewModel.allSongs.collectAsState()
     val streamingDownloadingSongIds by streamingMusicViewModel.downloadingSongIds.collectAsState()
+    val streamingBulkDownload by streamingMusicViewModel.bulkDownload.collectAsState()
     val streamingFollowedArtists by streamingMusicViewModel.followedArtists.collectAsState()
     val streamingCurrentSong by streamingMusicViewModel.currentSong.collectAsState()
     val streamingLikedSongIds = remember(streamingLikedSongs) {
@@ -1048,8 +1074,10 @@ private fun LocalNavigationContent(
             )
         }
     }
-    val streamingMappedPlaylists = remember(streamingServiceConnected, streamingSavedPlaylists) {
-        if (!streamingServiceConnected) emptyList() else streamingSavedPlaylists.map { it.toLibraryPlaylist(context) }
+    // The playlists cached on the device are shown offline too; they were hidden whenever the
+    // service counted as not connected, so offline the Playlists tab read "No playlists yet".
+    val streamingMappedPlaylists = remember(streamingSavedPlaylists) {
+        streamingSavedPlaylists.map { it.toLibraryPlaylist(context) }
     }
 
     // Route streaming playback through the shared local player (streaming songs map to local songs).
@@ -1357,7 +1385,7 @@ private fun LocalNavigationContent(
                         onMaxVolume = {
                             viewModel.maxVolume()
                         },
-                        playlists = playlists,
+                        playlists = if (isStreamingMode) streamingMappedPlaylists else playlists,
                         queue = viewModel.currentQueue.collectAsState().value.songs,
                         onSongClick = { song ->
                             viewModel.playSong(song)
@@ -1389,12 +1417,28 @@ private fun LocalNavigationContent(
                             viewModel.clearSelectedSongForPlaylist()
                         },
                         onAddSongToPlaylist = { song, playlistId ->
-                            viewModel.addSongToPlaylist(song, playlistId) { message ->
-                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            if (isStreamingMode) {
+                                val streamingSong = streamingSongById[song.id] ?: streamingCurrentSong
+                                if (streamingSong != null) {
+                                    streamingMusicViewModel.addSongToPlaylist(playlistId, streamingSong)
+                                } else {
+                                    viewModel.addSongToPlaylist(song, playlistId) { message ->
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            } else {
+                                viewModel.addSongToPlaylist(song, playlistId) { message ->
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                         onCreatePlaylist = { name ->
-                            viewModel.createPlaylist(name)
+                            if (isStreamingMode) {
+                                val streamingSong = streamingSongById[currentSong.id] ?: streamingCurrentSong
+                                streamingMusicViewModel.createPlaylist(name, listOfNotNull(streamingSong))
+                            } else {
+                                viewModel.createPlaylist(name)
+                            }
                         },
                         onShowCreatePlaylistDialog = { song ->
                             songForCreatePlaylistDialog.value = song
@@ -2110,8 +2154,10 @@ private fun LocalNavigationContent(
                         chromahub.rhythm.app.shared.presentation.screens.UniversalSearchScreen(
                             localViewModel = viewModel,
                             streamingViewModel = streamingMusicViewModel,
-                            onLocalSongClick = { song ->
-                                viewModel.playSongFromSearch(song, songs)
+                            savedQuery = universalSearchQuery,
+                            onQueryChange = onUniversalSearchQueryChange,
+                            onLocalSongClick = { song, searchContextSongs ->
+                                viewModel.playSongFromSearch(song, searchContextSongs)
                                 navController.navigate(Screen.Player.route)
                             },
                             onLocalAlbumClick = { album ->
@@ -2182,7 +2228,14 @@ private fun LocalNavigationContent(
                 }
 
                 composable(Screen.TunerLabs.route) {
-                    chromahub.rhythm.app.shared.presentation.screens.settings.LabsSettingsScreen(onBackClick = navigateBackOrToSettings)
+                    chromahub.rhythm.app.shared.presentation.screens.settings.LabsSettingsScreen(
+                        onBackClick = navigateBackOrToSettings,
+                        onNavigateTo = { route ->
+                            if (route == SettingsRoutes.VIPER) {
+                                navController.navigate(Screen.TunerViper.route)
+                            }
+                        }
+                    )
                 }
 
                 composable(Screen.TunerAbout.route) {
@@ -2289,6 +2342,31 @@ private fun LocalNavigationContent(
                     }
                 }
 
+                composable(
+                    route = Screen.TunerViper.route,
+                    enterTransition = {
+                        fadeIn(animationSpec = tween(300)) +
+                                slideInVertically(
+                                    initialOffsetY = { it / 4 },
+                                    animationSpec = tween(350, easing = EaseInOutQuart)
+                                )
+                    },
+                    exitTransition = {
+                        fadeOut(animationSpec = tween(300))
+                    },
+                    popExitTransition = {
+                        fadeOut(animationSpec = tween(300)) +
+                                slideOutVertically(
+                                    targetOffsetY = { it / 4 },
+                                    animationSpec = tween(350, easing = EaseInOutQuart)
+                                )
+                    }
+                ) {
+                    SlideUpCornerWrapper {
+                        ViperSettingsScreen(onBackClick = navigateBackOrToSettings)
+                    }
+                }
+
                 composable(Screen.TunerSleepTimer.route) {
                     // Show sleep timer bottom sheet directly instead of placeholder screen
                     var showBottomSheet by remember { mutableStateOf(true) }
@@ -2359,6 +2437,10 @@ private fun LocalNavigationContent(
 
                 composable(Screen.TunerMiniPlayerCustomization.route) {
                     MiniPlayerCustomizationSettingsScreen(onBackClick = navigateBackOrToSettings)
+                }
+
+                composable(Screen.TunerExternalPlayerCustomization.route) {
+                    ExternalPlayerCustomizationSettingsScreen(onBackClick = navigateBackOrToSettings)
                 }
 
                 composable(Screen.TunerBatterySaver.route) {
@@ -2454,6 +2536,31 @@ private fun LocalNavigationContent(
                 }
 
                 composable(
+                    route = Screen.TunerViper.route,
+                    enterTransition = {
+                        fadeIn(animationSpec = tween(300)) +
+                                slideInVertically(
+                                    initialOffsetY = { it / 4 },
+                                    animationSpec = tween(350, easing = EaseInOutQuart)
+                                )
+                    },
+                    exitTransition = {
+                        fadeOut(animationSpec = tween(300))
+                    },
+                    popExitTransition = {
+                        fadeOut(animationSpec = tween(300)) +
+                                slideOutVertically(
+                                    targetOffsetY = { it / 4 },
+                                    animationSpec = tween(350, easing = EaseInOutQuart)
+                                )
+                    }
+                ) {
+                    SlideUpCornerWrapper {
+                        ViperSettingsScreen(onBackClick = navigateBackOrToSettings)
+                    }
+                }
+
+                composable(
                     route = StreamingRoutes.AlbumDetail,
                     arguments = listOf(
                         navArgument("albumId") { type = NavType.StringType },
@@ -2477,8 +2584,8 @@ private fun LocalNavigationContent(
                             )
                     }
                 ) { backStackEntry ->
-                    val albumId = backStackEntry.arguments?.getString("albumId")?.let(Uri::decode).orEmpty()
-                    val albumName = backStackEntry.arguments?.getString("albumName")?.let(Uri::decode).orEmpty()
+                    val albumId = backStackEntry.arguments?.getString("albumId").orEmpty()
+                    val albumName = backStackEntry.arguments?.getString("albumName").orEmpty()
 
                     var isAlbumLoading by remember(albumId) { mutableStateOf(true) }
                     var albumSongs by remember(albumId) { mutableStateOf<List<StreamingSong>>(emptyList()) }
@@ -2587,6 +2694,16 @@ private fun LocalNavigationContent(
                     AlbumDetailScreen(
                         albumId = albumId,
                         albumName = localAlbum.title,
+                        onDownloadAll = {
+                            if (albumSongs.isNotEmpty()) {
+                                streamingMusicViewModel.downloadSongs(albumSongs, targetId = albumId, label = localAlbum.title)
+                            }
+                        },
+                        onCancelDownloadAll = { streamingMusicViewModel.cancelBulkDownload() },
+                        downloadedSongCount = albumSongs.count { it.id in streamingDownloadedSongIds },
+                        activeDownloadProgress = streamingBulkDownload
+                            ?.takeIf { it.targetId == albumId }
+                            ?.let { it.finished to it.total },
                         onBack = {
                             val popped = navController.popBackStack()
                             if (!popped) {
@@ -2738,8 +2855,8 @@ private fun LocalNavigationContent(
                             )
                     }
                 ) { backStackEntry ->
-                    val artistId = backStackEntry.arguments?.getString("artistId")?.let(Uri::decode).orEmpty()
-                    val routeArtistName = backStackEntry.arguments?.getString("artistName")?.let(Uri::decode).orEmpty()
+                    val artistId = backStackEntry.arguments?.getString("artistId").orEmpty()
+                    val routeArtistName = backStackEntry.arguments?.getString("artistName").orEmpty()
 
                     val followedArtists by streamingMusicViewModel.followedArtists.collectAsState()
                     val searchResults by streamingMusicViewModel.searchResults.collectAsState()
@@ -3029,11 +3146,17 @@ private fun LocalNavigationContent(
                             )
                     }
                 ) { backStackEntry ->
-                    val playlistId = backStackEntry.arguments?.getString("playlistId")?.let(Uri::decode).orEmpty()
+                    val playlistId = backStackEntry.arguments?.getString("playlistId").orEmpty()
 
                     val savedPlaylists by streamingMusicViewModel.savedPlaylists.collectAsState()
                     val featuredPlaylists by streamingMusicViewModel.featuredPlaylists.collectAsState()
                     val searchResults by streamingMusicViewModel.searchResults.collectAsState()
+
+                    LaunchedEffect(playlistId) {
+                        if (playlistId.isNotBlank()) {
+                            streamingMusicViewModel.loadPlaylist(playlistId)
+                        }
+                    }
 
                     val selectedPlaylist = remember(
                         playlistId,
@@ -3052,6 +3175,9 @@ private fun LocalNavigationContent(
                     val playlistTracksById = remember(playlistTracks) {
                         playlistTracks.associateBy { it.id }
                     }
+                    val playlistDownloadedCount = remember(playlistTracks, streamingDownloadedSongIds) {
+                        playlistTracks.count { it.id in streamingDownloadedSongIds }
+                    }
                     val localPlaylistSongs = remember(playlistTracks) {
                         playlistTracks.map { it.toDisplaySong() }
                     }
@@ -3069,6 +3195,22 @@ private fun LocalNavigationContent(
                         musicViewModel = viewModel,
                         playlist = localPlaylist,
                         isStreamingPlaylist = true,
+                        availableSongsPool = streamingMappedSongs,
+                        onAddSongs = { localSongsToAdd ->
+                            val streamingSongsToAdd = localSongsToAdd.mapNotNull { streamingSongById[it.id] }
+                            if (streamingSongsToAdd.isNotEmpty()) {
+                                streamingMusicViewModel.addSongsToPlaylist(playlistId, streamingSongsToAdd)
+                            }
+                        },
+                        onDownloadAll = {
+                            selectedPlaylist?.let { streamingMusicViewModel.downloadPlaylist(it) }
+                        },
+                        onCancelDownloadAll = { streamingMusicViewModel.cancelBulkDownload() },
+                        downloadedSongCount = playlistDownloadedCount,
+                        activeDownloadProgress = streamingBulkDownload
+                            ?.takeIf { it.targetId == playlistId }
+                            ?.let { it.finished to it.total },
+                        downloadedSongIds = streamingDownloadedSongIds,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                         onPlayPause = { viewModel.togglePlayPause() },
@@ -3142,6 +3284,21 @@ private fun LocalNavigationContent(
                         onRemoveSong = { localSong, _ ->
                             playlistTracksById[localSong.id]?.let { streamingSong ->
                                 streamingMusicViewModel.removeSongFromPlaylist(playlistId, streamingSong.id)
+                            }
+                        },
+                        onRemoveSongs = { songsToRemove ->
+                            val songIds = songsToRemove.mapNotNull { playlistTracksById[it.id]?.id }
+                            if (songIds.isNotEmpty()) {
+                                streamingMusicViewModel.removeSongsFromPlaylist(playlistId, songIds)
+                            }
+                        },
+                        onToggleDownload = { song ->
+                            playlistTracksById[song.id]?.let { streamingSong ->
+                                if (song.id in streamingDownloadedSongIds) {
+                                    streamingMusicViewModel.removeDownload(streamingSong.id)
+                                } else {
+                                    streamingMusicViewModel.downloadSong(streamingSong)
+                                }
                             }
                         },
                         onRenamePlaylist = { newName ->
@@ -3258,7 +3415,7 @@ private fun LocalNavigationContent(
                         fadeOut(animationSpec = tween(300))
                     }
                 ) { backStackEntry ->
-                    val serviceId = backStackEntry.arguments?.getString("serviceId")?.let(Uri::decode).orEmpty()
+                    val serviceId = backStackEntry.arguments?.getString("serviceId").orEmpty()
                     StreamingServiceSetupScreen(
                         serviceId = serviceId,
                         viewModel = streamingMusicViewModel,
@@ -3835,7 +3992,7 @@ private fun LocalNavigationContent(
                                 )
                     }
                 ) { backStackEntry ->
-                    val artistName = backStackEntry.arguments?.getString("artistName")?.let { Uri.decode(it) } ?: ""
+                    val artistName = backStackEntry.arguments?.getString("artistName") ?: ""
                     val favoriteSongs by viewModel.favoriteSongs.collectAsState()
                     var pendingMetadataEditCompleteCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
                     
@@ -4072,8 +4229,8 @@ private fun LocalNavigationContent(
                                 )
                     }
                 ) { backStackEntry ->
-                    val albumId = backStackEntry.arguments?.getString("albumId")?.let { Uri.decode(it) } ?: ""
-                    val albumName = backStackEntry.arguments?.getString("albumName")?.let { Uri.decode(it) } ?: ""
+                    val albumId = backStackEntry.arguments?.getString("albumId") ?: ""
+                    val albumName = backStackEntry.arguments?.getString("albumName") ?: ""
                     val favoriteSongs by viewModel.favoriteSongs.collectAsState()
 
                     // Write permission launcher for Android 11+ metadata editing
@@ -4348,13 +4505,19 @@ private fun LocalNavigationContent(
 
                     // If we have a target playlist ID, we're adding songs to that playlist
                     if (targetPlaylistId != null) {
-                        val targetPlaylist = playlists.find { it.id == targetPlaylistId }
+                        val isStreamingTarget = targetPlaylistId.contains("::playlist::")
+                        val targetPlaylist = if (isStreamingTarget) {
+                            streamingMappedPlaylists.find { it.id == targetPlaylistId }
+                        } else {
+                            playlists.find { it.id == targetPlaylistId }
+                        }
 
                         if (targetPlaylist != null) {
+                            val candidateSongs = if (isStreamingTarget) streamingMappedSongs else songs
                             // Filter available songs
-                             val availableSongs =
-                                remember(songs, targetPlaylist.songs, searchQuery) {
-                                    songs.filter { song ->
+                            val availableSongs =
+                                remember(candidateSongs, targetPlaylist.songs, searchQuery) {
+                                    candidateSongs.filter { song ->
                                         // Filter out songs that are already in the playlist
                                         !targetPlaylist.songs.any { it.id == song.id }
                                     }
@@ -4403,25 +4566,40 @@ private fun LocalNavigationContent(
                                         viewModel.clearTargetPlaylistForAddingSongs()
                                         navigateBackOrToLanding()
                                     },
-                                    onAddSongsToPlaylist = { songs ->
-                                        if (songs.size == 1) {
-                                            viewModel.addSongToPlaylist(
-                                                songs[0],
-                                                targetPlaylistId
-                                            ) { message ->
-                                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    onAddSongsToPlaylist = { songsToAdd ->
+                                        if (isStreamingTarget) {
+                                            val streamingSongs = songsToAdd.mapNotNull { streamingSongById[it.id] }
+                                            if (streamingSongs.isNotEmpty()) {
+                                                streamingMusicViewModel.addSongsToPlaylist(targetPlaylistId, streamingSongs) {
+                                                    viewModel.clearTargetPlaylistForAddingSongs()
+                                                    navigateBackOrToLanding()
+                                                }
+                                            } else {
+                                                viewModel.clearTargetPlaylistForAddingSongs()
+                                                navigateBackOrToLanding()
                                             }
                                         } else {
-                                            val (successCount, playlistName) = viewModel.addSongsToPlaylist(
-                                                songs,
-                                                targetPlaylistId
-                                            )
-                                            val message = when {
-                                                successCount == 0 -> "No songs added - they may already be in the playlist"
-                                                successCount == songs.size -> "Added $successCount songs to $playlistName"
-                                                else -> "Added $successCount of ${songs.size} songs to $playlistName"
+                                            if (songsToAdd.size == 1) {
+                                                viewModel.addSongToPlaylist(
+                                                    songsToAdd[0],
+                                                    targetPlaylistId
+                                                ) { message ->
+                                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                                }
+                                            } else {
+                                                val (successCount, playlistName) = viewModel.addSongsToPlaylist(
+                                                    songsToAdd,
+                                                    targetPlaylistId
+                                                )
+                                                val message = when {
+                                                    successCount == 0 -> "No songs added - they may already be in the playlist"
+                                                    successCount == songsToAdd.size -> "Added $successCount songs to $playlistName"
+                                                    else -> "Added $successCount of ${songsToAdd.size} songs to $playlistName"
+                                                }
+                                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                             }
-                                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                            viewModel.clearTargetPlaylistForAddingSongs()
+                                            navigateBackOrToLanding()
                                         }
                                     }
                                 )
@@ -4450,15 +4628,10 @@ private fun LocalNavigationContent(
                                 },
                                 song = songToAdd,
                                 onConfirmWithSong = { name ->
-                                    viewModel.createPlaylist(name)
-                                    // The new playlist will be at the end of the list
-                                    val newPlaylist = viewModel.playlists.value.last()
-                                    viewModel.addSongToPlaylist(
-                                        songToAdd,
-                                        newPlaylist.id
-                                    ) { message ->
+                                    viewModel.createPlaylist(name, listOf(songToAdd)) { message ->
                                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                     }
+                                    showCreatePlaylistDialog = false
                                     viewModel.clearSelectedSongForPlaylist()
                                     navigateBackOrToLanding()
                                 }
