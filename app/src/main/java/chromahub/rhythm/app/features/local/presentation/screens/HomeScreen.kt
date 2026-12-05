@@ -84,6 +84,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
 import android.net.Uri
 import androidx.compose.foundation.pager.PageSize
@@ -2170,7 +2172,7 @@ private fun ModernSectionTitle(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 
@@ -2469,27 +2471,35 @@ private fun ModernFeaturedSection(
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Carrusel principal (telefono): la portada completa y cuadrada, centrada, con las vecinas asomando a los lados.
-// Minimalista: portada + play redondo en la esquina; titulo y artista debajo; aura suave del color de la portada activa.
+// Minimalista: portada limpia; titulo, artista y play redondo debajo; fondo = la misma portada muy desenfocada.
 // ---------------------------------------------------------------------------------------------------------------------
 
 private const val HERO_COVER_FRACTION = 0.72f       // lado de la portada (fraccion del ancho de pantalla)
 private const val HERO_AUTO_SCROLL_MS = 5000L         // tiempo entre avances automaticos
+private const val HERO_BACKDROP_SIZE = 40            // lado (px) del bitmap diminuto del fondo desenfocado
 
-/** Color de acento de la portada (para el brillo del carrusel). Se calcula una vez por portada. */
-private val homeHeroGlowCache = android.util.LruCache<String, Int>(24)
+/** Fondo del carrusel: la portada reducida a un bitmap diminuto y desenfocada de verdad (3 pasadas). Se calcula una vez por portada. */
+private val homeHeroBackdropCache = android.util.LruCache<String, ImageBitmap>(10)
 
-private suspend fun homeHeroGlowColor(context: android.content.Context, uri: Uri, isDark: Boolean): Color? {
-    val key = uri.toString() + if (isDark) "|d" else "|l"
-    homeHeroGlowCache.get(key)?.let { return Color(it) }
+private suspend fun homeHeroBackdrop(context: android.content.Context, uri: Uri): ImageBitmap? {
+    val key = uri.toString()
+    homeHeroBackdropCache.get(key)?.let { return it }
     return withContext(Dispatchers.Default) {
         try {
-            val bitmap = withContext(Dispatchers.IO) { ImageUtils.loadArtworkBitmap(context, uri, 96) }
-            if (bitmap == null) {
+            val source = withContext(Dispatchers.IO) { ImageUtils.loadArtworkBitmap(context, uri, 64) }
+            if (source == null) {
                 null
             } else {
-                val accent = spatialAccentColor(spatialColorsFromBitmap(bitmap).first, isDark)
-                homeHeroGlowCache.put(key, accent.toArgb())
-                accent
+                val w = HERO_BACKDROP_SIZE
+                val h = HERO_BACKDROP_SIZE
+                val small = android.graphics.Bitmap.createScaledBitmap(source, w, h, true)
+                var pixels = IntArray(w * h)
+                small.getPixels(pixels, 0, w, 0, 0, w, h)
+                repeat(3) { pixels = boxBlurArgb(pixels, w, h, 3) }
+                val blurred = android.graphics.Bitmap.createBitmap(pixels, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                val image = blurred.asImageBitmap()
+                homeHeroBackdropCache.put(key, image)
+                image
             }
         } catch (e: CancellationException) {
             throw e
@@ -2497,6 +2507,53 @@ private suspend fun homeHeroGlowColor(context: android.content.Context, uri: Uri
             null
         }
     }
+}
+
+/** Desenfoque de caja separable (horizontal + vertical) sobre pixeles ARGB, con bordes repetidos. */
+private fun boxBlurArgb(src: IntArray, w: Int, h: Int, radius: Int): IntArray {
+    val div = radius * 2 + 1
+    val tmp = IntArray(src.size)
+    for (y in 0 until h) {
+        val row = y * w
+        var r = 0
+        var g = 0
+        var b = 0
+        for (i in -radius..radius) {
+            val p = src[row + i.coerceIn(0, w - 1)]
+            r += (p shr 16) and 0xFF
+            g += (p shr 8) and 0xFF
+            b += p and 0xFF
+        }
+        for (x in 0 until w) {
+            tmp[row + x] = (0xFF shl 24) or ((r / div) shl 16) or ((g / div) shl 8) or (b / div)
+            val add = src[row + (x + radius + 1).coerceAtMost(w - 1)]
+            val sub = src[row + (x - radius).coerceAtLeast(0)]
+            r += ((add shr 16) and 0xFF) - ((sub shr 16) and 0xFF)
+            g += ((add shr 8) and 0xFF) - ((sub shr 8) and 0xFF)
+            b += (add and 0xFF) - (sub and 0xFF)
+        }
+    }
+    val out = IntArray(src.size)
+    for (x in 0 until w) {
+        var r = 0
+        var g = 0
+        var b = 0
+        for (i in -radius..radius) {
+            val p = tmp[i.coerceIn(0, h - 1) * w + x]
+            r += (p shr 16) and 0xFF
+            g += (p shr 8) and 0xFF
+            b += p and 0xFF
+        }
+        for (y in 0 until h) {
+            out[y * w + x] = (0xFF shl 24) or ((r / div) shl 16) or ((g / div) shl 8) or (b / div)
+            val add = tmp[(y + radius + 1).coerceAtMost(h - 1) * w + x]
+            val sub = tmp[(y - radius).coerceAtLeast(0) * w + x]
+            r += ((add shr 16) and 0xFF) - ((sub shr 16) and 0xFF)
+            g += ((add shr 8) and 0xFF) - ((sub shr 8) and 0xFF)
+            b += (add and 0xFF) - (sub and 0xFF)
+        }
+    }
+    return out
 }
 
 // --- Seleccion del carrusel: se guarda en el telefono y SOLO cambia cuando tocas el boton de barajar ---
@@ -2544,9 +2601,10 @@ private fun ModernFeaturedPager(
     val haptic = LocalHapticFeedback.current
     val viewModel = viewModel<chromahub.rhythm.app.viewmodel.MusicViewModel>()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val onBackground = MaterialTheme.colorScheme.onBackground
-    val fallbackGlow = MaterialTheme.colorScheme.primary
+    val pageBackground = MaterialTheme.colorScheme.background
+    val isDark = pageBackground.luminance() < 0.5f
+    val titleColor = if (isDark) Color.White else MaterialTheme.colorScheme.onBackground
+    val subtitleColor = titleColor.copy(alpha = 0.70f)
 
     // Portada cuadrada y completa (sin recortes ni zoom), centrada; las vecinas asoman a los dos lados
     val screenWidth = windowScreenWidthDp().dp
@@ -2581,96 +2639,149 @@ private fun ModernFeaturedPager(
         }
     }
 
-    // Aura: acento de la portada que se ve en ese momento (el color se anima, el dibujo solo lee el valor)
+    // Fondo: la portada activa muy desenfocada (un bitmap diminuto ya difuminado, calculado una vez por portada)
     val activeUri: Uri? = albums.getOrNull(pagerState.currentPage)?.artworkUri
-    val glowTarget by produceState(initialValue = fallbackGlow, activeUri, isDark) {
-        value = if (activeUri == null) fallbackGlow else homeHeroGlowColor(context, activeUri, isDark) ?: fallbackGlow
+    val backdrop by produceState<ImageBitmap?>(initialValue = null, activeUri) {
+        value = if (activeUri == null) null else homeHeroBackdrop(context, activeUri)
     }
-    val glow = animateColorAsState(targetValue = glowTarget, animationSpec = tween(700), label = "HomeHeroGlow")
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                if (showGradient) {
-                    // Elipse ancha que se desvanece a 0 antes de tocar el borde de la seccion (sin cortes visibles)
-                    val cx = size.width / 2f
-                    val cy = size.height * 0.40f
-                    val ry = minOf(cy, size.height - cy)
-                    val rx = size.width * 0.80f
-                    val c = glow.value
-                    val strength = if (isDark) 0.42f else 0.30f
-                    withTransform({ scale(rx / ry, 1f, Offset(cx, cy)) }) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(c.copy(alpha = strength), c.copy(alpha = 0f)),
-                                center = Offset(cx, cy),
-                                radius = ry
-                            ),
-                            radius = ry,
-                            center = Offset(cx, cy)
+    Box(modifier = Modifier.fillMaxWidth()) {
+        if (showGradient) {
+            Box(modifier = Modifier.matchParentSize()) {
+                androidx.compose.animation.Crossfade(
+                    targetState = backdrop,
+                    animationSpec = tween(700),
+                    label = "HomeHeroBackdrop"
+                ) { image ->
+                    if (image != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = image,
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            alpha = if (isDark) 0.70f else 0.45f,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
+                // Un poco de sombra para que el texto se lea, y fundido hacia el fondo arriba y abajo (sin bordes)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (isDark) 0.16f else 0f))
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.00f to pageBackground,
+                                0.20f to pageBackground.copy(alpha = 0f),
+                                0.55f to pageBackground.copy(alpha = 0f),
+                                1.00f to pageBackground
+                            )
+                        )
+                )
             }
-            .padding(top = 20.dp, bottom = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        HorizontalPager(
-            state = pagerState,
-            pageSize = PageSize.Fixed(coverSize),
-            contentPadding = PaddingValues(horizontal = sideInset),
-            pageSpacing = 6.dp,
+        }
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(coverSize)
-        ) { page ->
-            val album = albums.getOrNull(page) ?: return@HorizontalPager
-
-            Box(
+                .padding(top = 12.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                pageSize = PageSize.Fixed(coverSize),
+                contentPadding = PaddingValues(horizontal = sideInset),
+                pageSpacing = 6.dp,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        // Activa a tamano completo; las vecinas un poco mas pequenas y tenues (profundidad suave)
-                        val distance = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                            .absoluteValue.coerceIn(0f, 1f)
-                        val s = 1f - 0.10f * distance
-                        scaleX = s
-                        scaleY = s
-                        alpha = 1f - 0.40f * distance
-                    }
-                    .clip(coverShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable {
-                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                        onAlbumClick(album)
-                    }
-            ) {
-                // La portada completa, tal cual (sin zoom)
-                M3ImageUtils.AlbumArt(
-                    imageUrl = album.artworkUri,
-                    albumName = album.title,
-                    modifier = Modifier.fillMaxSize(),
-                    applyExpressiveShape = false
-                )
+                    .fillMaxWidth()
+                    .height(coverSize)
+            ) { page ->
+                val album = albums.getOrNull(page) ?: return@HorizontalPager
 
-                // Play redondo en la esquina; solo se ve en la tarjeta activa
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            // Activa a tamano completo; las vecinas un poco mas pequenas y tenues (profundidad suave)
+                            val distance = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                .absoluteValue.coerceIn(0f, 1f)
+                            val s = 1f - 0.10f * distance
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - 0.40f * distance
+                        }
+                        .clip(coverShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable {
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                            onAlbumClick(album)
+                        }
+                ) {
+                    // La portada completa y limpia, tal cual (sin zoom ni botones encima)
+                    M3ImageUtils.AlbumArt(
+                        imageUrl = album.artworkUri,
+                        albumName = album.title,
+                        modifier = Modifier.fillMaxSize(),
+                        applyExpressiveShape = false
+                    )
+                }
+            }
+
+            // Titulo y artista a la izquierda (se funden al cambiar de portada); play redondo a la derecha
+            Row(
+                modifier = Modifier
+                    .width(coverSize)
+                    .padding(top = 22.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AnimatedContent(
+                    targetState = pagerState.currentPage,
+                    transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(160)) },
+                    modifier = Modifier.weight(1f),
+                    label = "HomeHeroInfo"
+                ) { page ->
+                    val album = albums.getOrNull(page)
+                    if (album != null) {
+                        Column {
+                            if (showAlbumName) {
+                                Text(
+                                    text = album.title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = titleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (showArtistName) {
+                                Text(
+                                    text = album.artist,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = subtitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
                 if (showPlayButton) {
+                    Spacer(modifier = Modifier.width(14.dp))
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(14.dp)
-                            .graphicsLayer {
-                                val d = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
-                                alpha = (1f - d * 2.5f).coerceIn(0f, 1f)
-                            }
-                            .size(50.dp)
-                            .shadow(8.dp, CircleShape)
+                            .size(58.dp)
+                            .shadow(10.dp, CircleShape)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.94f))
+                            .background(Color.White.copy(alpha = 0.95f))
                             .clickable {
-                                HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                                if (onPlayAlbum != null) onPlayAlbum(album) else viewModel.playAlbum(album)
+                                val current = albums.getOrNull(pagerState.currentPage)
+                                if (current != null) {
+                                    HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                                    if (onPlayAlbum != null) onPlayAlbum(current) else viewModel.playAlbum(current)
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -2678,100 +2789,63 @@ private fun ModernFeaturedPager(
                             imageVector = RhythmIcons.Play,
                             contentDescription = context.getString(R.string.cd_play),
                             tint = Color.Black,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                     }
                 }
             }
-        }
 
-        // Titulo y artista de la portada activa, alineados al borde de la portada (se funden al cambiar)
-        if (showAlbumName || showArtistName) {
-            AnimatedContent(
-                targetState = pagerState.currentPage,
-                transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(160)) },
+            // Fila inferior alineada con la portada: indicador minimo (linea fina) a la izquierda, barajar a la derecha
+            Row(
                 modifier = Modifier
                     .width(coverSize)
                     .padding(top = 18.dp),
-                label = "HomeHeroInfo"
-            ) { page ->
-                val album = albums.getOrNull(page)
-                if (album != null) {
-                    Column {
-                        if (showAlbumName) {
-                            Text(
-                                text = album.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (showArtistName) {
-                            Text(
-                                text = album.artist,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = onBackground.copy(alpha = 0.65f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Fila inferior alineada con la portada: indicador minimo (linea fina) a la izquierda, barajar a la derecha
-        Row(
-            modifier = Modifier
-                .width(coverSize)
-                .padding(top = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (albums.size > 1) {
-                val trackWidth = 72.dp
-                val thumbWidth = maxOf(trackWidth / albums.size, 16.dp)
-                Box(
-                    modifier = Modifier
-                        .width(trackWidth)
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(onBackground.copy(alpha = 0.16f))
-                ) {
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (albums.size > 1) {
+                    val trackWidth = 72.dp
+                    val thumbWidth = maxOf(trackWidth / albums.size, 16.dp)
                     Box(
                         modifier = Modifier
-                            .offset {
-                                val progress = ((pagerState.currentPage + pagerState.currentPageOffsetFraction) /
-                                    (albums.size - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
-                                IntOffset(((trackWidth - thumbWidth).toPx() * progress).roundToInt(), 0)
-                            }
-                            .width(thumbWidth)
+                            .width(trackWidth)
                             .height(3.dp)
                             .clip(CircleShape)
-                            .background(onBackground)
-                    )
+                            .background(titleColor.copy(alpha = 0.22f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .offset {
+                                    val progress = ((pagerState.currentPage + pagerState.currentPageOffsetFraction) /
+                                        (albums.size - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    IntOffset(((trackWidth - thumbWidth).toPx() * progress).roundToInt(), 0)
+                                }
+                                .width(thumbWidth)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(titleColor)
+                        )
+                    }
                 }
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            if (onRefresh != null) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(onBackground.copy(alpha = 0.10f))
-                        .clickable {
-                            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                            onRefresh()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = RhythmIcons.Shuffle,
-                        contentDescription = context.getString(R.string.cd_shuffle),
-                        tint = onBackground.copy(alpha = 0.85f),
-                        modifier = Modifier.size(19.dp)
-                    )
+                Spacer(modifier = Modifier.weight(1f))
+                if (onRefresh != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(titleColor.copy(alpha = 0.14f))
+                            .clickable {
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                onRefresh()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = RhythmIcons.Shuffle,
+                            contentDescription = context.getString(R.string.cd_shuffle),
+                            tint = titleColor.copy(alpha = 0.92f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
