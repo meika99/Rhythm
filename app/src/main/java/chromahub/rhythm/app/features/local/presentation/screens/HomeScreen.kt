@@ -61,6 +61,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -859,7 +861,7 @@ private fun StreamingHomeBody(
     val sectionSpacing = when (widthSizeClass) {
         WindowWidthSizeClass.Compact -> when (heightSizeClass) {
             WindowHeightSizeClass.Compact -> 32.dp
-            else -> 40.dp
+            else -> 34.dp
         }
         WindowWidthSizeClass.Medium -> when (heightSizeClass) {
             WindowHeightSizeClass.Compact -> 48.dp
@@ -1629,7 +1631,7 @@ private fun ModernScrollableContent(
     val sectionSpacing = when (widthSizeClass) {
         WindowWidthSizeClass.Compact -> when (heightSizeClass) {
             WindowHeightSizeClass.Compact -> 32.dp
-            else -> 40.dp
+            else -> 34.dp
         }
         WindowWidthSizeClass.Medium -> when (heightSizeClass) {
             WindowHeightSizeClass.Compact -> 48.dp
@@ -2051,6 +2053,25 @@ private fun ModernScrollableContent(
                         )
                 )
             }
+
+            val bottomBarSpace = LocalMiniPlayerPadding.current.calculateBottomPadding()
+            if (bottomBarSpace > 0.dp) {
+                // Fundido bajo la barra inferior flotante: las filas se desvanecen en vez de verse cortadas detras de ella
+                val bottomBase = MaterialTheme.colorScheme.background
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(bottomBarSpace + 10.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0.00f to Color.Transparent,
+                                0.45f to bottomBase.copy(alpha = 0.82f),
+                                1.00f to bottomBase.copy(alpha = 0.96f)
+                            )
+                        )
+                )
+            }
         }
     }
 }
@@ -2086,7 +2107,7 @@ private fun ModernRecentlyPlayedSection(
             }
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         if (recentlyPlayed.isNotEmpty()) {
             val isTablet = widthSizeClass != WindowWidthSizeClass.Compact
@@ -2121,25 +2142,35 @@ private fun ModernRecentlyPlayedSection(
             } else {
                 // Horizontal scroll for phones
                 val recentlyPlayedListState = rememberLazyListState()
+                val tileWidth = rememberCoverTileWidth(widthSizeClass)
                 LazyRow(
                     state = recentlyPlayedListState,
                     modifier = Modifier.horizontalEdgeBlend(
                         lazyListState = recentlyPlayedListState,
                         fadeWidth = 16.dp
                     ),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(
                         items = recentlyPlayed,
                         key = { "recentplay_${it.id}" },
                         contentType = { "song" }
                     ) { song ->
-                        ModernRecentSongCard(
-                            song = song,
+                        ModernCoverTile(
+                            width = tileWidth,
+                            title = song.title,
+                            subtitle = song.artist,
                             onClick = { onSongClick(song) },
-                            widthSizeClass = widthSizeClass,
-                            heightSizeClass = heightSizeClass
+                            cover = { coverModifier, coverShape ->
+                                M3ImageUtils.TrackImage(
+                                    imageUrl = song.artworkUri,
+                                    trackName = song.title,
+                                    modifier = coverModifier,
+                                    shape = coverShape,
+                                    applyExpressiveShape = false
+                                )
+                            }
                         )
                     }
                 }
@@ -2261,92 +2292,199 @@ private fun ModernSectionTitle(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val hasActions = onPlayAll != null || onShufflePlay != null || viewAllAction != null
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 4.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        // Titulo a todo el ancho y sin que la letra grande del sistema lo rompa en dos lineas (tope 1.15x)
+        val baseDensity = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(baseDensity.density, fontScale = baseDensity.fontScale.coerceAtMost(1.15f))
+        ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    letterSpacing = (-0.3).sp
+                ),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-
-            subtitle?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Botones compactos de solo icono (antes eran dos botones anchos que tapaban el titulo de la seccion)
-            if (onPlayAll != null) {
-                FilledIconButton(
-                    onClick = {
-                        HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                        onPlayAll()
-                    },
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        imageVector = RhythmIcons.Play,
-                        contentDescription = context.getString(R.string.cd_play),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(20.dp)
+        if (subtitle != null || hasActions) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
-            }
-            if (onShufflePlay != null) {
-                FilledIconButton(
-                    onClick = {
-                        HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                        onShufflePlay()
-                    },
-                    modifier = Modifier.size(38.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors()
-                ) {
-                    Icon(
-                        imageVector = RhythmIcons.Shuffle,
-                        contentDescription = context.getString(R.string.cd_shuffle),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
 
-            viewAllAction?.let { action ->
-                IconButton(
-                    onClick = {
-                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                        action()
+                // Botones compactos de solo icono, debajo del titulo (nunca le quitan ancho)
+                if (onPlayAll != null) {
+                    FilledIconButton(
+                        onClick = {
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                            onPlayAll()
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = RhythmIcons.Play,
+                            contentDescription = context.getString(R.string.cd_play),
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                ) {
-                    Icon(
-                        imageVector = MaterialSymbolIcon("arrow_forward", filled = true),
-                        contentDescription = context.getString(R.string.ui_view_all),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                }
+                if (onShufflePlay != null) {
+                    FilledIconButton(
+                        onClick = {
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                            onShufflePlay()
+                        },
+                        modifier = Modifier.size(36.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors()
+                    ) {
+                        Icon(
+                            imageVector = RhythmIcons.Shuffle,
+                            contentDescription = context.getString(R.string.cd_shuffle),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                viewAllAction?.let { action ->
+                    IconButton(
+                        onClick = {
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                            action()
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = MaterialSymbolIcon("arrow_forward", filled = true),
+                            contentDescription = context.getString(R.string.ui_view_all),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/** Ancho de las fichas de portada de las filas (telefono: ~40 % del ancho, asoma la siguiente; tablet: fijo). */
+@Composable
+private fun rememberCoverTileWidth(widthSizeClass: WindowWidthSizeClass): Dp {
+    val screen = windowScreenWidthDp().dp
+    return when (widthSizeClass) {
+        WindowWidthSizeClass.Compact -> maxOf(124.dp, minOf(176.dp, screen * 0.40f))
+        WindowWidthSizeClass.Medium -> 200.dp
+        WindowWidthSizeClass.Expanded -> 220.dp
+        else -> 160.dp
+    }
+}
+
+/**
+ * Ficha minimalista: portada cuadrada completa con esquinas redondas y debajo titulo + artista.
+ * Sin tarjeta ni relleno alrededor, para que la portada luzca lo mas grande posible.
+ */
+@Composable
+private fun ModernCoverTile(
+    width: Dp,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    onPlay: (() -> Unit)? = null,
+    playDescription: String = "",
+    cover: @Composable (Modifier, androidx.compose.ui.graphics.Shape) -> Unit
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val coverShape = RoundedCornerShape(22.dp)
+
+    Column(
+        modifier = Modifier
+            .width(width)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable {
+                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                onClick()
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width)
+                .clip(coverShape)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            cover(Modifier.fillMaxSize(), coverShape)
+
+            if (onPlay != null) {
+                // Insignia de play discreta: circulo oscuro translucido que se lee sobre cualquier portada
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable {
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                            onPlay()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = RhythmIcons.Play,
+                        contentDescription = playDescription,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 10.dp)
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ModernFeaturedSection(
@@ -2792,7 +2930,7 @@ private fun ModernFeaturedPager(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = topInset + 6.dp, bottom = 16.dp),
+                .padding(top = topInset + 6.dp, bottom = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             HorizontalPager(
@@ -3102,158 +3240,25 @@ private fun ModernAlbumCard(
 ) {
     val context = LocalContext.current
     val viewModel = viewModel<chromahub.rhythm.app.viewmodel.MusicViewModel>()
-    val haptic = LocalHapticFeedback.current
     val handlePlayClick = onPlayClick ?: { albumToPlay -> viewModel.playAlbum(albumToPlay) }
 
-    val (cardWidth, cardHeight) = when (widthSizeClass) {
-        WindowWidthSizeClass.Compact -> when (heightSizeClass) {
-            WindowHeightSizeClass.Compact -> 140.dp to 210.dp
-            else -> 160.dp to 240.dp
+    ModernCoverTile(
+        width = rememberCoverTileWidth(widthSizeClass),
+        title = album.title,
+        subtitle = album.artist,
+        onClick = { onClick(album) },
+        onPlay = { handlePlayClick(album) },
+        playDescription = context.getString(R.string.cd_play_album),
+        cover = { coverModifier, coverShape ->
+            M3ImageUtils.AlbumArt(
+                imageUrl = album.artworkUri,
+                albumName = album.title,
+                modifier = coverModifier,
+                shape = coverShape,
+                applyExpressiveShape = false
+            )
         }
-        WindowWidthSizeClass.Medium -> when (heightSizeClass) {
-            WindowHeightSizeClass.Compact -> 180.dp to 270.dp
-            else -> 200.dp to 300.dp
-        }
-        WindowWidthSizeClass.Expanded -> when (heightSizeClass) {
-            WindowHeightSizeClass.Compact -> 200.dp to 300.dp
-            else -> 220.dp to 330.dp
-        }
-        else -> 160.dp to 240.dp
-    }
-
-    ExpressiveCard(
-        onClick = {
-            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-            onClick(album)
-        },
-        modifier = Modifier
-            .width(cardWidth)
-            .height(cardHeight),
-        shape = ExpressiveShapes.SquircleLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
-    ) {
-        Column(modifier = Modifier.padding(
-            when (widthSizeClass) {
-                WindowWidthSizeClass.Compact -> 12.dp
-                WindowWidthSizeClass.Medium -> 16.dp
-                WindowWidthSizeClass.Expanded -> 20.dp
-                else -> 12.dp
-            }
-        )) {
-            Box {
-                M3ImageUtils.AlbumArt(
-                    imageUrl = album.artworkUri,
-                    albumName = album.title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f),
-                    shape = rememberExpressiveShapeFor(ExpressiveShapeTarget.ALBUM_ART)
-                )
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(
-                            when (widthSizeClass) {
-                                WindowWidthSizeClass.Compact -> 12.dp
-                                WindowWidthSizeClass.Medium -> 16.dp
-                                WindowWidthSizeClass.Expanded -> 20.dp
-                                else -> 12.dp
-                            }
-                        )
-                ) {
-                    ExpressiveFilledIconButton(
-                        onClick = {
-                            HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                            handlePlayClick(album)
-                        },
-                        modifier = Modifier.size(
-                            when (widthSizeClass) {
-                                WindowWidthSizeClass.Compact -> 40.dp
-                                WindowWidthSizeClass.Medium -> 48.dp
-                                WindowWidthSizeClass.Expanded -> 52.dp
-                                else -> 40.dp
-                            }
-                        ),
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    ) {
-                        Icon(
-                            imageVector = RhythmIcons.Play,
-                            contentDescription = context.getString(R.string.cd_play_album),
-                            modifier = Modifier.size(
-                                when (widthSizeClass) {
-                                    WindowWidthSizeClass.Compact -> 20.dp
-                                    WindowWidthSizeClass.Medium -> 24.dp
-                                    WindowWidthSizeClass.Expanded -> 26.dp
-                                    else -> 20.dp
-                                }
-                            )
-                        )
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(
-                        when (widthSizeClass) {
-                            WindowWidthSizeClass.Compact -> 12.dp
-                            WindowWidthSizeClass.Medium -> 16.dp
-                            WindowWidthSizeClass.Expanded -> 20.dp
-                            else -> 12.dp
-                        }
-                    ),
-                verticalArrangement = Arrangement.spacedBy(
-                    when (widthSizeClass) {
-                        WindowWidthSizeClass.Compact -> 4.dp
-                        WindowWidthSizeClass.Medium -> 6.dp
-                        WindowWidthSizeClass.Expanded -> 8.dp
-                        else -> 4.dp
-                    }
-                )
-            ) {
-                Text(
-                    text = album.title,
-                    style = when (widthSizeClass) {
-                        WindowWidthSizeClass.Compact -> MaterialTheme.typography.titleSmall
-                        WindowWidthSizeClass.Medium -> MaterialTheme.typography.titleMedium
-                        WindowWidthSizeClass.Expanded -> MaterialTheme.typography.titleMedium
-                        else -> MaterialTheme.typography.titleSmall
-                    },
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = when (widthSizeClass) {
-                        WindowWidthSizeClass.Compact -> 18.sp
-                        WindowWidthSizeClass.Medium -> 22.sp
-                        WindowWidthSizeClass.Expanded -> 24.sp
-                        else -> 18.sp
-                    }
-                )
-
-                Text(
-                    text = album.artist,
-                    style = when (widthSizeClass) {
-                        WindowWidthSizeClass.Compact -> MaterialTheme.typography.bodySmall
-                        WindowWidthSizeClass.Medium -> MaterialTheme.typography.bodyMedium
-                        WindowWidthSizeClass.Expanded -> MaterialTheme.typography.bodyMedium
-                        else -> MaterialTheme.typography.bodySmall
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
+    )
 }
 
 @Composable
