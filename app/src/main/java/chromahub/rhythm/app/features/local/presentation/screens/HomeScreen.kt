@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import chromahub.rhythm.app.shared.presentation.components.common.HeaderActionGroup
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -738,7 +737,7 @@ fun HomeScreen(
 }
 
 private val HOME_HEADER_TOP_PAD = 4.dp
-private val HOME_HEADER_HEIGHT = 56.dp
+private val HOME_HEADER_HEIGHT = 48.dp
 
 /** Encabezado fijo del Inicio en telefono: logo a la izquierda y botones a la derecha, sin titulo, siempre arriba. */
 @Composable
@@ -750,17 +749,71 @@ private fun HomeHeroHeader(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(top = HOME_HEADER_TOP_PAD, start = 20.dp, end = 12.dp)
+            .padding(top = HOME_HEADER_TOP_PAD, start = 20.dp, end = 16.dp)
             .height(HOME_HEADER_HEIGHT),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Image(
             painter = painterResource(id = R.drawable.rhythm_splash_logo),
             contentDescription = null,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(38.dp)
         )
         Spacer(modifier = Modifier.weight(1f))
-        HeaderActionGroup(actions)
+        HomeGlassActions(actions)
+    }
+}
+
+/**
+ * Botones del encabezado (lapiz y ajustes) en UNA sola pastilla de cristal: translucida, con borde luminoso fino y un
+ * divisor sutil. Sin bloques oscuros que ensucien el color del carrusel; mismo estilo que los chips del reproductor.
+ */
+@Composable
+private fun HomeGlassActions(
+    actions: List<HeaderAction>,
+    modifier: Modifier = Modifier
+) {
+    if (actions.isEmpty()) return
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val ink = if (isDark) Color.White else Color.Black
+    val pillShape = RoundedCornerShape(22.dp)
+
+    Row(
+        modifier = modifier
+            .height(44.dp)
+            .clip(pillShape)
+            .background(ink.copy(alpha = if (isDark) 0.16f else 0.08f))
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(listOf(ink.copy(alpha = 0.40f), ink.copy(alpha = 0.08f))),
+                shape = pillShape
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        actions.forEachIndexed { index, action ->
+            if (index > 0) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(20.dp)
+                        .background(ink.copy(alpha = 0.18f))
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(width = 50.dp, height = 44.dp)
+                    .clickable(enabled = action.enabled) { action.onClick() },
+                contentAlignment = Alignment.Center
+            ) {
+                action.icon?.let { symbol ->
+                    Icon(
+                        imageVector = symbol,
+                        contentDescription = action.contentDescription,
+                        tint = ink.copy(alpha = 0.95f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -2729,9 +2782,11 @@ private fun ModernFeaturedSection(
 // Minimalista: portada limpia; titulo, artista y play redondo debajo; fondo = colores de la portada con el motor aurora del reproductor.
 // ---------------------------------------------------------------------------------------------------------------------
 
-private const val HERO_COVER_FRACTION = 0.72f       // lado de la portada (fraccion del ancho de pantalla)
+private const val HERO_COVER_FRACTION = 0.80f       // lado de la portada (fraccion del ancho de pantalla)
 private const val HERO_AUTO_SCROLL_MS = 5000L         // tiempo entre avances automaticos
-private val HERO_GAP_FILL = 28.dp                 // el color del fondo se alarga esta cantidad por debajo del carrusel (rellena el hueco hasta la siguiente seccion)
+private val HERO_FADE_HEIGHT = 124.dp            // alto del degradado de salida (termina al final de la franja de color)
+private const val HERO_AURORA_STRETCH = 1.30f    // el fondo aurora se estira esta vez hacia abajo: el color vivo llega mas lejos antes de oscurecerse
+private val HERO_GAP_FILL = 150.dp                 // el color del fondo se alarga esta cantidad por debajo del carrusel (rellena el hueco hasta la siguiente seccion)
 private const val HERO_AURORA_MOTION = false      // true = el fondo se mueve despacio como en el reproductor (sigue dibujando aunque el reproductor completo este abierto encima: gasta mas bateria)
 
 /** true si [song] (la que suena) pertenece a este album: misma cancion en su lista, mismo id de album, o mismo titulo y artista. */
@@ -2850,21 +2905,34 @@ private fun ModernFeaturedPager(
         if (showGradient) {
             // clipToBounds: el campo de color del reproductor se dibuja 30 % mas grande que su caja; aqui no debe asomar por debajo del carrusel
             Box(modifier = Modifier.matchParentSize().clipToBounds()) {
-                // Colores vivos de la portada (campo de color + luces), identicos a los del reproductor; se funde al cambiar de portada
-                SpatialBackdrop(artworkUri = activeUri, isDark = isDark, isVisible = HERO_AURORA_MOTION)
+                // Colores vivos de la portada (campo de color + luces), identicos a los del reproductor; se funde al cambiar de portada.
+                // Se mide mas alto que la caja (y se recorta): el oscurecido natural del fondo queda mas abajo y el color luce mas
+                Box(
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val stretched = (constraints.maxHeight * HERO_AURORA_STRETCH).roundToInt()
+                        val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, stretched))
+                        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+                    }
+                ) {
+                    SpatialBackdrop(artworkUri = activeUri, isDark = isDark, isVisible = HERO_AURORA_MOTION)
+                }
                 // Sombra muy ligera para que el texto se lea; el color llega hasta arriba (detras del encabezado) y se funde solo abajo
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = if (isDark) 0.06f else 0f))
                 )
+                // Degradado de salida: empieza donde arranca la siguiente seccion (su titulo se lee sobre el color) y termina en el fondo de la app
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(HERO_FADE_HEIGHT)
                         .background(
                             Brush.verticalGradient(
                                 0.00f to pageBackground.copy(alpha = 0f),
-                                0.50f to pageBackground.copy(alpha = 0f),
+                                0.40f to pageBackground.copy(alpha = 0.30f),
+                                0.75f to pageBackground.copy(alpha = 0.80f),
                                 1.00f to pageBackground
                             )
                         )
