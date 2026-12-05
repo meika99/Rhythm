@@ -1296,7 +1296,7 @@ private fun SpatialAuroraLayer(aurora: SpatialAurora, phase: FloatState, modifie
  * Se mueve solo si el reproductor se ve ([isVisible]) y la app esta a la vista (no depende de la escala de animaciones del sistema).
  */
 @Composable
-private fun SpatialBackdrop(artworkUri: Uri?, isDark: Boolean, isVisible: Boolean) {
+internal fun SpatialBackdrop(artworkUri: Uri?, isDark: Boolean, isVisible: Boolean) {
     val context = LocalContext.current
     val aurora by produceState<SpatialAurora?>(initialValue = null, artworkUri, isDark) {
         value = if (artworkUri == null) null else spatialLoadAurora(context, artworkUri, isDark)
