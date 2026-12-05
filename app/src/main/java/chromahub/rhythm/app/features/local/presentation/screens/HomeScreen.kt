@@ -61,6 +61,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import chromahub.rhythm.app.shared.presentation.components.common.HeaderActionGroup
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -575,82 +579,45 @@ fun HomeScreen(
         }
     }
 
-    CollapsibleHeaderScreen(
-        title = if (isStreamingMode) context.getString(R.string.streaming_integration_title) else context.getString(R.string.home_title),
-        headerDisplayMode = headerDisplayMode,
-        alwaysCollapsed = false,
-        showAppIcon = showAppIcon,
-        iconVisibilityMode = iconVisibilityMode,
-        headerActions = buildList {
-            val showReorder = !isLandscapeTablet
-            val showSettings = !isTablet && floatingNavigationBar
+    val homeHeaderActions: List<HeaderAction> = buildList {
+        val showReorder = !isLandscapeTablet
+        val showSettings = !isTablet && floatingNavigationBar
 
-            if (showReorder) {
-                add(
-                    HeaderAction(
-                        icon = RhythmIcons.Edit,
-                        contentDescription = context.getString(R.string.cd_reorder_home_sections),
-                        onClick = {
-                            HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
-                            showHomeSectionOrderSheet = true
-                        }
-                    )
+        if (showReorder) {
+            add(
+                HeaderAction(
+                    icon = RhythmIcons.Edit,
+                    contentDescription = context.getString(R.string.cd_reorder_home_sections),
+                    onClick = {
+                        HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
+                        showHomeSectionOrderSheet = true
+                    }
                 )
-            }
-            if (showSettings) {
-                add(
-                    HeaderAction(
-                        icon = RhythmIcons.Settings,
-                        contentDescription = context.getString(R.string.home_settings_cd),
-                        onClick = {
-                            HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
-                            onSettingsClick()
-                        }
-                    )
-                )
-            }
-        },
-    ) { modifier ->
-        if (isStreamingMode) {
-            StreamingHomeBody(
-                modifier = modifier
-                    .fillMaxSize()
-                    .padding(bottom = if (currentSong != null) 0.dp else 0.dp),
-                streamingViewModel = streamingViewModel,
-                songs = streamingSongs,
-                albums = streamingAlbums,
-                artists = streamingArtists,
-                playlists = streamingPlaylists,
-                recentlyPlayed = if (streamingRecentlyPlayed.isNotEmpty()) streamingRecentlyPlayed else recentlyPlayed,
-                serviceName = streamingServiceName,
-                serviceConnected = streamingServiceConnected,
-                isLoading = streamingIsLoading,
-                errorMessage = streamingError,
-                onConfigureService = onConfigureService,
-                onSwitchToLocalMode = onSwitchToLocalMode,
-                onNavigateToArtist = onStreamingNavigateToArtist,
-                onNavigateToAlbum = onStreamingNavigateToAlbum,
-                onNavigateToPlaylist = onStreamingNavigateToPlaylist,
-                onPlayQueue = onStreamingPlayQueue,
-                onShuffleQueue = onStreamingShuffleQueue,
-                onViewAllArtists = onViewAllArtists,
-                onNavigateToLibrary = onNavigateToLibrary,
-                onSongClick = onSongClick,
-                onNavigateToStats = onNavigateToStats,
-                onNavigateToRhythmGuard = onNavigateToRhythmGuard,
-                musicViewModel = musicViewModel,
-                coroutineScope = coroutineScope,
-                isRefreshing = streamingIsRefreshing,
-                onRefresh = {
-                    streamingIsRefreshing = true
-                    streamingViewModel?.refreshHome()
-                }
             )
-        } else {
+        }
+        if (showSettings) {
+            add(
+                HeaderAction(
+                    icon = RhythmIcons.Settings,
+                    contentDescription = context.getString(R.string.home_settings_cd),
+                    onClick = {
+                        HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
+                        onSettingsClick()
+                    }
+                )
+            )
+        }
+    }
+    val useHeroHeader = !isStreamingMode && !isTablet
+    val heroStatusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+    val heroHeaderInset = heroStatusTop + HOME_HEADER_TOP_PAD + HOME_HEADER_HEIGHT
+
+    if (useHeroHeader) {
+        // Telefono: encabezado fijo y transparente (logo + botones) sobre el contenido; el fondo del carrusel llega hasta arriba
+        Box(modifier = Modifier.fillMaxSize()) {
             ModernScrollableContent(
-                modifier = modifier
-                    .fillMaxSize()
-                    .padding(bottom = if (currentSong != null) 0.dp else 0.dp),
+                modifier = Modifier.fillMaxSize(),
+                topInset = heroHeaderInset,
                 featuredContent = featuredContent,
                 albums = albums,
                 topArtists = topArtists,
@@ -680,7 +647,115 @@ fun HomeScreen(
                     musicViewModel.refreshLibrary(showMediaScanLoader = false)
                 }
             )
+            HomeHeroHeader(actions = homeHeaderActions)
         }
+    } else {
+        CollapsibleHeaderScreen(
+            title = if (isStreamingMode) context.getString(R.string.streaming_integration_title) else context.getString(R.string.home_title),
+            headerDisplayMode = headerDisplayMode,
+            alwaysCollapsed = false,
+            showAppIcon = showAppIcon,
+            iconVisibilityMode = iconVisibilityMode,
+            headerActions = homeHeaderActions,
+        ) { modifier ->
+            if (isStreamingMode) {
+                StreamingHomeBody(
+                    modifier = modifier
+                        .fillMaxSize()
+                        .padding(bottom = if (currentSong != null) 0.dp else 0.dp),
+                    streamingViewModel = streamingViewModel,
+                    songs = streamingSongs,
+                    albums = streamingAlbums,
+                    artists = streamingArtists,
+                    playlists = streamingPlaylists,
+                    recentlyPlayed = if (streamingRecentlyPlayed.isNotEmpty()) streamingRecentlyPlayed else recentlyPlayed,
+                    serviceName = streamingServiceName,
+                    serviceConnected = streamingServiceConnected,
+                    isLoading = streamingIsLoading,
+                    errorMessage = streamingError,
+                    onConfigureService = onConfigureService,
+                    onSwitchToLocalMode = onSwitchToLocalMode,
+                    onNavigateToArtist = onStreamingNavigateToArtist,
+                    onNavigateToAlbum = onStreamingNavigateToAlbum,
+                    onNavigateToPlaylist = onStreamingNavigateToPlaylist,
+                    onPlayQueue = onStreamingPlayQueue,
+                    onShuffleQueue = onStreamingShuffleQueue,
+                    onViewAllArtists = onViewAllArtists,
+                    onNavigateToLibrary = onNavigateToLibrary,
+                    onSongClick = onSongClick,
+                    onNavigateToStats = onNavigateToStats,
+                    onNavigateToRhythmGuard = onNavigateToRhythmGuard,
+                    musicViewModel = musicViewModel,
+                    coroutineScope = coroutineScope,
+                    isRefreshing = streamingIsRefreshing,
+                    onRefresh = {
+                        streamingIsRefreshing = true
+                        streamingViewModel?.refreshHome()
+                    }
+                )
+            } else {
+                ModernScrollableContent(
+                    modifier = modifier
+                        .fillMaxSize()
+                        .padding(bottom = if (currentSong != null) 0.dp else 0.dp),
+                    featuredContent = featuredContent,
+                    albums = albums,
+                    topArtists = topArtists,
+                    newReleases = currentYearReleases,
+                    recentlyAddedSongs = recentlyAddedSongs,
+                    recentlyAddedAlbums = recentlyAddedAlbums,
+                    recentlyPlayed = recentlyPlayed,
+                    songs = songs,
+                    onSongClick = onSongClick,
+                    onAlbumClick = onAlbumClick,
+                    onArtistClick = { artist: Artist ->
+                        onNavigateToArtist(artist)
+                    },
+                    onViewAllSongs = onViewAllSongs,
+                    onViewAllAlbums = onViewAllAlbums,
+                    onViewAllArtists = onViewAllArtists,
+                    onSearchClick = onSearchClick,
+                    onSettingsClick = onSettingsClick,
+                    onNavigateToLibrary = onNavigateToLibrary,
+                    onNavigateToPlaylist = onNavigateToPlaylist,
+                    onNavigateToStats = onNavigateToStats,
+                    onNavigateToRhythmGuard = onNavigateToRhythmGuard,
+                    musicViewModel = musicViewModel,
+                    coroutineScope = coroutineScope,
+                    isRefreshing = isLibraryRefreshing,
+                    onRefresh = {
+                        musicViewModel.refreshLibrary(showMediaScanLoader = false)
+                    }
+                )
+            }
+        }
+    }
+}
+
+private val HOME_HEADER_TOP_PAD = 4.dp
+private val HOME_HEADER_HEIGHT = 56.dp
+
+/** Encabezado fijo del Inicio en telefono: logo a la izquierda y botones a la derecha, sin titulo, siempre arriba. */
+@Composable
+private fun HomeHeroHeader(
+    actions: List<HeaderAction>,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = HOME_HEADER_TOP_PAD, start = 20.dp, end = 12.dp)
+            .height(HOME_HEADER_HEIGHT),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.rhythm_splash_logo),
+            contentDescription = null,
+            modifier = Modifier.size(40.dp)
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        HeaderActionGroup(actions)
     }
 }
 
@@ -1401,7 +1476,8 @@ private fun ModernScrollableContent(
     musicViewModel: chromahub.rhythm.app.viewmodel.MusicViewModel,
     coroutineScope: CoroutineScope,
     isRefreshing: Boolean = false,
-    onRefresh: () -> Unit = {}
+    onRefresh: () -> Unit = {},
+    topInset: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val windowSizeClass = calculateWindowSizeClass(context as android.app.Activity)
@@ -1541,6 +1617,8 @@ private fun ModernScrollableContent(
     val lazyListState = rememberLazyListState()
     val isTablet = widthSizeClass != WindowWidthSizeClass.Compact || windowScreenWidthDp() >= 600
     val isLandscapeTablet = isTablet && windowScreenWidthDp() > windowScreenHeightDp()
+    // El carrusel es el primer elemento: el se encarga del espacio del encabezado (su fondo llega hasta arriba)
+    val heroFirst = !isTablet && showDiscoverCarousel && currentFeaturedAlbums.isNotEmpty() && sectionOrder.firstOrNull() == "DISCOVER"
 
     val horizontalPadding = when (widthSizeClass) {
         WindowWidthSizeClass.Compact -> 20.dp
@@ -1588,7 +1666,7 @@ private fun ModernScrollableContent(
             state = lazyListState,
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(sectionSpacing),
-            contentPadding = PaddingValues(bottom = 24.dp + LocalMiniPlayerPadding.current.calculateBottomPadding())
+            contentPadding = PaddingValues(top = if (heroFirst) 0.dp else topInset, bottom = 24.dp + LocalMiniPlayerPadding.current.calculateBottomPadding())
         ) {
         @Composable
         fun RenderLocalSection(sectionId: String) {
@@ -1915,7 +1993,8 @@ private fun ModernScrollableContent(
                                             showGradient = discoverShowGradient,
                                             widthSizeClass = widthSizeClass,
                                             heightSizeClass = heightSizeClass,
-                                            onRefresh = refreshFeaturedAlbums
+                                            onRefresh = refreshFeaturedAlbums,
+                                            topInset = if (heroFirst) topInset else 0.dp
                                         )
                                     } else {
                                         Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
@@ -1948,6 +2027,30 @@ private fun ModernScrollableContent(
                 Spacer(modifier = Modifier.height(30.dp))
             }
         }
+            if (topInset > 0.dp) {
+                // Al bajar por la lista, un velo suave bajo el encabezado para que logo y botones se lean sobre el contenido
+                val topScrimAlpha by remember {
+                    derivedStateOf {
+                        if (lazyListState.firstVisibleItemIndex > 0) 1f
+                        else (lazyListState.firstVisibleItemScrollOffset / 300f).coerceIn(0f, 1f)
+                    }
+                }
+                val scrimBase = MaterialTheme.colorScheme.background
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .height(topInset + 14.dp)
+                        .graphicsLayer { alpha = topScrimAlpha }
+                        .background(
+                            Brush.verticalGradient(
+                                0.00f to scrimBase.copy(alpha = 0.94f),
+                                0.75f to scrimBase.copy(alpha = 0.80f),
+                                1.00f to Color.Transparent
+                            )
+                        )
+                )
+            }
         }
     }
 }
@@ -2257,7 +2360,8 @@ private fun ModernFeaturedSection(
     widthSizeClass: WindowWidthSizeClass = WindowWidthSizeClass.Compact,
     heightSizeClass: WindowHeightSizeClass = WindowHeightSizeClass.Medium,
     onPlayAlbum: ((Album) -> Unit)? = null,
-    onRefresh: (() -> Unit)? = null
+    onRefresh: (() -> Unit)? = null,
+    topInset: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -2464,7 +2568,8 @@ private fun ModernFeaturedSection(
             showPlayButton = showPlayButton,
             showGradient = showGradient,
             onPlayAlbum = onPlayAlbum,
-            onRefresh = onRefresh
+            onRefresh = onRefresh,
+            topInset = topInset
         )
     }
 }
@@ -2595,7 +2700,8 @@ private fun ModernFeaturedPager(
     showPlayButton: Boolean,
     showGradient: Boolean,
     onPlayAlbum: ((Album) -> Unit)?,
-    onRefresh: (() -> Unit)?
+    onRefresh: (() -> Unit)?,
+    topInset: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -2663,7 +2769,7 @@ private fun ModernFeaturedPager(
                         )
                     }
                 }
-                // Un poco de sombra para que el texto se lea, y fundido hacia el fondo arriba y abajo (sin bordes)
+                // Un poco de sombra para que el texto se lea; el color llega hasta arriba (detras del encabezado) y se funde solo abajo
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2674,8 +2780,7 @@ private fun ModernFeaturedPager(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.00f to pageBackground,
-                                0.20f to pageBackground.copy(alpha = 0f),
+                                0.00f to pageBackground.copy(alpha = 0f),
                                 0.55f to pageBackground.copy(alpha = 0f),
                                 1.00f to pageBackground
                             )
@@ -2687,7 +2792,7 @@ private fun ModernFeaturedPager(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 16.dp),
+                .padding(top = topInset + 6.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             HorizontalPager(
