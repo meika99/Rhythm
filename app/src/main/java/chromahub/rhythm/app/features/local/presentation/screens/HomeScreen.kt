@@ -50,6 +50,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -195,6 +196,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import chromahub.rhythm.app.shared.presentation.screens.player.SpatialBackdrop
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -860,8 +863,8 @@ private fun StreamingHomeBody(
     }
     val sectionSpacing = when (widthSizeClass) {
         WindowWidthSizeClass.Compact -> when (heightSizeClass) {
-            WindowHeightSizeClass.Compact -> 32.dp
-            else -> 34.dp
+            WindowHeightSizeClass.Compact -> 28.dp
+            else -> 26.dp
         }
         WindowWidthSizeClass.Medium -> when (heightSizeClass) {
             WindowHeightSizeClass.Compact -> 48.dp
@@ -1630,8 +1633,8 @@ private fun ModernScrollableContent(
     }
     val sectionSpacing = when (widthSizeClass) {
         WindowWidthSizeClass.Compact -> when (heightSizeClass) {
-            WindowHeightSizeClass.Compact -> 32.dp
-            else -> 34.dp
+            WindowHeightSizeClass.Compact -> 28.dp
+            else -> 26.dp
         }
         WindowWidthSizeClass.Medium -> when (heightSizeClass) {
             WindowHeightSizeClass.Compact -> 48.dp
@@ -2046,8 +2049,8 @@ private fun ModernScrollableContent(
                         .graphicsLayer { alpha = topScrimAlpha }
                         .background(
                             Brush.verticalGradient(
-                                0.00f to scrimBase.copy(alpha = 0.94f),
-                                0.75f to scrimBase.copy(alpha = 0.80f),
+                                0.00f to scrimBase.copy(alpha = 0.97f),
+                                0.75f to scrimBase.copy(alpha = 0.85f),
                                 1.00f to Color.Transparent
                             )
                         )
@@ -2066,8 +2069,8 @@ private fun ModernScrollableContent(
                         .background(
                             Brush.verticalGradient(
                                 0.00f to Color.Transparent,
-                                0.45f to bottomBase.copy(alpha = 0.82f),
-                                1.00f to bottomBase.copy(alpha = 0.96f)
+                                0.45f to bottomBase.copy(alpha = 0.90f),
+                                1.00f to bottomBase.copy(alpha = 1.00f)
                             )
                         )
                 )
@@ -2393,6 +2396,15 @@ private fun ModernSectionTitle(
     }
 }
 
+/** Limita cuanto crece la letra del sistema dentro de [content] (evita palabras partidas en pantallas con letra grande). */
+@Composable
+private fun WithMaxFontScale(max: Float, content: @Composable () -> Unit) {
+    val base = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(base.density, fontScale = base.fontScale.coerceAtMost(max))
+    ) { content() }
+}
+
 /** Ancho de las fichas de portada de las filas (telefono: ~40 % del ancho, asoma la siguiente; tablet: fijo). */
 @Composable
 private fun rememberCoverTileWidth(widthSizeClass: WindowWidthSizeClass): Dp {
@@ -2714,89 +2726,21 @@ private fun ModernFeaturedSection(
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Carrusel principal (telefono): la portada completa y cuadrada, centrada, con las vecinas asomando a los lados.
-// Minimalista: portada limpia; titulo, artista y play redondo debajo; fondo = la misma portada muy desenfocada.
+// Minimalista: portada limpia; titulo, artista y play redondo debajo; fondo = colores de la portada con el motor aurora del reproductor.
 // ---------------------------------------------------------------------------------------------------------------------
 
 private const val HERO_COVER_FRACTION = 0.72f       // lado de la portada (fraccion del ancho de pantalla)
 private const val HERO_AUTO_SCROLL_MS = 5000L         // tiempo entre avances automaticos
-private const val HERO_BACKDROP_SIZE = 40            // lado (px) del bitmap diminuto del fondo desenfocado
+private val HERO_GAP_FILL = 28.dp                 // el color del fondo se alarga esta cantidad por debajo del carrusel (rellena el hueco hasta la siguiente seccion)
+private const val HERO_AURORA_MOTION = false      // true = el fondo se mueve despacio como en el reproductor (sigue dibujando aunque el reproductor completo este abierto encima: gasta mas bateria)
 
-/** Fondo del carrusel: la portada reducida a un bitmap diminuto y desenfocada de verdad (3 pasadas). Se calcula una vez por portada. */
-private val homeHeroBackdropCache = android.util.LruCache<String, ImageBitmap>(10)
-
-private suspend fun homeHeroBackdrop(context: android.content.Context, uri: Uri): ImageBitmap? {
-    val key = uri.toString()
-    homeHeroBackdropCache.get(key)?.let { return it }
-    return withContext(Dispatchers.Default) {
-        try {
-            val source = withContext(Dispatchers.IO) { ImageUtils.loadArtworkBitmap(context, uri, 64) }
-            if (source == null) {
-                null
-            } else {
-                val w = HERO_BACKDROP_SIZE
-                val h = HERO_BACKDROP_SIZE
-                val small = android.graphics.Bitmap.createScaledBitmap(source, w, h, true)
-                var pixels = IntArray(w * h)
-                small.getPixels(pixels, 0, w, 0, 0, w, h)
-                repeat(3) { pixels = boxBlurArgb(pixels, w, h, 3) }
-                val blurred = android.graphics.Bitmap.createBitmap(pixels, w, h, android.graphics.Bitmap.Config.ARGB_8888)
-                val image = blurred.asImageBitmap()
-                homeHeroBackdropCache.put(key, image)
-                image
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-    }
-}
-
-/** Desenfoque de caja separable (horizontal + vertical) sobre pixeles ARGB, con bordes repetidos. */
-private fun boxBlurArgb(src: IntArray, w: Int, h: Int, radius: Int): IntArray {
-    val div = radius * 2 + 1
-    val tmp = IntArray(src.size)
-    for (y in 0 until h) {
-        val row = y * w
-        var r = 0
-        var g = 0
-        var b = 0
-        for (i in -radius..radius) {
-            val p = src[row + i.coerceIn(0, w - 1)]
-            r += (p shr 16) and 0xFF
-            g += (p shr 8) and 0xFF
-            b += p and 0xFF
-        }
-        for (x in 0 until w) {
-            tmp[row + x] = (0xFF shl 24) or ((r / div) shl 16) or ((g / div) shl 8) or (b / div)
-            val add = src[row + (x + radius + 1).coerceAtMost(w - 1)]
-            val sub = src[row + (x - radius).coerceAtLeast(0)]
-            r += ((add shr 16) and 0xFF) - ((sub shr 16) and 0xFF)
-            g += ((add shr 8) and 0xFF) - ((sub shr 8) and 0xFF)
-            b += (add and 0xFF) - (sub and 0xFF)
-        }
-    }
-    val out = IntArray(src.size)
-    for (x in 0 until w) {
-        var r = 0
-        var g = 0
-        var b = 0
-        for (i in -radius..radius) {
-            val p = tmp[i.coerceIn(0, h - 1) * w + x]
-            r += (p shr 16) and 0xFF
-            g += (p shr 8) and 0xFF
-            b += p and 0xFF
-        }
-        for (y in 0 until h) {
-            out[y * w + x] = (0xFF shl 24) or ((r / div) shl 16) or ((g / div) shl 8) or (b / div)
-            val add = tmp[(y + radius + 1).coerceAtMost(h - 1) * w + x]
-            val sub = tmp[(y - radius).coerceAtLeast(0) * w + x]
-            r += ((add shr 16) and 0xFF) - ((sub shr 16) and 0xFF)
-            g += ((add shr 8) and 0xFF) - ((sub shr 8) and 0xFF)
-            b += (add and 0xFF) - (sub and 0xFF)
-        }
-    }
-    return out
+/** true si [song] (la que suena) pertenece a este album: misma cancion en su lista, mismo id de album, o mismo titulo y artista. */
+private fun Album.containsPlayingSong(song: Song): Boolean {
+    if (songs.any { it.id == song.id }) return true
+    if (song.albumId.isNotBlank() && song.albumId == id) return true
+    if (!title.trim().equals(song.album.trim(), ignoreCase = true)) return false
+    val songArtist = song.albumArtist?.trim()?.takeIf { it.isNotEmpty() } ?: song.artist.trim()
+    return artist.trim().equals(songArtist, ignoreCase = true)
 }
 
 // --- Seleccion del carrusel: se guarda en el telefono y SOLO cambia cuando tocas el boton de barajar ---
@@ -2883,35 +2827,36 @@ private fun ModernFeaturedPager(
         }
     }
 
-    // Fondo: la portada activa muy desenfocada (un bitmap diminuto ya difuminado, calculado una vez por portada)
+    // Fondo: la portada activa con el mismo motor de colores aurora del reproductor (calculado una vez por portada y guardado en cache)
     val activeUri: Uri? = albums.getOrNull(pagerState.currentPage)?.artworkUri
-    val backdrop by produceState<ImageBitmap?>(initialValue = null, activeUri) {
-        value = if (activeUri == null) null else homeHeroBackdrop(context, activeUri)
-    }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
+    // Estado de reproduccion: el boton blanco pasa a "pausa" si la cancion que suena es de este album (y vuelve a "play" si esta en pausa)
+    val playingSong by viewModel.currentSong.collectAsState()
+    val isPlayingNow by viewModel.isPlaying.collectAsState()
+    val shownAlbum = albums.getOrNull(pagerState.currentPage)
+    val albumIsCurrent = onPlayAlbum == null && shownAlbum != null && playingSong?.let { shownAlbum.containsPlayingSong(it) } == true
+    val showPause = albumIsCurrent && isPlayingNow
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            // La altura que se informa a la lista es menor: la franja de color sobresale hacia la siguiente seccion en vez de dejar un hueco vacio
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val cut = HERO_GAP_FILL.roundToPx().coerceAtMost(placeable.height)
+                layout(placeable.width, placeable.height - cut) { placeable.place(0, 0) }
+            }
+    ) {
         if (showGradient) {
-            Box(modifier = Modifier.matchParentSize()) {
-                androidx.compose.animation.Crossfade(
-                    targetState = backdrop,
-                    animationSpec = tween(700),
-                    label = "HomeHeroBackdrop"
-                ) { image ->
-                    if (image != null) {
-                        androidx.compose.foundation.Image(
-                            bitmap = image,
-                            contentDescription = null,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            alpha = if (isDark) 0.70f else 0.45f,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-                // Un poco de sombra para que el texto se lea; el color llega hasta arriba (detras del encabezado) y se funde solo abajo
+            // clipToBounds: el campo de color del reproductor se dibuja 30 % mas grande que su caja; aqui no debe asomar por debajo del carrusel
+            Box(modifier = Modifier.matchParentSize().clipToBounds()) {
+                // Colores vivos de la portada (campo de color + luces), identicos a los del reproductor; se funde al cambiar de portada
+                SpatialBackdrop(artworkUri = activeUri, isDark = isDark, isVisible = HERO_AURORA_MOTION)
+                // Sombra muy ligera para que el texto se lea; el color llega hasta arriba (detras del encabezado) y se funde solo abajo
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (isDark) 0.16f else 0f))
+                        .background(Color.Black.copy(alpha = if (isDark) 0.06f else 0f))
                 )
                 Box(
                     modifier = Modifier
@@ -2919,7 +2864,7 @@ private fun ModernFeaturedPager(
                         .background(
                             Brush.verticalGradient(
                                 0.00f to pageBackground.copy(alpha = 0f),
-                                0.55f to pageBackground.copy(alpha = 0f),
+                                0.50f to pageBackground.copy(alpha = 0f),
                                 1.00f to pageBackground
                             )
                         )
@@ -2930,7 +2875,7 @@ private fun ModernFeaturedPager(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = topInset + 6.dp, bottom = 6.dp),
+                .padding(top = topInset + 6.dp, bottom = HERO_GAP_FILL),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             HorizontalPager(
@@ -2977,7 +2922,7 @@ private fun ModernFeaturedPager(
             Row(
                 modifier = Modifier
                     .width(coverSize)
-                    .padding(top = 22.dp),
+                    .padding(top = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnimatedContent(
@@ -3023,17 +2968,28 @@ private fun ModernFeaturedPager(
                                 val current = albums.getOrNull(pagerState.currentPage)
                                 if (current != null) {
                                     HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                                    if (onPlayAlbum != null) onPlayAlbum(current) else viewModel.playAlbum(current)
+                                    when {
+                                        // El album ya es el que esta en la cola: el boton pausa / reanuda (no reinicia el album)
+                                        albumIsCurrent -> viewModel.togglePlayPause()
+                                        onPlayAlbum != null -> onPlayAlbum(current)
+                                        else -> viewModel.playAlbum(current)
+                                    }
                                 }
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = RhythmIcons.Play,
-                            contentDescription = context.getString(R.string.cd_play),
-                            tint = Color.Black,
-                            modifier = Modifier.size(30.dp)
-                        )
+                        androidx.compose.animation.Crossfade(
+                            targetState = showPause,
+                            animationSpec = tween(180),
+                            label = "HeroPlayPause"
+                        ) { pause ->
+                            Icon(
+                                imageVector = if (pause) RhythmIcons.Pause else RhythmIcons.Play,
+                                contentDescription = context.getString(if (pause) R.string.action_pause else R.string.cd_play),
+                                tint = Color.Black,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -3042,7 +2998,7 @@ private fun ModernFeaturedPager(
             Row(
                 modifier = Modifier
                     .width(coverSize)
-                    .padding(top = 18.dp),
+                    .padding(top = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (albums.size > 1) {
@@ -3293,26 +3249,10 @@ private fun ModernListeningStatsSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = context.getString(R.string.home_listening_stats),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-
-            IconButton(onClick = onClick) {
-                Icon(
-                    imageVector = MaterialSymbolIcon("arrow_forward", filled = true),
-                    contentDescription = stringResource(R.string.homescreen_view_all_stats),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
+        ModernSectionTitle(
+            title = context.getString(R.string.home_listening_stats),
+            viewAllAction = onClick
+        )
 
         Surface(
             modifier = Modifier.fillMaxWidth().clickable { onClick() },
@@ -3368,11 +3308,15 @@ private fun ModernListeningStatsSection(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
-                    Text(
-                        text = stringResource(R.string.homescreen_plays),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                    )
+                    WithMaxFontScale(1.0f) {
+                        Text(
+                            text = stringResource(R.string.homescreen_plays),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -3397,11 +3341,15 @@ private fun ModernListeningStatsSection(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
-                    Text(
-                        text = stringResource(R.string.settings_tab_artists),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-                    )
+                    WithMaxFontScale(1.0f) {
+                        Text(
+                            text = stringResource(R.string.settings_tab_artists),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -3513,11 +3461,11 @@ private fun ModernRecommendedSection(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy((-12).dp)
                         ) {
-                            val coverSongs = recommendedSongs.take(4)
+                            val coverSongs = recommendedSongs.take(3)
                             coverSongs.forEach { song ->
                                 Box(
                                     modifier = Modifier
-                                        .size(46.dp)
+                                        .size(42.dp)
                                         .border(
                                             width = 1.5.dp,
                                             color = cardBgColor,
@@ -3544,15 +3492,19 @@ private fun ModernRecommendedSection(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
-                            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 14.dp),
+                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                             shape = RoundedCornerShape(24.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.cd_play),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold
+                            WithMaxFontScale(1.0f) {
+                                Text(
+                                    text = stringResource(R.string.cd_play),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -3739,22 +3691,26 @@ private fun ModernEmptyState(
             }
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                WithMaxFontScale(1.1f) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
