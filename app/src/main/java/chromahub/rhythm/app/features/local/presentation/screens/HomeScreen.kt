@@ -1798,26 +1798,23 @@ private fun ModernScrollableContent(
                             ModernSectionTitle(
                                 title = context.getString(R.string.home_new_releases),
                                 subtitle = context.getString(R.string.home_fresh_music),
-                                onPlayAll = {
-                                    coroutineScope.launch {
-                                        val allNewReleaseSongs = newReleases.flatMap { album ->
-                                            musicViewModel.getMusicRepository().getSongsForAlbumLocal(album.id)
-                                        }
-                                        if (allNewReleaseSongs.isNotEmpty()) {
-                                            musicViewModel.playSongs(allNewReleaseSongs)
-                                        }
+                                // Antes cada album recargaba TODA la biblioteca (getSongsForAlbumLocal -> loadAlbums) una y otra vez: la app se trababa
+                                // varios segundos antes de sonar. Ahora se usan las canciones que ya trae cada album (instantaneo), solo de los
+                                // albumes que se ven en la fila; con la fila vacia los botones no se muestran (no hacian nada)
+                                onPlayAll = if (newReleases.isEmpty()) null else ({
+                                    val shown = newReleases.take(newReleasesCount.coerceAtLeast(1))
+                                    val allNewReleaseSongs = shown.flatMap { it.songs }
+                                    if (allNewReleaseSongs.isNotEmpty()) {
+                                        musicViewModel.playSongs(allNewReleaseSongs)
                                     }
-                                },
-                                onShufflePlay = {
-                                    coroutineScope.launch {
-                                        val allNewReleaseSongs = newReleases.flatMap { album ->
-                                            musicViewModel.getMusicRepository().getSongsForAlbumLocal(album.id)
-                                        }
-                                        if (allNewReleaseSongs.isNotEmpty()) {
-                                            musicViewModel.playShuffled(allNewReleaseSongs)
-                                        }
+                                }),
+                                onShufflePlay = if (newReleases.isEmpty()) null else ({
+                                    val shown = newReleases.take(newReleasesCount.coerceAtLeast(1))
+                                    val allNewReleaseSongs = shown.flatMap { it.songs }
+                                    if (allNewReleaseSongs.isNotEmpty()) {
+                                        musicViewModel.playShuffled(allNewReleaseSongs)
                                     }
-                                }
+                                })
                             )
                             Spacer(modifier = Modifier.height(20.dp))
                             if (newReleases.isNotEmpty()) {
@@ -1861,16 +1858,13 @@ private fun ModernScrollableContent(
                             ModernSectionTitle(
                                 title = context.getString(R.string.home_recently_added),
                                 subtitle = context.getString(R.string.home_latest_additions),
-                                onPlayAll = {
-                                    if (recentlyAddedSongs.isNotEmpty()) {
-                                        musicViewModel.playSongs(recentlyAddedSongs)
-                                    }
-                                },
-                                onShufflePlay = {
-                                    if (recentlyAddedSongs.isNotEmpty()) {
-                                        musicViewModel.playShuffled(recentlyAddedSongs)
-                                    }
-                                }
+                                // Sin albumes en la fila los botones no se muestran (antes aparecian y no hacian nada)
+                                onPlayAll = if (recentlyAddedAlbums.isEmpty() || recentlyAddedSongs.isEmpty()) null else ({
+                                    musicViewModel.playSongs(recentlyAddedSongs)
+                                }),
+                                onShufflePlay = if (recentlyAddedAlbums.isEmpty() || recentlyAddedSongs.isEmpty()) null else ({
+                                    musicViewModel.playShuffled(recentlyAddedSongs)
+                                })
                             )
                             Spacer(modifier = Modifier.height(20.dp))
                             if (recentlyAddedAlbums.isNotEmpty()) {
