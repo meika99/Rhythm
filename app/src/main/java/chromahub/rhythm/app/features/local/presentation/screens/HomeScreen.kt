@@ -1624,10 +1624,8 @@ private fun ModernScrollableContent(
     }
 
     // Detecta aperturas nuevas de la app (proceso nuevo, o volver tras mas de 1 min fuera); se registra ANTES de armar la seleccion
-    remember(context) {
-        context.findFeaturedActivity()?.lifecycle?.let { observeFeaturedSession(it) }
-        Unit
-    }
+    // (idempotente: solo registra el observador la primera vez por actividad; no guarda estado, asi que no usa remember)
+    context.findFeaturedActivity()?.lifecycle?.let { observeFeaturedSession(it) }
 
     // Featured albums with stable ID preservation across library & background metadata updates
     var currentFeaturedAlbums by remember {
