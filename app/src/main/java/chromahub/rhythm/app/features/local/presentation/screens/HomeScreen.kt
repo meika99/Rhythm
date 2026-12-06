@@ -56,6 +56,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -3106,8 +3107,8 @@ private fun ModernFeaturedPager(
             Row(
                 modifier = Modifier
                     .width(coverSize)
-                    .height(76.dp)
-                    .padding(top = 10.dp),
+                    .height(78.dp)
+                    .padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnimatedContent(
@@ -3122,7 +3123,7 @@ private fun ModernFeaturedPager(
                             if (showAlbumName) {
                                 Text(
                                     text = album.title,
-                                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 22.sp),
                                     fontWeight = FontWeight.Bold,
                                     color = titleColor,
                                     maxLines = 2,
@@ -3132,10 +3133,13 @@ private fun ModernFeaturedPager(
                             if (showArtistName) {
                                 Text(
                                     text = album.artist,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    // 13 sp con altura fija: cabe entera bajo el titulo de 2 lineas (antes se cortaba abajo)
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
                                     color = subtitleColor,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    // Nombres largos ("A, B, C, D"): el texto se desplaza despacio para leerlo completo (3 pasadas y se detiene)
+                                    overflow = TextOverflow.Clip,
+                                    modifier = Modifier.basicMarquee()
                                 )
                             }
                         }
