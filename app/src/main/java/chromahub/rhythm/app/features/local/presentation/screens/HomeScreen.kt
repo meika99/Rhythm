@@ -406,13 +406,20 @@ fun HomeScreen(
     val quickPicks = songs.take(8)
     val topArtists = availableArtists
 
-    // Enhanced filtering for new releases
+    // Detecta aperturas nuevas de la app ANTES de calcular las listas al azar (idempotente: registra una sola vez por actividad)
+    LocalContext.current.findFeaturedActivity()?.lifecycle?.let { observeFeaturedSession(it) }
+
+    // Nuevos lanzamientos: siempre al azar, un orden distinto cada vez que se ABRE la app (dentro de la misma apertura queda fijo,
+    // para que no cambie al recomponer ni al abrir/cerrar el reproductor)
     val currentYear = Calendar.getInstance().get(Calendar.YEAR)
-    val currentYearReleases = remember(albums, currentYear) {
+    val homeSession = featuredSession.intValue
+    val currentYearReleases = remember(albums, currentYear, homeSession) {
+        val random = kotlin.random.Random(homeShuffleSeed)
         albums.filter { it.year == currentYear }
             .ifEmpty {
-                albums.sortedByDescending { it.year }.take(6)
+                albums.sortedByDescending { it.year }.take(24)
             }
+            .shuffled(random)
     }
 
     // Enhanced recently added songs
@@ -2844,6 +2851,7 @@ private fun saveFeaturedIds(context: android.content.Context, ids: List<String>)
 private const val FEATURED_REOPEN_MS = 60_000L                 // si la app estuvo fuera mas de esto (1 min), al volver cuenta como una apertura nueva
 private var featuredNeedsNewPick = true                        // true = la proxima vez que se arme Inicio se elige otra seleccion (proceso nuevo = true)
 private var featuredLastStopAt = 0L                            // ultimo momento en que la app paso a segundo plano (0 = nunca en este proceso)
+private var homeShuffleSeed = System.nanoTime()           // semilla del orden al azar de "Nuevos lanzamientos": cambia en cada apertura de la app
 private var featuredObservedLifecycle = 0                      // para registrar el observador una sola vez por actividad
 private val featuredSession = androidx.compose.runtime.mutableIntStateOf(0)  // sube cuando la app vuelve a primer plano tras una ausencia larga
 
@@ -2864,6 +2872,7 @@ private fun observeFeaturedSession(lifecycle: Lifecycle) {
             Lifecycle.Event.ON_START -> {
                 if (featuredLastStopAt != 0L && System.currentTimeMillis() - featuredLastStopAt > FEATURED_REOPEN_MS) {
                     featuredNeedsNewPick = true
+                    homeShuffleSeed = System.nanoTime()
                     featuredSession.intValue = featuredSession.intValue + 1
                 }
             }
