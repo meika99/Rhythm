@@ -16,6 +16,8 @@ import androidx.compose.foundation.verticalScroll
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeEffectTrigger
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeGlitchAction
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -196,6 +198,8 @@ object SettingsRoutes {
     const val BATTERY_SAVER = "battery_saver_settings"
     const val REPLAY_GAIN = "replay_gain_settings"
     const val CROSSFADE = "crossfade_settings"
+    const val RHYTHM_HAPTICS = "rhythm_haptics_settings"
+    const val RHYTHM_THEMES = "rhythm_themes_settings"
     const val NATIVE_CAPABILITIES = "tuner_native_capabilities_settings"
     const val EXTERNAL_CAPABILITIES = "tuner_external_capabilities_settings"
     const val DECODER_EXTENSIONS = "tuner_decoder_extensions_settings"
@@ -214,7 +218,8 @@ data class SettingItem(
     val onToggleChange: ((Boolean) -> Unit)? = null,
     val data: Any? = null,
     val enabled: Boolean = true,
-    val palette: SettingsBadgePalette? = null
+    val palette: SettingsBadgePalette? = null,
+    val settingKey: String? = null
 )
 
 data class SettingGroup(
@@ -244,7 +249,7 @@ fun SettingsScreen(
     val rhythmGuardMode by appSettings.rhythmGuardMode.collectAsState()
     val showSettingsSuggestions by appSettings.showSettingsSuggestions.collectAsState()
     val showKeyboardOnSearchOpen by appSettings.showKeyboardOnSearchOpen.collectAsState()
-    
+
     var showDefaultScreenDialog by remember { mutableStateOf(false) }
     var showLanguageSwitcher by remember { mutableStateOf(false) }
     var showFdroidWarningDialog by remember { mutableStateOf(false) }
@@ -465,7 +470,12 @@ fun SettingsScreen(
         if (isSearchActive) {
             SettingsSearchResults(
                 results = searchResults,
+                query = searchQuery,
                 onResultClick = { result ->
+                    SettingHighlightController.requestHighlight(
+                        settingKey = result.settingKey,
+                        title = result.title
+                    )
                     if (result.route != null) {
                         onNavigateTo(result.route)
                     }
@@ -511,6 +521,8 @@ fun SettingsScreen(
                             Material3SettingsItem(
                                 icon = item.icon,
                                 palette = item.palette,
+                                settingKey = item.settingKey,
+                                settingTitle = item.title,
                                 title = { Text(item.title) },
                                 description = item.description?.let { descriptionText ->
                                     { Text(descriptionText) }
@@ -619,174 +631,13 @@ fun SettingsScreen(
         
         // Default screen selection bottom sheet
         if (showDefaultScreenDialog) {
-            val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-            
-            RhythmAdaptiveModalSheet(
-                adaptiveType = SheetAdaptiveType.AUTO_DIALOG,
-                onDismissRequest = { showDefaultScreenDialog = false },
-                sheetState = sheetState,
-                dragHandle = { 
-                    BottomSheetDefaults.DragHandle(
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                },
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
-            ) {
-                StandardBottomSheetHeader(
-                    title = context.getString(R.string.settings_default_screen),
-                    subtitle = context.getString(R.string.settings_default_screen_desc),
-                    visible = true
-                )
-
-                val scrollState = rememberScrollState()
-
-                AdaptiveSheetScrollContainer(
-                    scrollState = scrollState,
-                    modifier = Modifier.fillMaxWidth()
-                ) { endPadding ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(scrollState)
-                            .padding(start = 24.dp, end = 24.dp + endPadding, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Home option
-                        Card(
-                            onClick = {
-                                HapticUtils.performHapticFeedback(context, hapticFeedback, HapticType.LIGHT)
-                                appSettings.setDefaultScreen("home")
-                                showDefaultScreenDialog = false
-                            },
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (defaultScreen == "home") 
-                                    MaterialTheme.colorScheme.primaryContainer 
-                                else 
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                            ),
-                            shape = groupedBottomSheetItemShape(0, 2),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(20.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = RhythmIcons.Home,
-                                    contentDescription = null,
-                                    tint = if (defaultScreen == "home") 
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    else 
-                                        MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(if (defaultScreen == "home") 30.dp else 26.dp)
-                                )
-                                
-                                Spacer(modifier = Modifier.width(16.dp))
-                                
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = context.getString(R.string.common_home),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (defaultScreen == "home") 
-                                            MaterialTheme.colorScheme.onPrimaryContainer 
-                                        else 
-                                            MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = context.getString(R.string.settings_home_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (defaultScreen == "home") 
-                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                                        else 
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                
-                                if (defaultScreen == "home") {
-                                    Icon(
-                                        imageVector = RhythmIcons.CheckCircle,
-                                        contentDescription = stringResource(R.string.streaming_selected),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                        }
-                        
-                        // Library option
-                        Card(
-                            onClick = {
-                                HapticUtils.performHapticFeedback(context, hapticFeedback, HapticType.LIGHT)
-                                appSettings.setDefaultScreen("library")
-                                showDefaultScreenDialog = false
-                            },
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (defaultScreen == "library") 
-                                    MaterialTheme.colorScheme.primaryContainer 
-                                else 
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                            ),
-                            shape = groupedBottomSheetItemShape(1, 2),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(20.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = RhythmIcons.Library,
-                                    contentDescription = null,
-                                    tint = if (defaultScreen == "library") 
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    else 
-                                        MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(if (defaultScreen == "library") 30.dp else 26.dp)
-                                )
-                                
-                                Spacer(modifier = Modifier.width(16.dp))
-                                
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = context.getString(R.string.common_library),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (defaultScreen == "library") 
-                                            MaterialTheme.colorScheme.onPrimaryContainer 
-                                        else 
-                                            MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = context.getString(R.string.settings_library_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (defaultScreen == "library") 
-                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                                        else 
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                
-                                if (defaultScreen == "library") {
-                                    Icon(
-                                        imageVector = RhythmIcons.CheckCircle,
-                                        contentDescription = stringResource(R.string.streaming_selected),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            DefaultScreenDialog(
+                onDismiss = { showDefaultScreenDialog = false },
+                appSettings = appSettings,
+                haptic = hapticFeedback
+            )
         }
-        
+
         if (showLanguageSwitcher) {
             LanguageSwitcherBottomSheet(
                 onDismiss = { showLanguageSwitcher = false }
@@ -1050,6 +901,7 @@ fun SettingsScreenWrapper(
         } else {
             if (routeStack.lastOrNull() != route) {
                 routeStack = routeStack + route
+                RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.UI_NAVIGATION)
             }
         }
     }
@@ -1186,7 +1038,10 @@ fun SettingsScreenWrapper(
                         SettingsRoutes.API_MANAGEMENT -> ApiManagementSettingsScreen(onBackClick = handleBack)
                         SettingsRoutes.CACHE_MANAGEMENT -> CacheManagementSettingsScreen(onBackClick = handleBack)
                         SettingsRoutes.BACKUP_RESTORE -> BackupRestoreSettingsScreen(onBackClick = handleBack)
-                        SettingsRoutes.THEME_CUSTOMIZATION -> ThemeCustomizationSettingsScreen(onBackClick = handleBack)
+                        SettingsRoutes.THEME_CUSTOMIZATION -> ThemeCustomizationSettingsScreen(
+                            onBackClick = handleBack,
+                            onNavigateToRhythmThemes = { routeStack = routeStack + SettingsRoutes.RHYTHM_THEMES }
+                        )
                         SettingsRoutes.PLAYER_CUSTOMIZATION -> PlayerCustomizationSettingsScreen(onBackClick = handleBack)
                         SettingsRoutes.MINIPLAYER_CUSTOMIZATION -> MiniPlayerCustomizationSettingsScreen(onBackClick = handleBack)
                         SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION -> ExternalPlayerCustomizationSettingsScreen(onBackClick = handleBack)
@@ -1201,6 +1056,14 @@ fun SettingsScreenWrapper(
                             onNavigateTo = onNavigateToSubsetting
                         )
                         SettingsRoutes.CROSSFADE -> CrossfadeSettingsScreen(
+                            onBackClick = handleBack,
+                            onNavigateTo = onNavigateToSubsetting
+                        )
+                        SettingsRoutes.RHYTHM_HAPTICS -> RhythmHapticsSettingsScreen(
+                            onBackClick = handleBack,
+                            onNavigateTo = onNavigateToSubsetting
+                        )
+                        SettingsRoutes.RHYTHM_THEMES -> RhythmThemesSettingsScreen(
                             onBackClick = handleBack,
                             onNavigateTo = onNavigateToSubsetting
                         )
@@ -1342,7 +1205,10 @@ fun SettingsScreenWrapper(
                 SettingsRoutes.API_MANAGEMENT -> ApiManagementSettingsScreen(onBackClick = handleBack)
                 SettingsRoutes.CACHE_MANAGEMENT -> CacheManagementSettingsScreen(onBackClick = handleBack)
                 SettingsRoutes.BACKUP_RESTORE -> BackupRestoreSettingsScreen(onBackClick = handleBack)
-                SettingsRoutes.THEME_CUSTOMIZATION -> ThemeCustomizationSettingsScreen(onBackClick = handleBack)
+                SettingsRoutes.THEME_CUSTOMIZATION -> ThemeCustomizationSettingsScreen(
+                    onBackClick = handleBack,
+                    onNavigateToRhythmThemes = { routeStack = routeStack + SettingsRoutes.RHYTHM_THEMES }
+                )
                 SettingsRoutes.PLAYER_CUSTOMIZATION -> PlayerCustomizationSettingsScreen(onBackClick = handleBack)
                 SettingsRoutes.MINIPLAYER_CUSTOMIZATION -> MiniPlayerCustomizationSettingsScreen(onBackClick = handleBack)
                 SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION -> ExternalPlayerCustomizationSettingsScreen(onBackClick = handleBack)
@@ -1357,6 +1223,14 @@ fun SettingsScreenWrapper(
                     onNavigateTo = onNavigateToSubsetting
                 )
                 SettingsRoutes.CROSSFADE -> CrossfadeSettingsScreen(
+                    onBackClick = handleBack,
+                    onNavigateTo = onNavigateToSubsetting
+                )
+                SettingsRoutes.RHYTHM_HAPTICS -> RhythmHapticsSettingsScreen(
+                    onBackClick = handleBack,
+                    onNavigateTo = onNavigateToSubsetting
+                )
+                SettingsRoutes.RHYTHM_THEMES -> RhythmThemesSettingsScreen(
                     onBackClick = handleBack,
                     onNavigateTo = onNavigateToSubsetting
                 )
@@ -1432,90 +1306,100 @@ fun SettingsTipsRow(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    
-    // Playback stats
+
     var todayExposureMinutes by remember { mutableIntStateOf(0) }
+    var currentVolumePercent by remember { mutableIntStateOf(0) }
     var currentRiskLevel by remember { mutableStateOf(RhythmGuardRiskLevel.LOW) }
-    
+
     val appSettings = remember { chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(context) }
     val limitMinutes by appSettings.rhythmGuardAlertThresholdMinutes.collectAsState()
     val manualVolumeFloat by appSettings.rhythmGuardManualVolumeThreshold.collectAsState()
     val autoBackupEnabled by appSettings.autoBackupEnabled.collectAsState()
+    val lastBackupTimestamp by appSettings.lastBackupTimestamp.collectAsState()
     val updatesEnabled by appSettings.updatesEnabled.collectAsState()
-    val miniPlayerShowProgress by appSettings.miniPlayerShowProgress.collectAsState()
-    val playerShowSeekButtons by appSettings.playerShowSeekButtons.collectAsState()
+    val equalizerEnabled by appSettings.equalizerEnabled.collectAsState()
+    val crossfade by appSettings.crossfade.collectAsState()
+    val crossfadeDuration by appSettings.crossfadeDuration.collectAsState()
+    val replayGain by appSettings.replayGain.collectAsState()
+    val playerThemeId by appSettings.playerThemeId.collectAsState()
+    val playerAmbientBackdropEnabled by appSettings.playerAmbientBackdropEnabled.collectAsState()
+    val agslFluidBackdropEnabled by appSettings.uiPrefs.agslFluidBackdropEnabled.collectAsState()
+    val materialMoveControlsUp by appSettings.materialMoveControlsUp.collectAsState()
+    val gesturePlayerSwipeDismiss by appSettings.gesturePlayerSwipeDismiss.collectAsState()
+    val gesturePlayerSwipeUpQueue by appSettings.gesturePlayerSwipeUpQueue.collectAsState()
     val gesturePlayerSwipeTracks by appSettings.gesturePlayerSwipeTracks.collectAsState()
+    val gestureArtworkDoubleTap by appSettings.gestureArtworkDoubleTap.collectAsState()
+    val manualLibraryScanOnly by appSettings.manualLibraryScanOnly.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(limitMinutes, manualVolumeFloat) {
+    LaunchedEffect(limitMinutes, manualVolumeFloat, lifecycleOwner) {
         val statsRepo = chromahub.rhythm.app.shared.data.repository.PlaybackStatsRepository.getInstance(context)
         val audioManager = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-        
-        while (true) {
-            val stats = statsRepo.loadSummary(chromahub.rhythm.app.shared.data.repository.StatsTimeRange.TODAY)
-            todayExposureMinutes = (stats.totalDurationMs / 60000).toInt()
-            
-            val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-            val currentVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-            val currentVolumePercent = if (maxVol > 0) ((currentVol.toFloat() / maxVol) * 100).toInt() else 0
-            
-            val safeLimit = if (limitMinutes > 0) limitMinutes else 90
-            val safeThreshold = (manualVolumeFloat * 100).toInt().coerceAtLeast(1)
-            
-            currentRiskLevel = chromahub.rhythm.app.shared.presentation.navigation.rhythmGuardResolveRiskLevel(
-                currentVolumePercent = currentVolumePercent, 
-                safeThresholdPercent = safeThreshold,
-                exposureMinutes = todayExposureMinutes,
-                exposureLimitMinutes = safeLimit
-            )
-            kotlinx.coroutines.delay(2000)
+
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val stats = statsRepo.loadSummary(chromahub.rhythm.app.shared.data.repository.StatsTimeRange.TODAY)
+                todayExposureMinutes = (stats.totalDurationMs / 60000).toInt()
+
+                val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                val currentVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                val volumePercent = if (maxVol > 0) ((currentVol.toFloat() / maxVol) * 100).toInt() else 0
+                currentVolumePercent = volumePercent
+
+                val safeLimit = if (limitMinutes > 0) limitMinutes else 90
+                val safeThreshold = (manualVolumeFloat * 100).toInt().coerceAtLeast(1)
+
+                currentRiskLevel = chromahub.rhythm.app.shared.presentation.navigation.rhythmGuardResolveRiskLevel(
+                    currentVolumePercent = volumePercent,
+                    safeThresholdPercent = safeThreshold,
+                    exposureMinutes = todayExposureMinutes,
+                    exposureLimitMinutes = safeLimit
+                )
+                kotlinx.coroutines.delay(5000)
+            }
         }
     }
-    
-    // Generate a fixed seed when the view enters to keep shuffle stable during recompositions
-    val shuffleSeed = rememberSaveable { kotlin.random.Random.nextInt() }
-    
+
     val tips = remember(
         rhythmGuardMode,
         appMode,
         todayExposureMinutes,
+        currentVolumePercent,
         currentRiskLevel,
         autoBackupEnabled,
+        lastBackupTimestamp,
         updatesEnabled,
-        miniPlayerShowProgress,
-        playerShowSeekButtons,
-        gesturePlayerSwipeTracks
+        equalizerEnabled,
+        crossfade,
+        crossfadeDuration,
+        replayGain,
+        playerThemeId,
+        playerAmbientBackdropEnabled,
+        agslFluidBackdropEnabled,
+        materialMoveControlsUp,
+        gesturePlayerSwipeDismiss,
+        gesturePlayerSwipeUpQueue,
+        gesturePlayerSwipeTracks,
+        gestureArtworkDoubleTap,
+        manualLibraryScanOnly
     ) {
-        val random = kotlin.random.Random(shuffleSeed)
         val isLocalMode = appMode == "LOCAL"
         val hourOfDay = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val dayMomentLabel = when (hourOfDay) {
-            in 5..11 -> context.getString(R.string.moment_morning)
-            in 12..16 -> context.getString(R.string.moment_afternoon)
-            in 17..21 -> context.getString(R.string.moment_evening)
-            else -> context.getString(R.string.moment_night)
-        }
-        val listeningPulseLabel = when {
-            todayExposureMinutes < 20 -> context.getString(R.string.pulse_fresh)
-            todayExposureMinutes < 60 -> context.getString(R.string.pulse_steady)
-            todayExposureMinutes < 120 -> context.getString(R.string.pulse_heavy)
-            else -> context.getString(R.string.pulse_marathon)
-        }
 
         buildList {
             if (isLocalMode) {
-                val desc = when (rhythmGuardMode) {
-                    "OFF" -> "${context.getString(R.string.settings_tip_rhythm_guard_off)} ${listeningPulseLabel.lowercase()} ${dayMomentLabel}."
-                    "MANUAL" -> "${context.getString(R.string.settings_tip_rhythm_guard_manual)} ${todayExposureMinutes} min played today."
-                    else -> "${context.getString(R.string.settings_tip_rhythm_guard_auto)} ${todayExposureMinutes} min tracked ${dayMomentLabel}."
+                val guardStatus = when (rhythmGuardMode) {
+                    "OFF" -> "Protection is off · $todayExposureMinutes min today at $currentVolumePercent% volume"
+                    "MANUAL" -> "Manual guard active · $todayExposureMinutes min today at $currentVolumePercent% volume"
+                    else -> "Auto guard active · $todayExposureMinutes min today at $currentVolumePercent% volume"
                 }
-                
-                val progress = (todayExposureMinutes.toFloat() / 90f).coerceIn(0.05f, 1f)
-
+                val safeLimit = if (limitMinutes > 0) limitMinutes else 90
+                val progress = (todayExposureMinutes.toFloat() / safeLimit.toFloat()).coerceIn(0.05f, 1f)
                 add(
                     SettingsTipData(
                         icon = RhythmIcons.Security,
                         title = context.getString(R.string.settings_rhythm_guard),
-                        text = desc,
+                        text = guardStatus,
                         route = SettingsRoutes.RHYTHM_GUARD,
                         isPrimary = true,
                         riskLevel = if (rhythmGuardMode == "OFF") null else currentRiskLevel,
@@ -1523,183 +1407,113 @@ fun SettingsTipsRow(
                     )
                 )
             }
-            val themeDescs = listOf(
-                context.getString(R.string.settings_tip_theme),
-                context.getString(R.string.settings_tip_theme_desc_1),
-                context.getString(R.string.settings_tip_theme_desc_2)
-            )
-            add(
-                SettingsTipData(
-                    icon = RhythmIcons.Palette,
-                    title = context.getString(R.string.settingsscreen_personalization),
-                    text = themeDescs.random(random),
-                    route = SettingsRoutes.THEME_CUSTOMIZATION
-                )
-            )
-            val gesturesDescs = listOf(
-                context.getString(R.string.settings_tip_gestures),
-                context.getString(R.string.settings_tip_gestures_swipe),
-                context.getString(R.string.settings_tip_gestures_artwork)
-            )
-            add(
-                SettingsTipData(
-                    icon = MaterialSymbolIcon("gesture"),
-                    title = context.getString(R.string.settings_gestures),
-                    text = gesturesDescs.random(random),
-                    route = SettingsRoutes.GESTURES
-                )
-            )
-            if (isLocalMode) {
-                val descs = listOf(
-                    context.getString(R.string.settings_tip_media_scan),
-                    context.getString(R.string.settings_tip_media_scan_desc_1),
-                    context.getString(R.string.settings_tip_media_scan_desc_2)
-                )
-                add(
-                    SettingsTipData(
-                        icon = RhythmIcons.Folder,
-                        title = context.getString(R.string.settingsscreen_library_focus),
-                        text = descs.random(random),
-                        route = SettingsRoutes.MEDIA_SCAN
-                    )
-                )
-            }
-            if (isLocalMode) {
-                val descs = listOf(
-                    context.getString(R.string.settings_tip_sleep_timer_desc_1),
-                    context.getString(R.string.settings_tip_sleep_timer_desc_2)
-                )
-                add(
-                    SettingsTipData(
-                        icon = RhythmIcons.AccessTime,
-                        title = context.getString(R.string.settings_sleep_timer_search),
-                        text = descs.random(random),
-                        route = SettingsRoutes.SLEEP_TIMER
-                    )
-                )
-            }
-            if (isLocalMode) {
-                val descs = listOf(
-                    context.getString(R.string.settings_tip_equalizer_desc_1),
-                    context.getString(R.string.settings_tip_equalizer_desc_2)
-                )
-                add(
-                    SettingsTipData(
-                        icon = RhythmIcons.Equalizer,
-                        title = context.getString(R.string.settingsscreen_audio_equalizer),
-                        text = descs.random(random),
-                        route = SettingsRoutes.EQUALIZER
-                    )
-                )
-            }
-            if (isLocalMode) {
-                val descs = if (autoBackupEnabled) {
-                    listOf(
-                        context.getString(R.string.settings_tip_backup_active_desc_1),
-                        context.getString(R.string.settings_tip_backup_active_desc_2)
-                    )
+
+            if (isLocalMode && !autoBackupEnabled) {
+                val backupText = if (lastBackupTimestamp <= 0L) {
+                    "No backup saved yet — enable auto backup to protect playlists and settings"
                 } else {
-                    listOf(
-                        context.getString(R.string.settings_tip_backup_inactive_desc_1),
-                        context.getString(R.string.settings_tip_backup_inactive_desc_2)
-                    )
+                    "Auto backup is off — enable scheduled backups to keep changes safe"
                 }
                 add(
                     SettingsTipData(
                         icon = MaterialSymbolIcon("backup"),
                         title = context.getString(R.string.settings_backup_restore),
-                        text = descs.random(random),
+                        text = backupText,
                         route = SettingsRoutes.BACKUP_RESTORE
                     )
                 )
             }
-            val updatesDescs = if (updatesEnabled) {
-                listOf(
-                    context.getString(R.string.settings_tip_updates_active_desc_1),
-                    context.getString(R.string.settings_tip_updates_active_desc_2)
-                )
-            } else {
-                listOf(
-                    context.getString(R.string.settings_tip_updates_inactive_desc_1),
-                    context.getString(R.string.settings_tip_updates_inactive_desc_2)
-                )
-            }
-            add(
-                SettingsTipData(
-                    icon = RhythmIcons.Update,
-                    title = context.getString(R.string.cd_app_updates),
-                    text = updatesDescs.random(random),
-                    route = SettingsRoutes.UPDATES
-                )
-            )
-            val queueDescs = if (gesturePlayerSwipeTracks) {
-                listOf(
-                    context.getString(R.string.settings_tip_queue_active_desc_1),
-                    context.getString(R.string.settings_tip_queue_active_desc_2)
-                )
-            } else {
-                listOf(
-                    context.getString(R.string.settings_tip_queue_inactive_desc_1),
-                    context.getString(R.string.settings_tip_queue_inactive_desc_2)
+
+            if (isLocalMode && (!equalizerEnabled || !crossfade || !replayGain)) {
+                val offFeatures = buildList {
+                    if (!equalizerEnabled) add("Equalizer")
+                    if (!crossfade) add("Crossfade")
+                    if (!replayGain) add("ReplayGain")
+                }
+                add(
+                    SettingsTipData(
+                        icon = RhythmIcons.Equalizer,
+                        title = context.getString(R.string.settingsscreen_audio_equalizer),
+                        text = "${offFeatures.joinToString(", ")} ${if (offFeatures.size == 1) "is" else "are"} off — tune playback sound",
+                        route = if (!equalizerEnabled) SettingsRoutes.EQUALIZER else SettingsRoutes.PLAYBACK
+                    )
                 )
             }
-            add(
-                SettingsTipData(
-                    icon = RhythmIcons.Queue,
-                    title = context.getString(R.string.settings_queue_title),
-                    text = queueDescs.random(random),
-                    route = SettingsRoutes.QUEUE
+
+            val enabledGestures = listOf(
+                gesturePlayerSwipeDismiss,
+                gesturePlayerSwipeUpQueue,
+                gesturePlayerSwipeTracks,
+                gestureArtworkDoubleTap
+            ).count { it }
+            if (enabledGestures < 4) {
+                add(
+                    SettingsTipData(
+                        icon = MaterialSymbolIcon("gesture"),
+                        title = context.getString(R.string.settings_gestures),
+                        text = "$enabledGestures of 4 player gestures enabled — configure swipe and tap controls",
+                        route = SettingsRoutes.GESTURES
+                    )
                 )
-            )
-            val controlsDescs = if (playerShowSeekButtons) {
-                listOf(
-                    context.getString(R.string.settings_tip_controls_active_desc_1),
-                    context.getString(R.string.settings_tip_controls_active_desc_2)
-                )
+            }
+
+            val playerSummary = if (playerThemeId != "MATERIAL") {
+                val styleLabel = if (playerAmbientBackdropEnabled) {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && agslFluidBackdropEnabled) {
+                        "Reactive ambient"
+                    } else {
+                        "Blur ambient"
+                    }
+                } else {
+                    "Accent color"
+                }
+                "Expressive player active with $styleLabel backdrop"
             } else {
-                listOf(
-                    context.getString(R.string.settings_tip_controls_inactive_desc_1),
-                    context.getString(R.string.settings_tip_controls_inactive_desc_2)
-                )
+                val posLabel = if (materialMoveControlsUp) "top" else "bottom"
+                "Rhythm player active with bar controls at $posLabel"
             }
             add(
                 SettingsTipData(
                     icon = RhythmIcons.MusicNote,
-                    title = context.getString(R.string.settings_shapes_player_controls),
-                    text = controlsDescs.random(random),
+                    title = context.getString(R.string.settings_player_customization),
+                    text = playerSummary,
                     route = SettingsRoutes.PLAYER_CUSTOMIZATION
                 )
             )
-            val miniplayerDescs = if (miniPlayerShowProgress) {
-                listOf(
-                    context.getString(R.string.settings_tip_miniplayer_active_desc_1),
-                    context.getString(R.string.settings_tip_miniplayer_active_desc_2)
-                )
-            } else {
-                listOf(
-                    context.getString(R.string.settings_tip_miniplayer_inactive_desc_1),
-                    context.getString(R.string.settings_tip_miniplayer_inactive_desc_2)
-                )
-            }
-            add(
-                SettingsTipData(
-                    icon = MaterialSymbolIcon("dock_to_bottom"),
-                    title = context.getString(R.string.settings_shapes_mini_player),
-                    text = miniplayerDescs.random(random),
-                    route = SettingsRoutes.MINIPLAYER_CUSTOMIZATION
-                )
-            )
-            if (isLocalMode) {
+
+            if (isLocalMode && manualLibraryScanOnly) {
                 add(
                     SettingsTipData(
-                        icon = RhythmIcons.Library,
-                        title = context.getString(R.string.settingsscreen_library_settings),
-                        text = context.getString(R.string.settings_library_settings_desc),
-                        route = SettingsRoutes.LIBRARY_SETTINGS
+                        icon = RhythmIcons.Folder,
+                        title = context.getString(R.string.settings_media_scan),
+                        text = "Manual library scan active — pull to refresh or use Scan Now",
+                        route = SettingsRoutes.MEDIA_SCAN
                     )
                 )
             }
-        }.shuffled(random)
+
+            if (!updatesEnabled) {
+                add(
+                    SettingsTipData(
+                        icon = RhythmIcons.Update,
+                        title = context.getString(R.string.cd_app_updates),
+                        text = "Automatic update checks are paused",
+                        route = SettingsRoutes.UPDATES
+                    )
+                )
+            }
+
+            if (isLocalMode && (hourOfDay >= 21 || hourOfDay <= 4)) {
+                add(
+                    SettingsTipData(
+                        icon = RhythmIcons.AccessTime,
+                        title = context.getString(R.string.settings_sleep_timer_search),
+                        text = "Late listening — set a timer to fade out playback automatically",
+                        route = SettingsRoutes.SLEEP_TIMER
+                    )
+                )
+            }
+        }.take(6)
     }
 
     if (tips.isNotEmpty()) {
@@ -1722,41 +1536,17 @@ fun SettingsTipsCarousel(
 
     val itemsCount = tips.size
     val pagerState = rememberPagerState { itemsCount }
+    LaunchedEffect(itemsCount) {
+        if (pagerState.currentPage >= itemsCount && itemsCount > 0) {
+            pagerState.scrollToPage(itemsCount - 1)
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val spacing = 4.dp
 
     val carouselAnimationSpec = remember {
         spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow)
-    }
-
-    val autoScrollProgress = remember { Animatable(0f) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    LaunchedEffect(pagerState.settledPage, itemsCount, lifecycleOwner) {
-        if (itemsCount > 1) {
-            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                autoScrollProgress.snapTo(0f)
-                val startTime = System.currentTimeMillis()
-                while (true) {
-                    val elapsed = System.currentTimeMillis() - startTime
-                    val p = (elapsed.toFloat() / 5000f).coerceIn(0f, 1f)
-                    autoScrollProgress.snapTo(p)
-                    if (p >= 1f) break
-                    delay(16)
-                }
-
-                if (!pagerState.isScrollInProgress) {
-                    val nextStep = (pagerState.currentPage + 1) % itemsCount
-                    pagerState.animateScrollToPage(
-                        page = nextStep,
-                        animationSpec = carouselAnimationSpec
-                    )
-                }
-            }
-        } else {
-            autoScrollProgress.snapTo(0f)
-        }
     }
 
     val interactionSources = remember(itemsCount) { List(itemsCount) { MutableInteractionSource() } }

@@ -1395,8 +1395,8 @@ object MediaUtils {
                         if (!embedLyricsInAudioFile(tempFile, lyrics)) {
                             throw Exception("Failed to embed lyrics in temp file")
                         }
-                        // Write temp back via ContentResolver (WRITE_EXTERNAL_STORAGE covers API 29)
-                        if (writeTempFileToContentUri(contentResolver, song.uri, tempFile)) {
+                        // Write temp back via crash-safe verified writer (WRITE_EXTERNAL_STORAGE covers API 29)
+                        if (SongMetadataWriteBack.writeVerifiedTempFile(context, contentResolver, song.uri, tempFile)) {
                             fileWriteSucceeded = true
                         } else {
                             // Fallback: write directly via file path
@@ -1586,7 +1586,7 @@ object MediaUtils {
                 tempFile = File(retryPath)
             }
 
-            if (!writeTempFileToContentUri(contentResolver, pendingRequest.song.uri, tempFile)) {
+            if (!SongMetadataWriteBack.writeVerifiedTempFile(context, contentResolver, pendingRequest.song.uri, tempFile)) {
                 Log.e(TAG, "Cannot write temp file to URI after permission granted for lyrics")
                 return false
             }
@@ -1887,7 +1887,7 @@ object MediaUtils {
                         Log.d(TAG, "Step 3: Copying modified file back to original location...")
 
                         val writeSuccess = try {
-                            writeTempFileToContentUri(contentResolver, song.uri, tempFile)
+                            SongMetadataWriteBack.writeVerifiedTempFile(context, contentResolver, song.uri, tempFile)
                         } catch (e: android.app.RecoverableSecurityException) {
                             // Android 11+ requires user permission via createWriteRequest
                             Log.e(
@@ -2373,7 +2373,7 @@ object MediaUtils {
             Log.d(TAG, "Completing write operation after permission granted for: ${pendingRequest.song.title}")
 
             // Now we have permission, copy the temp file back to original location
-            if (!writeTempFileToContentUri(contentResolver, pendingRequest.song.uri, tempFile)) {
+            if (!SongMetadataWriteBack.writeVerifiedTempFile(context, contentResolver, pendingRequest.song.uri, tempFile)) {
                 Log.e(TAG, "Failed to write temp file to URI even after permission granted")
                 return false
             }
@@ -3218,21 +3218,7 @@ object MediaUtils {
         height: Int,
         requestedWidth: Int,
         requestedHeight: Int
-    ): Int {
-        if (width <= 0 || height <= 0) return 1
-
-        var inSampleSize = 1
-        var halfWidth = width / 2
-        var halfHeight = height / 2
-
-        while ((halfWidth / inSampleSize) >= requestedWidth &&
-            (halfHeight / inSampleSize) >= requestedHeight
-        ) {
-            inSampleSize *= 2
-        }
-
-        return inSampleSize.coerceAtLeast(1)
-    }
+    ): Int = ArtworkMediaUtils.calculateInSampleSize(width, height, requestedWidth, requestedHeight)
 
     private fun detectArtworkExtension(data: ByteArray): String {
         if (data.size >= 2 &&
@@ -3464,40 +3450,8 @@ object MediaUtils {
         }
     }
 
-    fun getSpecificVolumeUri(context: Context, songId: Long): Uri? {
-        if (songId <= 0) return null
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val volumeName = try {
-                val projection = arrayOf(MediaStore.Audio.Media.VOLUME_NAME)
-                val selection = "${MediaStore.Audio.Media._ID} = ?"
-                val selectionArgs = arrayOf(songId.toString())
-                context.contentResolver.query(
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    projection,
-                    selection,
-                    selectionArgs,
-                    null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.VOLUME_NAME))
-                    } else {
-                        null
-                    }
-                }
-            } catch (e: Exception) {
-                null
-            }
-
-            val targetVolume = if (volumeName != null && volumeName != MediaStore.VOLUME_EXTERNAL) {
-                volumeName
-            } else {
-                MediaStore.VOLUME_EXTERNAL_PRIMARY
-            }
-            MediaStore.Audio.Media.getContentUri(targetVolume, songId)
-        } else {
-            ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
-        }
-    }
+    fun getSpecificVolumeUri(context: Context, songId: Long): Uri? =
+        UriMetadataUtils.getSpecificVolumeUri(context, songId)
 
     private fun updateFileMetadataWithTagLib(
         context: Context,

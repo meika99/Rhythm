@@ -5,6 +5,8 @@
 
 package chromahub.rhythm.app.features.local.presentation.navigation
 
+import chromahub.rhythm.app.core.domain.library.LibraryTabPolicy
+import chromahub.rhythm.app.core.domain.library.UnifiedLibraryMerger
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -67,7 +70,10 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import chromahub.rhythm.app.ui.theme.DisplayScalingPolicy
 import chromahub.rhythm.app.ui.theme.MusicDimensions
+import chromahub.rhythm.app.util.windowScreenHeightDp
+import chromahub.rhythm.app.util.windowScreenWidthDp
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -83,10 +89,15 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.LocalSongShareHandler
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongPickerBottomSheet
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongShareHost
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongShareRequest
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.shareSongAudioFile
 import chromahub.rhythm.app.shared.presentation.components.common.CollapsibleHeaderScreen
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveFilledIconButton
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveShapes
+import chromahub.rhythm.app.shared.presentation.components.common.rememberExpressiveShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.compose.runtime.Composable
@@ -137,6 +148,7 @@ import chromahub.rhythm.app.shared.presentation.components.player.SleepTimerBott
 import chromahub.rhythm.app.features.local.presentation.screens.LibraryScreen
 import chromahub.rhythm.app.features.local.presentation.screens.HomeScreen
 import chromahub.rhythm.app.shared.presentation.screens.RhythmStatsScreen
+import chromahub.rhythm.app.shared.presentation.screens.rerhythm.ReRhythmRoute
 import chromahub.rhythm.app.features.local.presentation.screens.EqualizerScreen
 import chromahub.rhythm.app.shared.presentation.screens.player.PlayerScreen
 
@@ -171,8 +183,12 @@ import chromahub.rhythm.app.util.HapticType
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel.SortOrder
 import chromahub.rhythm.app.shared.presentation.viewmodel.ThemeViewModel
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeEffectTrigger
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeGlitchAction
 import chromahub.rhythm.app.shared.presentation.viewmodel.AppUpdaterViewModel
 import chromahub.rhythm.app.shared.presentation.viewmodel.rememberAppUpdaterViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberStreamingMusicViewModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -226,6 +242,19 @@ import androidx.compose.material3.OutlinedTextField // Redundant, but ensuring i
 import androidx.compose.foundation.shape.CircleShape // Redundant, but ensuring it's there
 import androidx.compose.ui.text.style.TextAlign // Redundant, but ensuring it's there
 import androidx.compose.ui.res.stringResource
+
+private fun libraryTabFromId(tabId: String?): LibraryTab {
+    return when (LibraryTabPolicy.resolveTabIdFromRouteArg(tabId)) {
+        "LIKED" -> LibraryTab.LIKED
+        "PLAYLISTS" -> LibraryTab.PLAYLISTS
+        "ALBUMS" -> LibraryTab.ALBUMS
+        "ARTISTS" -> LibraryTab.ARTISTS
+        "ALBUM_ARTISTS" -> LibraryTab.ALBUM_ARTISTS
+        "DATES" -> LibraryTab.DATES
+        "EXPLORER" -> LibraryTab.EXPLORER
+        else -> LibraryTab.SONGS
+    }
+}
 
 sealed class Screen(val route: String) {
     object Home : Screen("home")
@@ -282,6 +311,8 @@ sealed class Screen(val route: String) {
     object TunerGoSettings : Screen("tuner_go_settings")
     object TunerReplayGain : Screen("tuner_replay_gain_settings")
     object TunerCrossfade : Screen("tuner_crossfade_settings")
+    object TunerRhythmHaptics : Screen("tuner_rhythm_haptics_settings")
+    object TunerRhythmThemes : Screen(SettingsRoutes.RHYTHM_THEMES)
     object TunerDefaultPlaylists : Screen("tuner_default_playlists_settings")
     object TunerNativeCapabilities : Screen(SettingsRoutes.NATIVE_CAPABILITIES)
     val TunerDeviceCapabilities = TunerNativeCapabilities
@@ -293,6 +324,7 @@ sealed class Screen(val route: String) {
     
     // Stats Screen
     object RhythmStats : Screen("rhythm_stats")
+    object ReRhythm : Screen("rerhythm")
     object Equalizer : Screen("equalizer")
 }
 
@@ -433,10 +465,10 @@ private fun AnimateIn(
 @Composable
 fun LocalNavigation(
     navController: NavHostController = rememberNavController(),
-    viewModel: MusicViewModel = viewModel(),
+    viewModel: MusicViewModel = rememberMusicViewModel(),
     themeViewModel: ThemeViewModel = viewModel(),
     appSettings: chromahub.rhythm.app.shared.data.model.AppSettings,
-    streamingMusicViewModel: StreamingMusicViewModel = viewModel()
+    streamingMusicViewModel: StreamingMusicViewModel = rememberStreamingMusicViewModel()
 ) {
     val miniPlayerThemeId by appSettings.miniPlayerThemeId.collectAsState()
     val respectAlbumOnPlay by appSettings.respectAlbumOnPlay.collectAsState()
@@ -491,20 +523,32 @@ fun LocalNavigation(
     val darkMode by themeViewModel.darkMode.collectAsState()
     
     // Library tab order settings - used to determine first visible tab
+    val appMode by appSettings.appMode.collectAsState()
+    val isStreamingMode = appMode == "STREAMING"
+    val unifiedLibraryEnabled by appSettings.unifiedLibraryEnabled.collectAsState()
     val libraryTabOrder by appSettings.libraryTabOrder.collectAsState()
     val hiddenLibraryTabs by appSettings.hiddenLibraryTabs.collectAsState()
-    
-    // Compute the first visible tab based on user's tab order (respecting hidden tabs)
-    val firstVisibleLibraryTab = remember(libraryTabOrder, hiddenLibraryTabs) {
-        val firstVisibleId = libraryTabOrder.firstOrNull { !hiddenLibraryTabs.contains(it) }
-        when (firstVisibleId) {
-            "SONGS" -> LibraryTab.SONGS
-            "PLAYLISTS" -> LibraryTab.PLAYLISTS
-            "ALBUMS" -> LibraryTab.ALBUMS
-            "ARTISTS" -> LibraryTab.ARTISTS
-            "EXPLORER" -> LibraryTab.EXPLORER
-            else -> LibraryTab.SONGS // Default fallback
-        }
+    val defaultLibraryTab by appSettings.defaultLibraryTab.collectAsState()
+    val bottomNavIconOnly by appSettings.bottomNavIconOnly.collectAsState()
+
+    val firstVisibleLibraryTab = remember(
+        libraryTabOrder,
+        hiddenLibraryTabs,
+        isStreamingMode,
+        unifiedLibraryEnabled,
+        defaultLibraryTab
+    ) {
+        val visibleIds = LibraryTabPolicy.resolveVisibleTabIds(
+            tabOrder = libraryTabOrder,
+            hiddenTabs = hiddenLibraryTabs,
+            isStreamingMode = isStreamingMode,
+            unifiedLibraryEnabled = unifiedLibraryEnabled
+        )
+        val landingTabId = LibraryTabPolicy.resolveLandingTabId(
+            preferredTabId = defaultLibraryTab,
+            visibleTabIds = visibleIds
+        )
+        libraryTabFromId(landingTabId)
     }
     
     // Default landing screen
@@ -553,15 +597,25 @@ fun LocalNavigation(
 
     // Track current destination for hiding navigation bar on player screen
     var currentRoute by remember { mutableStateOf(Screen.Home.route) }
+    var lastNonPlayerRoute by remember { mutableStateOf(Screen.Home.route) }
 
     // Update current route when destination changes
     LaunchedEffect(navController) {
+        var hasObservedInitialRoute = false
         navController.currentBackStackEntryFlow.collect { backStackEntry ->
-            currentRoute = backStackEntry.destination.route ?: Screen.Home.route
-            val routeBase = currentRoute.substringBefore("?")
+            val route = backStackEntry.destination.route ?: Screen.Home.route
+            if (hasObservedInitialRoute && route != currentRoute) {
+                RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.UI_NAVIGATION)
+            }
+            hasObservedInitialRoute = true
+            currentRoute = route
+            if (route != Screen.Player.route) {
+                lastNonPlayerRoute = route
+            }
+            val routeBase = route.substringBefore("?")
             // Update selectedTab based on current route
             when {
-                currentRoute == Screen.Home.route -> selectedTab = 0
+                route == Screen.Home.route -> selectedTab = 0
                 routeBase == Screen.Library.route.substringBefore("?") -> selectedTab = 1
             }
         }
@@ -624,7 +678,8 @@ fun LocalNavigation(
         currentSong != null &&
             !isMiniPlayerDismissed &&
             currentRoute != Screen.Player.route &&
-            currentRoute != Screen.Search.route
+            currentRoute != Screen.Search.route &&
+            currentRoute != Screen.ReRhythm.route
     val showNavBar = remember(currentRoute) {
         currentRoute == Screen.Home.route ||
             isLibraryRoute ||
@@ -641,6 +696,24 @@ fun LocalNavigation(
                 currentRoute == Screen.Settings.route
         }
     }
+    val effectiveAnchorRoute = if (currentRoute == Screen.Player.route) lastNonPlayerRoute else currentRoute
+    val effectiveIsLibraryRoute = remember(effectiveAnchorRoute) {
+        effectiveAnchorRoute.substringBefore("?") == Screen.Library.route.substringBefore("?")
+    }
+    val effectiveShowMiniPlayer =
+        currentSong != null &&
+            !isMiniPlayerDismissed &&
+            effectiveAnchorRoute != Screen.Search.route &&
+            effectiveAnchorRoute != Screen.ReRhythm.route
+    val effectiveShowBottomNav = remember(effectiveAnchorRoute, floatingNavigationBar) {
+        if (floatingNavigationBar) {
+            effectiveAnchorRoute == Screen.Home.route || effectiveIsLibraryRoute
+        } else {
+            effectiveAnchorRoute == Screen.Home.route ||
+                effectiveIsLibraryRoute ||
+                effectiveAnchorRoute == Screen.Settings.route
+        }
+    }
     
     val systemNavBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val miniPlayerBottomPadding by animateDpAsState(
@@ -648,22 +721,22 @@ fun LocalNavigation(
             val miniPlayerHeight = if (miniPlayerThemeId == "EXPRESSIVE") 84.dp else 96.dp
             val bottomNavigationHeight = if (floatingNavigationBar) MusicDimensions.bottomNavigationHeight else 80.dp
             val basePadding = when {
-                showBottomNav && showMiniPlayer -> {
+                effectiveShowBottomNav && effectiveShowMiniPlayer -> {
                     if (floatingNavigationBar) {
                         bottomNavigationHeight + 16.dp + miniPlayerHeight + 16.dp
                     } else {
                         bottomNavigationHeight + miniPlayerHeight + 16.dp
                     }
                 }
-                showBottomNav -> {
+                effectiveShowBottomNav -> {
                     if (floatingNavigationBar) bottomNavigationHeight + 16.dp else bottomNavigationHeight
                 }
-                showMiniPlayer -> miniPlayerHeight + 16.dp
+                effectiveShowMiniPlayer -> miniPlayerHeight + 16.dp
                 else -> 0.dp
             }
             basePadding + systemNavBarPadding
         } else {
-            if (showMiniPlayer) {
+            if (effectiveShowMiniPlayer) {
                 val miniPlayerHeight = if (miniPlayerThemeId == "EXPRESSIVE") 84.dp else 96.dp
                 miniPlayerHeight + 16.dp + systemNavBarPadding
             } else {
@@ -694,6 +767,9 @@ fun LocalNavigation(
     val miniPlayerPaddingValues = PaddingValues(bottom = miniPlayerBottomPadding.coerceAtLeast(0.dp))
 
     CompositionLocalProvider(LocalMiniPlayerPadding provides miniPlayerPaddingValues) {
+        SongShareHost(
+            lyricsResolver = { song -> viewModel.fetchLyricsForPreviewSong(song) }
+        ) {
         if (isTablet) {
             val showDockedRail = showNavBar && !floatingNavigationBar
             val tabletContainerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -737,6 +813,9 @@ fun LocalNavigation(
                     },
                     showMiniPlayer = showMiniPlayer,
                     showBottomNav = false,
+                    effectiveAnchorRoute = effectiveAnchorRoute,
+                    effectiveShowMiniPlayer = effectiveShowMiniPlayer,
+                    effectiveShowBottomNav = false,
                     isTablet = true,
                     startDestination = startDestination,
                     songs = songs,
@@ -808,7 +887,8 @@ fun LocalNavigation(
                         firstVisibleLibraryTab = firstVisibleLibraryTab,
                         context = context,
                         haptic = haptic,
-                        isFloating = floatingNavigationBar
+                        isFloating = floatingNavigationBar,
+                        iconOnly = bottomNavIconOnly
                     )
                 }
             }
@@ -841,6 +921,9 @@ fun LocalNavigation(
                 },
                 showMiniPlayer = showMiniPlayer,
                 showBottomNav = showBottomNav,
+                effectiveAnchorRoute = effectiveAnchorRoute,
+                effectiveShowMiniPlayer = effectiveShowMiniPlayer,
+                effectiveShowBottomNav = effectiveShowBottomNav,
                 isTablet = false,
                 startDestination = startDestination,
                 songs = songs,
@@ -878,6 +961,7 @@ fun LocalNavigation(
                 onLyricsSeek = onLyricsSeek,
                 streamingMusicViewModel = streamingMusicViewModel
             )
+        }
         }
     }
     
@@ -920,6 +1004,9 @@ private fun LocalNavigationContent(
     onMiniPlayerDismiss: () -> Unit,
     showMiniPlayer: Boolean,
     showBottomNav: Boolean,
+    effectiveAnchorRoute: String,
+    effectiveShowMiniPlayer: Boolean,
+    effectiveShowBottomNav: Boolean,
     isTablet: Boolean,
     startDestination: String,
     songs: List<chromahub.rhythm.app.shared.data.model.Song>,
@@ -959,10 +1046,13 @@ private fun LocalNavigationContent(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val songShareHandler = LocalSongShareHandler.current
 
     val appMode by appSettings.appMode.collectAsState()
     val isStreamingMode = appMode == "STREAMING"
+    val unifiedLibraryEnabled by appSettings.unifiedLibraryEnabled.collectAsState()
     val floatingNavigationBar by appSettings.floatingNavigationBar.collectAsState()
+    val floatingNavSearchLeft by appSettings.floatingNavSearchLeft.collectAsState()
     val streamingSessions by streamingMusicViewModel.serviceSessions.collectAsState()
     val streamingLikedSongs by streamingMusicViewModel.likedSongs.collectAsState()
     val streamingSavedPlaylists by streamingMusicViewModel.savedPlaylists.collectAsState()
@@ -1078,6 +1168,30 @@ private fun LocalNavigationContent(
     // service counted as not connected, so offline the Playlists tab read "No playlists yet".
     val streamingMappedPlaylists = remember(streamingSavedPlaylists) {
         streamingSavedPlaylists.map { it.toLibraryPlaylist(context) }
+    }
+
+    LaunchedEffect(unifiedLibraryEnabled, streamingServiceConnected) {
+        if (unifiedLibraryEnabled && streamingServiceConnected && streamingAllSongs.isEmpty() && !streamingIsLoading) {
+            streamingMusicViewModel.loadLibrary()
+        }
+    }
+
+    val streamingSongIds = remember(streamingMappedSongs) { streamingMappedSongs.mapTo(HashSet()) { it.id } }
+    val streamingAlbumIds = remember(streamingMappedAlbums) { streamingMappedAlbums.mapTo(HashSet()) { it.id } }
+    val streamingArtistIds = remember(streamingMappedArtists) { streamingMappedArtists.mapTo(HashSet()) { it.id } }
+    val streamingPlaylistIds = remember(streamingMappedPlaylists) { streamingMappedPlaylists.mapTo(HashSet()) { it.id } }
+
+    val displaySongs = remember(songs, streamingMappedSongs, unifiedLibraryEnabled, isStreamingMode) {
+        UnifiedLibraryMerger.mergeSongs(songs, streamingMappedSongs, unifiedLibraryEnabled, isStreamingMode)
+    }
+    val displayAlbums = remember(albums, streamingMappedAlbums, unifiedLibraryEnabled, isStreamingMode) {
+        UnifiedLibraryMerger.mergeAlbums(albums, streamingMappedAlbums, unifiedLibraryEnabled, isStreamingMode)
+    }
+    val displayArtists = remember(artists, streamingMappedArtists, unifiedLibraryEnabled, isStreamingMode) {
+        UnifiedLibraryMerger.mergeArtists(artists, streamingMappedArtists, unifiedLibraryEnabled, isStreamingMode)
+    }
+    val displayPlaylists = remember(playlists, streamingMappedPlaylists, unifiedLibraryEnabled, isStreamingMode) {
+        UnifiedLibraryMerger.mergePlaylists(playlists, streamingMappedPlaylists, unifiedLibraryEnabled, isStreamingMode)
     }
 
     // Route streaming playback through the shared local player (streaming songs map to local songs).
@@ -1222,6 +1336,7 @@ private fun LocalNavigationContent(
 
 
     val miniPlayerThemeId by appSettings.miniPlayerThemeId.collectAsState()
+    val bottomNavIconOnly by appSettings.bottomNavIconOnly.collectAsState()
     val respectAlbumOnPlay by appSettings.respectAlbumOnPlay.collectAsState()
 
     Scaffold(
@@ -1237,8 +1352,8 @@ private fun LocalNavigationContent(
             val systemNavBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val miniPlayerBottomOffset by animateDpAsState(
                 targetValue = when {
-                    showBottomNav -> MusicDimensions.bottomNavigationHeight + 12.dp + systemNavBarPadding
-                    currentRoute == Screen.Search.route -> 88.dp + systemNavBarPadding
+                    effectiveShowBottomNav -> MusicDimensions.bottomNavigationHeight + 12.dp + systemNavBarPadding
+                    effectiveAnchorRoute == Screen.Search.route -> 88.dp + systemNavBarPadding
                     else -> 8.dp + systemNavBarPadding
                 },
                 animationSpec = spring(
@@ -1251,9 +1366,9 @@ private fun LocalNavigationContent(
             val miniPlayerHeight = if (miniPlayerThemeId == "EXPRESSIVE") 84.dp else 110.dp
             val gradientHeight by animateDpAsState(
                 targetValue = when {
-                    showBottomNav && showMiniPlayer -> MusicDimensions.bottomNavigationHeight + 16.dp + miniPlayerHeight + 32.dp
-                    showBottomNav -> MusicDimensions.bottomNavigationHeight + 32.dp
-                    showMiniPlayer -> miniPlayerHeight + 32.dp
+                    effectiveShowBottomNav && effectiveShowMiniPlayer -> MusicDimensions.bottomNavigationHeight + 16.dp + miniPlayerHeight + 32.dp
+                    effectiveShowBottomNav -> MusicDimensions.bottomNavigationHeight + 32.dp
+                    effectiveShowMiniPlayer -> miniPlayerHeight + 32.dp
                     else -> 0.dp
                 },
                 animationSpec = spring(
@@ -1343,10 +1458,14 @@ private fun LocalNavigationContent(
                         },
                         isShuffleEnabled = isShuffleEnabled,
                         repeatMode = repeatMode,
-                        isFavorite = if (isStreamingMode) streamingCurrentSong?.let { streamingLikedSongIds.contains(it.id) } ?: false else isFavorite,
-                        onToggleFavorite = if (isStreamingMode) {
+                        isFavorite = if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(currentSong, streamingSongIds))) {
+                            (streamingSongById[currentSong.id] ?: streamingCurrentSong)?.let {
+                                streamingLikedSongIds.contains(it.id)
+                            } ?: streamingLikedSongIds.contains(currentSong.id)
+                        } else isFavorite,
+                        onToggleFavorite = if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(currentSong, streamingSongIds))) {
                             {
-                                val s = streamingCurrentSong
+                                val s = streamingSongById[currentSong.id] ?: streamingCurrentSong
                                 if (s != null) {
                                     val isLiked = streamingLikedSongIds.contains(s.id)
                                     if (isLiked) streamingMusicViewModel.unlikeSong(s)
@@ -1385,7 +1504,7 @@ private fun LocalNavigationContent(
                         onMaxVolume = {
                             viewModel.maxVolume()
                         },
-                        playlists = if (isStreamingMode) streamingMappedPlaylists else playlists,
+                        playlists = displayPlaylists,
                         queue = viewModel.currentQueue.collectAsState().value.songs,
                         onSongClick = { song ->
                             viewModel.playSong(song)
@@ -1417,7 +1536,7 @@ private fun LocalNavigationContent(
                             viewModel.clearSelectedSongForPlaylist()
                         },
                         onAddSongToPlaylist = { song, playlistId ->
-                            if (isStreamingMode) {
+                            if (isStreamingMode || playlistId.startsWith("subsonic::") || playlistId.startsWith("jellyfin::")) {
                                 val streamingSong = streamingSongById[song.id] ?: streamingCurrentSong
                                 if (streamingSong != null) {
                                     streamingMusicViewModel.addSongToPlaylist(playlistId, streamingSong)
@@ -1449,9 +1568,9 @@ private fun LocalNavigationContent(
                         },
                         isMediaLoading = viewModel.isBuffering.collectAsState().value,
                         isSeeking = viewModel.isSeeking.collectAsState().value,
-                        songs = viewModel.filteredSongs.collectAsState().value,
-                        albums = viewModel.albums.collectAsState().value,
-                        artists = viewModel.artists.collectAsState().value,
+                        songs = if (unifiedLibraryEnabled) displaySongs else viewModel.filteredSongs.collectAsState().value,
+                        albums = if (unifiedLibraryEnabled) displayAlbums else viewModel.albums.collectAsState().value,
+                        artists = if (unifiedLibraryEnabled) displayArtists else viewModel.artists.collectAsState().value,
                         onPlayAlbumSongs = { songs -> viewModel.playSongs(songs) },
                         onShuffleAlbumSongs = { songs -> viewModel.playShuffled(songs) },
                         onPlayArtistSongs = { songs -> viewModel.playSongs(songs) },
@@ -1507,6 +1626,16 @@ private fun LocalNavigationContent(
                                     .align(Alignment.BottomCenter),
                                 verticalAlignment = Alignment.Bottom
                             ) {
+                                val navBarDims = DisplayScalingPolicy.resolveNavBarDimensions(
+                                    windowWidthDp = windowScreenWidthDp(),
+                                    windowHeightDp = windowScreenHeightDp(),
+                                    fontScale = LocalDensity.current.fontScale
+                                )
+                                if (floatingNavSearchLeft) {
+                                    FloatingNavSearchButton(context, haptic, navController, navBarDims.heightDp.dp)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                }
+
                                 // Expressive Navigation bar Surface with pill shape
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1514,7 +1643,7 @@ private fun LocalNavigationContent(
                                     tonalElevation = 3.dp,
                                     shadowElevation = 0.dp,
                                     modifier = Modifier
-                                        .height(MusicDimensions.bottomNavigationHeight)
+                                        .height(navBarDims.heightDp.dp)
                                         .weight(1f) // Make it take up available space
                                 ) {
                                     Row(
@@ -1566,21 +1695,16 @@ private fun LocalNavigationContent(
 
                                             // Background pill animation with spring
                                             val pillWidth by animateDpAsState(
-                                                targetValue = if (isSelected) 120.dp else 0.dp,
+                                                targetValue = if (isSelected) {
+                                                    if (bottomNavIconOnly) 56.dp else navBarDims.selectedPillMinWidthDp.dp
+                                                } else {
+                                                    0.dp
+                                                },
                                                 animationSpec = spring(
                                                     dampingRatio = Spring.DampingRatioMediumBouncy,
                                                     stiffness = Spring.StiffnessLow
                                                 ),
                                                 label = "pillWidth_$title"
-                                            )
-
-                                            val itemWeight by animateFloatAsState(
-                                                targetValue = if (isSelected) 1.8f else 1f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                    stiffness = Spring.StiffnessLow
-                                                ),
-                                                label = "weight_$title"
                                             )
 
                                             val iconColor by animateColorAsState(
@@ -1596,7 +1720,7 @@ private fun LocalNavigationContent(
 
                                             Box(
                                                 modifier = Modifier
-                                                    .weight(itemWeight)
+                                                    .weight(1f)
                                                     .fillMaxHeight()
                                                     .clickable {
                                                         HapticUtils.performHapticFeedback(
@@ -1628,10 +1752,15 @@ private fun LocalNavigationContent(
                                                             if (isSelected) Modifier
                                                                 .clip(ExpressiveShapes.Full) // Expressive pill shape
                                                                 .background(MaterialTheme.colorScheme.primaryContainer)
-                                                                .height(48.dp)
+                                                                .heightIn(min = navBarDims.pillInnerHeightDp.dp)
                                                                 .widthIn(min = pillWidth) // Animated width
-                                                                .padding(horizontal = 18.dp)
-                                                            else Modifier.padding(horizontal = 16.dp)
+                                                                .padding(
+                                                                    horizontal = navBarDims.pillHorizontalPaddingDp.dp,
+                                                                    vertical = 6.dp
+                                                                )
+                                                            else Modifier.padding(
+                                                                horizontal = navBarDims.unselectedHorizontalPaddingDp.dp
+                                                            )
                                                         )
                                                 ) {
                                                     // Animated icon with crossfade
@@ -1652,7 +1781,7 @@ private fun LocalNavigationContent(
                                                     }
 
                                                     AnimatedVisibility(
-                                                        visible = isSelected,
+                                                        visible = isSelected && !bottomNavIconOnly,
                                                         enter = fadeIn(
                                                             animationSpec = spring(
                                                                 dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -1693,53 +1822,9 @@ private fun LocalNavigationContent(
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.width(12.dp)) // Gap between nav bar and search icon
-
-                                // Expressive Search Icon Button with bouncy animation
-                                val searchInteractionSource = remember { MutableInteractionSource() }
-                                val isSearchPressed by searchInteractionSource.collectIsPressedAsState()
-                                val searchScale by animateFloatAsState(
-                                    targetValue = if (isSearchPressed) 0.88f else 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMedium
-                                    ),
-                                    label = "search_scale"
-                                )
-                                
-                                FilledIconButton(
-                                    onClick = {
-                                        HapticUtils.performHapticFeedback(
-                                            context,
-                                            haptic,
-                                            HapticType.HEAVY
-                                        )
-                                        navController.navigate(Screen.Search.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
-                                    shape = ExpressiveShapes.Full,
-                                    interactionSource = searchInteractionSource,
-                                    modifier = Modifier
-                                        .size(MusicDimensions.bottomNavigationHeight) // Match height of navigation bar
-                                        .graphicsLayer {
-                                            scaleX = searchScale
-                                            scaleY = searchScale
-                                        }
-                                ) {
-                                    Icon(
-                                        imageVector = RhythmIcons.Search,
-                                        contentDescription = stringResource(R.string.cd_search),
-                                        modifier = Modifier.size(25.dp)
-                                    )
+                                if (!floatingNavSearchLeft) {
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    FloatingNavSearchButton(context, haptic, navController, navBarDims.heightDp.dp)
                                 }
                             }
                         }
@@ -1856,12 +1941,14 @@ private fun LocalNavigationContent(
                                                 modifier = Modifier.size(24.dp)
                                             )
                                         },
-                                        label = {
-                                            Text(
-                                                text = title,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                        label = if (bottomNavIconOnly) null else {
+                                            {
+                                                Text(
+                                                    text = title,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     )
                                 }
@@ -1959,6 +2046,9 @@ private fun LocalNavigationContent(
                     },
                     exitTransition = {
                         when {
+                            targetState.destination.route == Screen.Player.route -> {
+                                ExitTransition.None
+                            }
                             targetState.destination.route?.startsWith("library") == true -> {
                                 // Horizontal slide animation when going to Library
                                 fadeOut(animationSpec = tween(300)) +
@@ -1976,6 +2066,9 @@ private fun LocalNavigationContent(
                     },
                     popEnterTransition = {
                         when {
+                            initialState.destination.route == Screen.Player.route -> {
+                                EnterTransition.None
+                            }
                             initialState.destination.route?.startsWith("library") == true -> {
                                 // Restore horizontal slide animation when popping back from Library
                                 fadeIn(animationSpec = tween(300)) +
@@ -1998,17 +2091,44 @@ private fun LocalNavigationContent(
                 ) {
                     HomeScreen(
                             musicViewModel = viewModel,
-                            songs = songs,
-                            albums = albums,
-                            artists = artists,
+                            songs = displaySongs,
+                            albums = displayAlbums,
+                            artists = displayArtists,
                             recentlyPlayed = recentlyPlayed,
                             currentSong = currentSong,
                             isPlaying = isPlaying,
-                            onSongClick = onPlaySong,
-                            onAlbumClick = { album ->
-                                navController.navigate(Screen.AlbumDetail.createRoute(album.id, album.title))
+                            onSongClick = { song ->
+                                if (unifiedLibraryEnabled) {
+                                    val keepShuffle = appSettings.keepShuffleOnSelection.value && isShuffleEnabled
+                                    val idx = displaySongs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+                                    viewModel.playQueue(
+                                        songs = displaySongs,
+                                        enableShuffle = keepShuffle,
+                                        startIndex = idx,
+                                        pinStartIndex = keepShuffle
+                                    )
+                                } else {
+                                    onPlaySong(song)
+                                }
                             },
-                            onArtistClick = onPlayArtist,
+                            onAlbumClick = { album ->
+                                if (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingAlbum(album, streamingAlbumIds, streamingSongIds)) {
+                                    navController.navigate(StreamingRoutes.album(album.id, album.title)) {
+                                        launchSingleTop = true
+                                    }
+                                } else {
+                                    navController.navigate(Screen.AlbumDetail.createRoute(album.id, album.title))
+                                }
+                            },
+                            onArtistClick = { artist ->
+                                if (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingArtist(artist, streamingArtistIds)) {
+                                    navController.navigate(StreamingRoutes.artist(artist.id, artist.name)) {
+                                        launchSingleTop = true
+                                    }
+                                } else {
+                                    onPlayArtist(artist)
+                                }
+                            },
                             onPlayPause = onPlayPause,
                             onPlayerClick = {
                                 navController.navigate(Screen.Player.route)
@@ -2079,10 +2199,21 @@ private fun LocalNavigationContent(
                             onNavigateToRhythmGuard = {
                                 navController.navigate(Screen.TunerRhythmGuard.route)
                             },
+                            onNavigateToReRhythm = {
+                                navController.navigate(Screen.ReRhythm.route)
+                            },
                             onNavigateToArtist = { artist ->
-                                navController.navigate(Screen.ArtistDetail.createRoute(artist.name))
+                                if (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingArtist(artist, streamingArtistIds)) {
+                                    navController.navigate(StreamingRoutes.artist(artist.id, artist.name)) {
+                                        launchSingleTop = true
+                                    }
+                                } else {
+                                    navController.navigate(Screen.ArtistDetail.createRoute(artist.name))
+                                }
                             },
                             isStreamingMode = isStreamingMode,
+                            unifiedLibraryEnabled = unifiedLibraryEnabled,
+                            streamingSongIds = streamingSongIds,
                             streamingViewModel = streamingMusicViewModel,
                             streamingSongs = streamingMappedSongs,
                             streamingAlbums = streamingMappedAlbums,
@@ -2140,7 +2271,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -2200,7 +2342,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -2231,8 +2384,11 @@ private fun LocalNavigationContent(
                     chromahub.rhythm.app.shared.presentation.screens.settings.LabsSettingsScreen(
                         onBackClick = navigateBackOrToSettings,
                         onNavigateTo = { route ->
-                            if (route == SettingsRoutes.VIPER) {
-                                navController.navigate(Screen.TunerViper.route)
+                            when (route) {
+                                SettingsRoutes.VIPER -> navController.navigate(Screen.TunerViper.route)
+                                SettingsRoutes.NATIVE_CAPABILITIES -> navController.navigate(Screen.TunerNativeCapabilities.route)
+                                SettingsRoutes.RHYTHM_HAPTICS -> navController.navigate(Screen.TunerRhythmHaptics.route)
+                                SettingsRoutes.RHYTHM_THEMES -> navController.navigate(Screen.TunerRhythmThemes.route)
                             }
                         }
                     )
@@ -2314,7 +2470,10 @@ private fun LocalNavigationContent(
                 }
 
                 composable(Screen.TunerThemeCustomization.route) {
-                    ThemeCustomizationSettingsScreen(onBackClick = navigateBackOrToSettings)
+                    ThemeCustomizationSettingsScreen(
+                        onBackClick = navigateBackOrToSettings,
+                        onNavigateToRhythmThemes = { navController.navigate(Screen.TunerRhythmThemes.route) }
+                    )
                 }
 
                 composable(
@@ -2327,7 +2486,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -2352,7 +2522,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -2421,6 +2602,16 @@ private fun LocalNavigationContent(
 
                 composable(Screen.TunerCrossfade.route) {
                     CrossfadeSettingsScreen(onBackClick = navigateBackOrToSettings)
+                }
+
+                composable(Screen.TunerRhythmHaptics.route) {
+                    RhythmHapticsSettingsScreen(onBackClick = navigateBackOrToSettings)
+                }
+
+                composable(Screen.TunerRhythmThemes.route) {
+                    chromahub.rhythm.app.shared.presentation.screens.settings.RhythmThemesSettingsScreen(
+                        onBackClick = navigateBackOrToSettings
+                    )
                 }
 
                 composable(Screen.TunerHomeScreen.route) {
@@ -2495,7 +2686,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -2511,6 +2713,45 @@ private fun LocalNavigationContent(
                 }
 
                 composable(
+                    route = Screen.ReRhythm.route,
+                    enterTransition = {
+                        fadeIn(animationSpec = tween(300)) +
+                                slideInVertically(
+                                    initialOffsetY = { it / 4 },
+                                    animationSpec = tween(350, easing = EaseInOutQuart)
+                                )
+                    },
+                    exitTransition = {
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
+                    },
+                    popExitTransition = {
+                        fadeOut(animationSpec = tween(300)) +
+                                slideOutVertically(
+                                    targetOffsetY = { it / 4 },
+                                    animationSpec = tween(350, easing = EaseInOutQuart)
+                                )
+                    }
+                ) {
+                    SlideUpCornerWrapper {
+                        ReRhythmRoute(
+                            onClose = { navController.popBackStack() },
+                            viewModel = viewModel
+                        )
+                    }
+                }
+
+                composable(
                     route = Screen.Equalizer.route,
                     enterTransition = {
                         fadeIn(animationSpec = tween(300)) +
@@ -2520,7 +2761,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -2545,7 +2797,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -2574,7 +2837,18 @@ private fun LocalNavigationContent(
                             )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -2845,7 +3119,18 @@ private fun LocalNavigationContent(
                             )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -3384,15 +3669,11 @@ private fun LocalNavigationContent(
                             }
                         },
                         onShare = { song ->
-                            try {
-                                val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                    type = "audio/*"
-                                    putExtra(android.content.Intent.EXTRA_STREAM, song.uri)
-                                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share ${song.title}"))
-                            } catch (e: Exception) {
-                                android.widget.Toast.makeText(context, R.string.materialplayerscreen_unable_to_share_file, android.widget.Toast.LENGTH_SHORT).show()
+                            val req = SongShareRequest(song = song)
+                            if (songShareHandler != null) {
+                                songShareHandler(req)
+                            } else {
+                                shareSongAudioFile(context, song)
                             }
                         }
                     )
@@ -3409,7 +3690,18 @@ private fun LocalNavigationContent(
                             )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300))
@@ -3438,7 +3730,18 @@ private fun LocalNavigationContent(
                             )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300))
@@ -3487,6 +3790,9 @@ private fun LocalNavigationContent(
                     },
                     exitTransition = {
                         when (targetState.destination.route) {
+                            Screen.Player.route -> {
+                                ExitTransition.None
+                            }
                             Screen.Home.route -> {
                                 // Horizontal slide animation when going to Home
                                 fadeOut(animationSpec = tween(300)) +
@@ -3504,6 +3810,9 @@ private fun LocalNavigationContent(
                     },
                     popEnterTransition = {
                         when (initialState.destination.route) {
+                            Screen.Player.route -> {
+                                EnterTransition.None
+                            }
                             Screen.Home.route -> {
                                 // Restore horizontal slide animation when popping back from Home
                                 fadeIn(animationSpec = tween(300)) +
@@ -3538,23 +3847,26 @@ private fun LocalNavigationContent(
                     }
                 ) {
                     val tabArg = it.arguments?.getString("tab") ?: "songs"
-                    val initialTab = when (tabArg) {
-                        "playlists" -> LibraryTab.PLAYLISTS
-                        "albums" -> LibraryTab.ALBUMS
-                        "artists" -> LibraryTab.ARTISTS
-                        "explorer" -> LibraryTab.EXPLORER
-                        else -> LibraryTab.SONGS
-                    }
+                    val initialTab = libraryTabFromId(tabArg)
 
                     LibraryScreen(
-                        songs = if (isStreamingMode) streamingMappedSongs else songs,
-                        albums = if (isStreamingMode) streamingMappedAlbums else albums,
-                        playlists = if (isStreamingMode) streamingMappedPlaylists else playlists,
-                        artists = if (isStreamingMode) streamingMappedArtists else artists,
+                        songs = displaySongs,
+                        albums = displayAlbums,
+                        playlists = displayPlaylists,
+                        artists = displayArtists,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                         onSongClick = { song ->
-                            if (isStreamingMode) {
+                            if (unifiedLibraryEnabled) {
+                                val keepShuffle = appSettings.keepShuffleOnSelection.value && isShuffleEnabled
+                                val idx = displaySongs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+                                viewModel.playQueue(
+                                    songs = displaySongs,
+                                    enableShuffle = keepShuffle,
+                                    startIndex = idx,
+                                    pinStartIndex = keepShuffle
+                                )
+                            } else if (isStreamingMode) {
                                 val keepShuffle = appSettings.keepShuffleOnSelection.value && isShuffleEnabled
                                 if (respectAlbumOnPlay) {
                                     val index = streamingMappedSongs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
@@ -3571,7 +3883,7 @@ private fun LocalNavigationContent(
                             navController.navigate(Screen.Player.route)
                         },
                         onPlaylistClick = { playlist ->
-                            if (isStreamingMode) {
+                            if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingPlaylist(playlist, streamingPlaylistIds))) {
                                 navController.navigate(StreamingRoutes.playlist(playlist.id)) {
                                     launchSingleTop = true
                                 }
@@ -3583,7 +3895,7 @@ private fun LocalNavigationContent(
                             // This is now handled internally with the dialog
                         },
                         onAlbumClick = { album ->
-                            if (isStreamingMode) {
+                            if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingAlbum(album, streamingAlbumIds, streamingSongIds))) {
                                 navController.navigate(StreamingRoutes.album(album.id, album.title)) {
                                     launchSingleTop = true
                                 }
@@ -3592,7 +3904,7 @@ private fun LocalNavigationContent(
                             }
                         },
                         onArtistClick = { artist ->
-                            if (isStreamingMode) {
+                            if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingArtist(artist, streamingArtistIds))) {
                                 navController.navigate(StreamingRoutes.artist(artist.id, artist.name)) {
                                     launchSingleTop = true
                                 }
@@ -3601,14 +3913,14 @@ private fun LocalNavigationContent(
                             }
                         },
                         onAlbumShufflePlay = { album ->
-                            if (isStreamingMode) {
+                            if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingAlbum(album, streamingAlbumIds, streamingSongIds))) {
                                 playStreamingMappedQueue(album.songs, 0, true)
                             } else {
                                 onPlayAlbumShuffled(album)
                             }
                         },
                         onPlayQueue = { queue ->
-                            if (isStreamingMode) {
+                            if (isStreamingMode && !unifiedLibraryEnabled) {
                                 playStreamingMappedQueue(queue, 0, false)
                             } else {
                                 viewModel.playSongs(queue)
@@ -3616,7 +3928,7 @@ private fun LocalNavigationContent(
                         },
                         onPlayQueueFromIndex = { queue, startIndex ->
                             val keepShuffle = appSettings.keepShuffleOnSelection.value && isShuffleEnabled
-                            if (isStreamingMode) {
+                            if (isStreamingMode && !unifiedLibraryEnabled) {
                                 playStreamingMappedQueue(queue, startIndex, keepShuffle)
                             } else {
                                 viewModel.playQueue(
@@ -3628,14 +3940,14 @@ private fun LocalNavigationContent(
                             }
                         },
                         onShuffleQueue = { queue ->
-                            if (isStreamingMode) {
+                            if (isStreamingMode && !unifiedLibraryEnabled) {
                                 playStreamingMappedQueue(queue, 0, true)
                             } else {
                                 viewModel.playShuffled(queue)
                             }
                         },
                         onAlbumBottomSheetClick = { album ->
-                            if (isStreamingMode) {
+                            if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingAlbum(album, streamingAlbumIds, streamingSongIds))) {
                                 navController.navigate(StreamingRoutes.album(album.id, album.title)) {
                                     launchSingleTop = true
                                 }
@@ -3648,8 +3960,15 @@ private fun LocalNavigationContent(
                             viewModel.sortLibrary()
                         },
                         onAddSongToPlaylist = { song, playlistId ->
-                            if (isStreamingMode) {
-                                streamingSongById[song.id]?.let { onStreamingAddSongToPlaylist(it) }
+                            if (isStreamingMode || playlistId.startsWith("subsonic::") || playlistId.startsWith("jellyfin::")) {
+                                val resolved = streamingSongById[song.id]
+                                if (resolved != null) {
+                                    onStreamingAddSongToPlaylist(resolved)
+                                } else {
+                                    viewModel.addSongToPlaylist(song, playlistId) { message ->
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             } else {
                                 viewModel.addSongToPlaylist(song, playlistId) { message ->
                                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -3665,6 +3984,9 @@ private fun LocalNavigationContent(
                         },
                         onRefreshClick = {
                             if (isStreamingMode) {
+                                streamingMusicViewModel.loadLibrary()
+                            } else if (unifiedLibraryEnabled && streamingServiceConnected) {
+                                viewModel.refreshLibrary(showMediaScanLoader = false)
                                 streamingMusicViewModel.loadLibrary()
                             } else {
                                 viewModel.refreshLibrary(showMediaScanLoader = false)
@@ -3717,7 +4039,7 @@ private fun LocalNavigationContent(
                             viewModel.restartApp()
                         },
                             onNavigateToArtist = { artist ->
-                                if (isStreamingMode) {
+                                if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingArtist(artist, streamingArtistIds))) {
                                     navController.navigate(StreamingRoutes.artist(artist.id, artist.name)) {
                                         launchSingleTop = true
                                     }
@@ -3726,6 +4048,8 @@ private fun LocalNavigationContent(
                                 }
                             },
                         isStreamingMode = isStreamingMode,
+                        unifiedLibraryEnabled = unifiedLibraryEnabled,
+                        streamingSongIds = streamingSongIds,
                         streamingServiceName = streamingServiceName,
                         streamingServiceConnected = streamingServiceConnected,
                         streamingIsLoading = streamingIsLoading,
@@ -3951,15 +4275,11 @@ private fun LocalNavigationContent(
                                 }
                             },
                             onShare = { song ->
-                                try {
-                                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                        type = "audio/*"
-                                        putExtra(android.content.Intent.EXTRA_STREAM, song.uri)
-                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share ${song.title}"))
-                                } catch (e: Exception) {
-                                    android.widget.Toast.makeText(context, R.string.materialplayerscreen_unable_to_share_file, android.widget.Toast.LENGTH_SHORT).show()
+                                val req = SongShareRequest(song = song)
+                                if (songShareHandler != null) {
+                                    songShareHandler(req)
+                                } else {
+                                    shareSongAudioFile(context, song)
                                 }
                             }
                         )
@@ -3982,7 +4302,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -4219,7 +4550,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -4363,15 +4705,11 @@ private fun LocalNavigationContent(
                             }
                         },
                         onShare = { song ->
-                            try {
-                                val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                    type = "audio/*"
-                                    putExtra(android.content.Intent.EXTRA_STREAM, song.uri)
-                                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share ${song.title}"))
-                            } catch (e: Exception) {
-                                android.widget.Toast.makeText(context, R.string.materialplayerscreen_unable_to_share_file, android.widget.Toast.LENGTH_SHORT).show()
+                            val req = SongShareRequest(song = song)
+                            if (songShareHandler != null) {
+                                songShareHandler(req)
+                            } else {
+                                shareSongAudioFile(context, song)
                             }
                         },
                         viewModel = viewModel
@@ -4488,7 +4826,18 @@ private fun LocalNavigationContent(
                                 )
                     },
                     exitTransition = {
-                        fadeOut(animationSpec = tween(300))
+                        if (targetState.destination.route == Screen.Player.route) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(animationSpec = tween(300))
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route == Screen.Player.route) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(animationSpec = tween(200))
+                        }
                     },
                     popExitTransition = {
                         fadeOut(animationSpec = tween(300)) +
@@ -4754,7 +5103,8 @@ private fun LocalNavigationRail(
     firstVisibleLibraryTab: LibraryTab,
     context: android.content.Context,
     haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
-    isFloating: Boolean = true
+    isFloating: Boolean = true,
+    iconOnly: Boolean = false
 ) {
     val navigateToTopLevel: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -4854,7 +5204,8 @@ private fun LocalNavigationRail(
                             item = item,
                             isSelected = isSelected,
                             haptic = haptic,
-                            context = context
+                            context = context,
+                            iconOnly = iconOnly
                         )
                     }
                 }
@@ -4898,7 +5249,8 @@ private fun LocalNavigationRail(
                             item = item,
                             isSelected = isSelected,
                             haptic = haptic,
-                            context = context
+                            context = context,
+                            iconOnly = iconOnly
                         )
                     }
                 }
@@ -4910,7 +5262,8 @@ private fun LocalNavigationRail(
                         item = settingsItem,
                         isSelected = currentRoute == Screen.Settings.route,
                         haptic = haptic,
-                        context = context
+                        context = context,
+                        iconOnly = iconOnly
                     )
                 }
             }
@@ -4937,7 +5290,8 @@ private fun LocalNavigationRailItemWithAnimation(
     item: LocalNavRailItem,
     isSelected: Boolean,
     haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
-    context: android.content.Context
+    context: android.content.Context,
+    iconOnly: Boolean = false
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -5027,16 +5381,18 @@ private fun LocalNavigationRailItemWithAnimation(
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        if (!iconOnly) {
+            Spacer(modifier = Modifier.height(4.dp))
 
-        Text(
-            text = item.title,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -5063,3 +5419,53 @@ fun androidx.compose.animation.AnimatedVisibilityScope.SlideUpCornerWrapper(
     }
 }
 
+
+@Composable
+private fun FloatingNavSearchButton(
+    context: android.content.Context,
+    haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
+    navController: androidx.navigation.NavHostController,
+    height: androidx.compose.ui.unit.Dp
+) {
+    val searchInteractionSource = remember { MutableInteractionSource() }
+    val isSearchPressed by searchInteractionSource.collectIsPressedAsState()
+    val searchScale by animateFloatAsState(
+        targetValue = if (isSearchPressed) 0.88f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "search_scale"
+    )
+
+    FilledIconButton(
+        onClick = {
+            HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+            navController.navigate(Screen.Search.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        },
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        shape = rememberExpressiveShape("COOKIE_9"),
+        interactionSource = searchInteractionSource,
+        modifier = Modifier
+            .size(height)
+            .graphicsLayer {
+                scaleX = searchScale
+                scaleY = searchScale
+            }
+    ) {
+        Icon(
+            imageVector = RhythmIcons.Search,
+            contentDescription = stringResource(R.string.cd_search),
+            modifier = Modifier.size(25.dp)
+        )
+    }
+}

@@ -68,8 +68,8 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import chromahub.rhythm.app.shared.presentation.components.common.rememberSyncedSliderState
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
@@ -93,9 +93,9 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import chromahub.rhythm.app.util.windowScreenHeightDp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -114,6 +114,7 @@ import chromahub.rhythm.app.shared.data.repository.StatsTimeRange
 import chromahub.rhythm.app.util.GsonUtils
 import chromahub.rhythm.app.util.HapticUtils
 import chromahub.rhythm.app.util.HapticType
+import chromahub.rhythm.app.util.safeGetQuantityString
 import coil.compose.AsyncImage
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
@@ -135,6 +136,7 @@ import chromahub.rhythm.app.shared.presentation.components.bottomsheets.Licenses
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.UpdateBottomSheet
 import chromahub.rhythm.app.ui.utils.LazyListStateSaver
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveShapeProvider
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveShapes
 import chromahub.rhythm.app.shared.presentation.components.common.buildSplashBackdropShapes
@@ -167,7 +169,6 @@ import chromahub.rhythm.app.shared.presentation.components.common.rememberExpres
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationProgressDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationResultDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.AppRestartDialog
-import chromahub.rhythm.app.shared.presentation.components.player.PlayerChipOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.HomeSectionOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.LibraryTabOrderBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
@@ -187,7 +188,7 @@ fun MediaScanSettingsScreen(onBackClick: () -> Unit) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val appSettings = AppSettings.getInstance(context)
-    val musicViewModel: MusicViewModel = viewModel()
+    val musicViewModel: MusicViewModel = rememberMusicViewModel()
 
     // Get all songs and filtered items
     val allSongs by musicViewModel.songs.collectAsState()
@@ -200,6 +201,7 @@ fun MediaScanSettingsScreen(onBackClick: () -> Unit) {
     // Get current media scan mode from settings
     val mediaScanMode by appSettings.mediaScanMode.collectAsState()
     val includeHiddenWhitelistedMedia by appSettings.includeHiddenWhitelistedMedia.collectAsState()
+    val manualLibraryScanOnly by appSettings.manualLibraryScanOnly.collectAsState()
     val minimumDuration by appSettings.minimumDuration.collectAsState()
 
     // Mode state
@@ -500,6 +502,35 @@ fun MediaScanSettingsScreen(onBackClick: () -> Unit) {
 
             item {
                 val scanBehaviorItems = listOf(
+                    toMaterial3SettingsItem(
+                        context = context,
+                        hapticFeedback = haptic,
+                        item = SettingItem(
+                            icon = MaterialSymbolIcon("sync_disabled"),
+                            title = context.getString(R.string.settings_manual_library_scan),
+                            description = context.getString(R.string.settings_manual_library_scan_desc),
+                            toggleState = manualLibraryScanOnly,
+                            onToggleChange = { appSettings.setManualLibraryScanOnly(it) }
+                        )
+                    ),
+                    toMaterial3SettingsItem(
+                        context = context,
+                        hapticFeedback = haptic,
+                        item = SettingItem(
+                            icon = MaterialSymbolIcon("sync"),
+                            title = context.getString(R.string.settings_scan_library_now),
+                            description = context.getString(R.string.settings_scan_library_now_desc),
+                            onClick = {
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                                musicViewModel.refreshLibrary(showMediaScanLoader = false)
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.library_manual_scan_started),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    ),
                     toMaterial3SettingsItem(
                         context = context,
                         hapticFeedback = haptic,
@@ -854,7 +885,7 @@ fun MediaScanSettingsScreen(onBackClick: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.72f)
+                    .heightIn(max = windowScreenHeightDp().dp * 0.72f)
             ) {
                 AdaptiveSheetScrollContainer(
                     scrollState = foldersScrollState,
@@ -1122,14 +1153,11 @@ fun MediaScanSettingsScreen(onBackClick: () -> Unit) {
                                         .padding(horizontal = 20.dp, vertical = 20.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    val mediaScanSliderState = remember {
-                                        SliderState(
-                                            value = currentSeconds,
-                                            steps = 59,
-                                            trackRange = 0f..300f
-                                        )
-                                    }
-                                    mediaScanSliderState.value = currentSeconds
+                                    val mediaScanSliderState = rememberSyncedSliderState(
+                                        value = currentSeconds,
+                                        steps = 59,
+                                        valueRange = 0f..300f
+                                    )
                                     Slider(
                                         state = mediaScanSliderState,
                                         onValueChange = { value ->
@@ -1326,9 +1354,22 @@ private fun formatMinimumDuration(context: Context, durationMs: Long): String {
     val remainingSeconds = totalSeconds % 60L
 
     return when {
-        minutes > 0 && remainingSeconds > 0 -> context.getString(R.string.settings_min_duration_minutes, minutes, remainingSeconds)
-        minutes > 0 -> context.getString(R.string.settings_min_duration_minutes_only, minutes)
-        else -> context.getString(R.string.settings_min_duration_seconds, remainingSeconds)
+        minutes > 0 && remainingSeconds > 0 -> context.resources.safeGetQuantityString(
+            R.plurals.settings_min_duration_minutes,
+            remainingSeconds.toInt(),
+            minutes,
+            remainingSeconds
+        )
+        minutes > 0 -> context.resources.safeGetQuantityString(
+            R.plurals.settings_min_duration_minutes_only,
+            minutes.toInt(),
+            minutes
+        )
+        else -> context.resources.safeGetQuantityString(
+            R.plurals.settings_min_duration_seconds,
+            remainingSeconds.toInt(),
+            remainingSeconds
+        )
     }
 }
 

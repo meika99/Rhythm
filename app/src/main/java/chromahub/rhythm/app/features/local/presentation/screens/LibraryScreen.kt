@@ -8,12 +8,16 @@ package chromahub.rhythm.app.features.local.presentation.screens
 
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.RhythmAdaptiveModalSheet
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SheetAdaptiveType
+import chromahub.rhythm.app.shared.presentation.components.common.dragToSelect
 
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
+import chromahub.rhythm.app.core.domain.library.LibraryTabPolicy
+import chromahub.rhythm.app.core.domain.library.UnifiedLibraryMerger
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 import chromahub.rhythm.app.util.ArtistSeparator
 import chromahub.rhythm.app.util.NaturalSortComparator
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 
 import kotlin.math.abs
 
@@ -116,6 +120,7 @@ import chromahub.rhythm.app.shared.presentation.components.common.RhythmSortMenu
 import chromahub.rhythm.app.shared.presentation.components.common.RhythmSortMenuShape
 import chromahub.rhythm.app.shared.presentation.components.common.RhythmSongMenuContent
 import chromahub.rhythm.app.shared.presentation.components.common.RhythmSortOption
+import chromahub.rhythm.app.shared.presentation.components.common.RhythmSortOptionList
 import chromahub.rhythm.app.shared.presentation.components.common.HeaderAction
 import chromahub.rhythm.app.shared.presentation.components.common.HeaderActionGroup
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveScrollBar
@@ -141,6 +146,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import chromahub.rhythm.app.ui.UiConstants
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.ui.theme.MusicDimensions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -212,10 +218,16 @@ import chromahub.rhythm.app.shared.data.model.Artist
 import chromahub.rhythm.app.shared.data.model.Playlist
 import chromahub.rhythm.app.shared.data.model.Song
 import chromahub.rhythm.app.shared.data.model.findAlbumForSong
+import chromahub.rhythm.app.core.domain.library.LibraryGridScale
 import chromahub.rhythm.app.shared.data.model.AlbumViewType
 import chromahub.rhythm.app.shared.data.model.ArtistViewType
 import chromahub.rhythm.app.shared.data.model.PlaylistViewType
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.data.model.SongSwipeAction
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.LocalSongShareHandler
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongShareRequest
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.shareSongAudioFile
+import chromahub.rhythm.app.shared.presentation.components.common.icon
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.AddToPlaylistBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongOverflowBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.dialogs.CreatePlaylistDialog
@@ -298,7 +310,7 @@ private fun LazyGridState.shouldShowScrollbar(): Boolean {
     return lastItemBottom > layoutInfo.viewportEndOffset - 120
 }
 
-enum class LibraryTab { SONGS, PLAYLISTS, ALBUMS, ARTISTS, EXPLORER }
+enum class LibraryTab { SONGS, LIKED, PLAYLISTS, ALBUMS, ARTISTS, ALBUM_ARTISTS, DATES, EXPLORER }
 
 enum class LibraryPlaylistSortOrder {
     NAME_ASC,
@@ -358,68 +370,73 @@ fun LibraryScreen(
     streamingFavoriteSongIds: Set<String> = emptySet(),
     streamingDownloadedSongIds: Set<String> = emptySet(),
     streamingDownloadingSongIds: Set<String> = emptySet(),
-    onStreamingToggleDownload: ((Song) -> Unit)? = null
+    onStreamingToggleDownload: ((Song) -> Unit)? = null,
+    unifiedLibraryEnabled: Boolean = false,
+    streamingSongIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
     val appSettings = remember { AppSettings.getInstance(context) }
     val tabOrder by appSettings.libraryTabOrder.collectAsState()
     val hiddenTabs by appSettings.hiddenLibraryTabs.collectAsState()
     val showLibraryBottomBarAlways by appSettings.showLibraryBottomBarAlways.collectAsState()
+    val showLibraryFilterChips by appSettings.showLibraryFilterChips.collectAsState()
+    val manualLibraryScanOnly by appSettings.manualLibraryScanOnly.collectAsState()
+    val explorerSortOrderString by appSettings.explorerSortOrder.collectAsState()
+    val explorerSortOrder = remember(explorerSortOrderString) {
+        ExplorerSortOrder.fromStorage(explorerSortOrderString)
+    }
     val gestureLibrarySwipeTabs by appSettings.gestureLibrarySwipeTabs.collectAsState()
 
-    // Show Album Artists tab by default in Go mode, hidden in local mode
-    val effectiveHiddenTabs = remember(hiddenTabs, isStreamingMode) {
-        if (isStreamingMode) hiddenTabs - "ALBUM_ARTISTS" else hiddenTabs
+    val visibleTabIds = remember(tabOrder, hiddenTabs, isStreamingMode, unifiedLibraryEnabled) {
+        LibraryTabPolicy.resolveVisibleTabIds(
+            tabOrder = tabOrder,
+            hiddenTabs = hiddenTabs,
+            isStreamingMode = isStreamingMode,
+            unifiedLibraryEnabled = unifiedLibraryEnabled
+        )
     }
-    
-    val allowedStreamingTabs = setOf("SONGS", "LIKED", "PLAYLISTS", "ALBUMS", "ARTISTS", "ALBUM_ARTISTS")
-    val tabs = remember(tabOrder, effectiveHiddenTabs, isStreamingMode) {
-        tabOrder
-            .filter { !effectiveHiddenTabs.contains(it) && (!isStreamingMode || it in allowedStreamingTabs) }
-            .map { tabId ->
-                when (tabId) {
-                    "SONGS" -> context.getString(R.string.settings_tab_songs)
-                    "LIKED" -> context.getString(R.string.settings_tab_liked)
-                    "PLAYLISTS" -> context.getString(R.string.settings_tab_playlists)
-                    "ALBUMS" -> context.getString(R.string.settings_tab_albums)
-                    "ARTISTS" -> context.getString(R.string.settings_tab_artists)
-                    "ALBUM_ARTISTS" -> context.getString(R.string.settings_tab_album_artists)
-                    "DATES" -> context.getString(R.string.settings_tab_dates)
-                    "EXPLORER" -> context.getString(R.string.settings_tab_explorer)
-                    else -> tabId
-                }
+
+    val tabs = remember(visibleTabIds, context) {
+        visibleTabIds.map { tabId ->
+            when (tabId) {
+                "SONGS" -> context.getString(R.string.settings_tab_songs)
+                "LIKED" -> context.getString(R.string.settings_tab_liked)
+                "PLAYLISTS" -> context.getString(R.string.settings_tab_playlists)
+                "ALBUMS" -> context.getString(R.string.settings_tab_albums)
+                "ARTISTS" -> context.getString(R.string.settings_tab_artists)
+                "ALBUM_ARTISTS" -> context.getString(R.string.settings_tab_album_artists)
+                "DATES" -> context.getString(R.string.settings_tab_dates)
+                "EXPLORER" -> context.getString(R.string.settings_tab_explorer)
+                else -> tabId
             }
-    }
-    
-    val visibleTabIds = remember(tabOrder, effectiveHiddenTabs, isStreamingMode) {
-        tabOrder.filter {
-            !effectiveHiddenTabs.contains(it) && (!isStreamingMode || it in allowedStreamingTabs)
         }
     }
-    
+
     val initialTabIndex = remember(visibleTabIds, initialTab) {
-        val tabId = initialTab.name
-        visibleTabIds.indexOf(tabId).takeIf { it >= 0 } ?: 0
+        visibleTabIds.indexOf(initialTab.name).takeIf { it >= 0 } ?: 0
     }
-    
+
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(initialTabIndex) }
     var expandedHeaderHeight by remember { mutableIntStateOf(0) }
     val pagerState = rememberPagerState(initialPage = selectedTabIndex) { tabs.size }
     val tabRowState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    
+
     var previousVisibleTabIds by remember { mutableStateOf(visibleTabIds) }
-    
-    LaunchedEffect(tabs.size, visibleTabIds) {
-        val hasTabsChanged = previousVisibleTabIds != visibleTabIds
-        
-        if (hasTabsChanged) {
-            selectedTabIndex = 0
-            pagerState.scrollToPage(0)
-            tabRowState.animateScrollToItem(0)
+
+    LaunchedEffect(visibleTabIds) {
+        if (previousVisibleTabIds != visibleTabIds) {
+            val nextIndex = LibraryTabPolicy.resolveActiveTabIndexAfterChange(
+                previousVisibleTabIds = previousVisibleTabIds,
+                newVisibleTabIds = visibleTabIds,
+                currentIndex = selectedTabIndex
+            )
+            selectedTabIndex = nextIndex
+            pagerState.scrollToPage(nextIndex)
+            tabRowState.animateScrollToItem(nextIndex)
             previousVisibleTabIds = visibleTabIds
-        } else if (selectedTabIndex >= tabs.size) {
+        } else if (selectedTabIndex >= tabs.size && tabs.isNotEmpty()) {
             selectedTabIndex = 0
             pagerState.scrollToPage(0)
         }
@@ -517,11 +534,22 @@ fun LibraryScreen(
     }
     
     val localFavoriteSongs by musicViewModel.favoriteSongs.collectAsState()
-    val favoriteSongs = if (isStreamingMode) streamingFavoriteSongIds else localFavoriteSongs
+    val favoriteSongs = remember(isStreamingMode, unifiedLibraryEnabled, streamingFavoriteSongIds, localFavoriteSongs) {
+        when {
+            isStreamingMode -> streamingFavoriteSongIds
+            unifiedLibraryEnabled -> localFavoriteSongs + streamingFavoriteSongIds
+            else -> localFavoriteSongs
+        }
+    }
     var selectedCategory by rememberSaveable { mutableStateOf("All") }
     // The Favorites filter chip was replaced by the dedicated Liked tab; reset stale saved state.
     LaunchedEffect(Unit) {
         if (selectedCategory == "❤️ Favorites") selectedCategory = "All"
+    }
+    LaunchedEffect(showLibraryFilterChips) {
+        if (!showLibraryFilterChips && selectedCategory != "All") {
+            selectedCategory = "All"
+        }
     }
     val breadcrumbScrollState = rememberLazyListState()
 
@@ -531,6 +559,8 @@ fun LibraryScreen(
             MusicViewModel.SortOrder.TITLE_DESC -> songs.sortedByLowercase(descending = true) { it.title }
             MusicViewModel.SortOrder.ARTIST_ASC -> songs.sortedByLowercase { it.artist }
             MusicViewModel.SortOrder.ARTIST_DESC -> songs.sortedByLowercase(descending = true) { it.artist }
+            MusicViewModel.SortOrder.ARTIST_YEAR_ASC -> chromahub.rhythm.app.core.domain.library.AlbumSortPolicy.sortSongsByArtistThenYear(songs, ascending = true)
+            MusicViewModel.SortOrder.ARTIST_YEAR_DESC -> chromahub.rhythm.app.core.domain.library.AlbumSortPolicy.sortSongsByArtistThenYear(songs, ascending = false)
             MusicViewModel.SortOrder.ALBUM_ASC -> songs.sortedByLowercase { it.album }
             MusicViewModel.SortOrder.ALBUM_DESC -> songs.sortedByLowercase(descending = true) { it.album }
             MusicViewModel.SortOrder.YEAR_ASC -> songs.sortedBy { it.year }
@@ -543,15 +573,16 @@ fun LibraryScreen(
         sortedSongs.distinctBy { "${it.id}_${it.uri}" }
     }
 
-    val categories by rememberOffMain(listOf("All"), preparedSongs, streamingDownloadedSongIds) {
+    val categories by rememberOffMain(listOf("All"), preparedSongs, streamingDownloadedSongIds, isStreamingMode, unifiedLibraryEnabled) {
         calculateSongCategories(
             preparedSongs,
-            hasDownloadedSongs = streamingDownloadedSongIds.isNotEmpty() || (isStreamingMode && preparedSongs.any { it.id in streamingDownloadedSongIds })
+            hasDownloadedSongs = streamingDownloadedSongIds.isNotEmpty() || ((isStreamingMode || unifiedLibraryEnabled) && preparedSongs.any { it.id in streamingDownloadedSongIds })
         )
     }
 
-    val filteredSongs by rememberOffMain(emptyList<Song>(), preparedSongs, selectedCategory, streamingDownloadedSongIds) {
-        filterSongsByCategory(preparedSongs, selectedCategory, streamingDownloadedSongIds)
+    val effectiveCategory = if (showLibraryFilterChips) selectedCategory else "All"
+    val filteredSongs by rememberOffMain(emptyList<Song>(), preparedSongs, effectiveCategory, streamingDownloadedSongIds) {
+        filterSongsByCategory(preparedSongs, effectiveCategory, streamingDownloadedSongIds)
     }
 
     val likedSongs by rememberOffMain(emptyList<Song>(), preparedSongs, favoriteSongs) {
@@ -562,8 +593,10 @@ fun LibraryScreen(
         when (sortOrder) {
             MusicViewModel.SortOrder.TITLE_ASC -> albums.sortedBy { it.title.lowercase() }
             MusicViewModel.SortOrder.TITLE_DESC -> albums.sortedByDescending { it.title.lowercase() }
-            MusicViewModel.SortOrder.ARTIST_ASC -> albums.sortedBy { it.artist.lowercase() }
-            MusicViewModel.SortOrder.ARTIST_DESC -> albums.sortedByDescending { it.artist.lowercase() }
+            MusicViewModel.SortOrder.ARTIST_ASC,
+            MusicViewModel.SortOrder.ARTIST_YEAR_ASC -> chromahub.rhythm.app.core.domain.library.AlbumSortPolicy.sortAlbumsByArtistThenYear(albums, ascending = true)
+            MusicViewModel.SortOrder.ARTIST_DESC,
+            MusicViewModel.SortOrder.ARTIST_YEAR_DESC -> chromahub.rhythm.app.core.domain.library.AlbumSortPolicy.sortAlbumsByArtistThenYear(albums, ascending = false)
             MusicViewModel.SortOrder.ALBUM_ASC -> albums.sortedBy { it.title.lowercase() }
             MusicViewModel.SortOrder.ALBUM_DESC -> albums.sortedByDescending { it.title.lowercase() }
             MusicViewModel.SortOrder.YEAR_ASC -> albums.sortedBy { it.year }
@@ -699,7 +732,8 @@ fun LibraryScreen(
     val currentSelectedSong = selectedSong
     if (showSongInfoSheet && currentSelectedSong != null) {
         val displaySong = songs.find { it.id == currentSelectedSong.id } ?: currentSelectedSong
-        
+        val displaySongIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(displaySong, streamingSongIds))
+
         SongInfoBottomSheet(
             song = displaySong,
             onDismiss = {
@@ -707,11 +741,11 @@ fun LibraryScreen(
                 showSongInfoInEditMode = false
             },
             appSettings = appSettings,
-            isStreamingMode = isStreamingMode,
+            isStreamingMode = displaySongIsStreaming,
             startInEditMode = showSongInfoInEditMode,
             isDownloaded = streamingDownloadedSongIds.contains(displaySong.id),
             isDownloading = streamingDownloadingSongIds.contains(displaySong.id),
-            onToggleDownload = if (isStreamingMode) ({
+            onToggleDownload = if (displaySongIsStreaming) ({
                 onStreamingToggleDownload?.invoke(displaySong)
             }) else null,
             onEditSong = { title, artist, album, genre, year, trackNumber, artworkUri, removeArtwork, albumArtist, composer, discNumber, onComplete ->
@@ -827,6 +861,9 @@ fun LibraryScreen(
     val playlistViewType by appSettings.playlistViewType.collectAsState()
     val albumViewType by appSettings.albumViewType.collectAsState()
     val artistViewType by appSettings.artistViewType.collectAsState()
+    val playlistGridColumns by appSettings.playlistGridColumns.collectAsState()
+    val albumGridColumns by appSettings.albumGridColumns.collectAsState()
+    val artistGridColumns by appSettings.artistGridColumns.collectAsState()
 
 
 
@@ -904,12 +941,21 @@ fun LibraryScreen(
                 multiSelectionState.clearSelection()
             },
             onAddToQueue = {
-                selectedSongs.forEach { song -> onAddToQueue(song) }
+                selectedSongs.forEach { song ->
+                    val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                    if (songIsStreaming) onStreamingAddToQueue?.invoke(song) else onAddToQueue(song)
+                }
                 multiSelectionState.clearSelection()
             },
             onPlayNext = if (isStreamingMode) null else {
                 {
-                    selectedSongs.reversed().forEach { song -> musicViewModel.playNext(song) }
+                    selectedSongs.reversed().forEach { song ->
+                        if (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds)) {
+                            onStreamingPlayNext?.invoke(song)
+                        } else {
+                            musicViewModel.playNext(song)
+                        }
+                    }
                     multiSelectionState.clearSelection()
                 }
             },
@@ -918,23 +964,26 @@ fun LibraryScreen(
                 showMultiSelectionSheet = false
                 showAddToPlaylistSheet = true
             },
-            onToggleLikeAll = if (isStreamingMode) ({ shouldLike ->
+            onToggleLikeAll = { shouldLike ->
                 selectedSongs.forEach { song ->
-                    val isLiked = streamingFavoriteSongIds.contains(song.id)
-                    if (shouldLike != isLiked) onStreamingSetFavorite?.invoke(song, shouldLike)
-                }
-            }) else { shouldLike ->
-                selectedSongs.forEach { song ->
-                    val isFavorited = favoriteSongs.contains(song.id)
-                    if (shouldLike != isFavorited) {
-                        musicViewModel.toggleFavorite(song)
+                    val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                    if (songIsStreaming) {
+                        val isLiked = streamingFavoriteSongIds.contains(song.id)
+                        if (shouldLike != isLiked) onStreamingSetFavorite?.invoke(song, shouldLike)
+                    } else {
+                        val isFavorited = favoriteSongs.contains(song.id)
+                        if (shouldLike != isFavorited) {
+                            musicViewModel.toggleFavorite(song)
+                        }
                     }
                 }
             },
             onAddToBlacklist = if (isStreamingMode) null else {
                 {
                     selectedSongs.forEach { song ->
-                        appSettings.addToBlacklist(song.id)
+                        if (!unifiedLibraryEnabled || !UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds)) {
+                            appSettings.addToBlacklist(song.id)
+                        }
                     }
                 }
             },
@@ -1033,6 +1082,8 @@ fun LibraryScreen(
                     var showSortMenu by remember { mutableStateOf(false) }
                     var pendingSortOrder by remember { mutableStateOf<MusicViewModel.SortOrder?>(null) }
                     var showPlaylistSortMenu by remember { mutableStateOf(false) }
+                    var showExplorerSortMenu by remember { mutableStateOf(false) }
+                    var showViewScaleMenu by remember { mutableStateOf(false) }
                     val playlistSortOrderString by appSettings.playlistSortOrder.collectAsState()
                     val playlistSortOrder = try {
                         LibraryPlaylistSortOrder.valueOf(playlistSortOrderString)
@@ -1044,12 +1095,36 @@ fun LibraryScreen(
                         pendingSortOrder = null
                     }
 
+                    val activeGridScale = when (currentTabId) {
+                        "ALBUMS" -> LibraryGridScale.fromViewTypeAndColumns(
+                            isGrid = albumViewType == AlbumViewType.GRID,
+                            columns = albumGridColumns
+                        )
+                        "ARTISTS", "ALBUM_ARTISTS" -> LibraryGridScale.fromViewTypeAndColumns(
+                            isGrid = artistViewType == ArtistViewType.GRID,
+                            columns = artistGridColumns
+                        )
+                        "PLAYLISTS" -> LibraryGridScale.fromViewTypeAndColumns(
+                            isGrid = playlistViewType == PlaylistViewType.GRID,
+                            columns = playlistGridColumns
+                        )
+                        else -> null
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(end = 4.dp)
                     ) {
                         HeaderActionGroup(
                             actions = listOfNotNull(
+                                if (manualLibraryScanOnly && currentTabId != "EXPLORER") HeaderAction(
+                                    icon = MaterialSymbolIcon("sync"),
+                                    contentDescription = context.getString(R.string.settings_scan_library_now),
+                                    onClick = {
+                                        HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
+                                        onRefreshClick()
+                                    }
+                                ) else null,
                                 if (showShuffle) HeaderAction(
                                     icon = RhythmIcons.Shuffle,
                                     contentDescription = context.getString(R.string.cd_shuffle),
@@ -1058,32 +1133,15 @@ fun LibraryScreen(
                                         onShuffleQueue(bottomBarSongs)
                                     }
                                 ) else null,
-                                when (currentTabId) {
-                                    "ALBUMS" -> HeaderAction(
-                                        icon = if (albumViewType == AlbumViewType.LIST) RhythmIcons.GridView else MaterialSymbolIcon("view_list", filled = true),
-                                        contentDescription = if (albumViewType == AlbumViewType.LIST) "Switch to Grid View" else "Switch to List View",
+                                activeGridScale?.let { currentScale ->
+                                    HeaderAction(
+                                        icon = MaterialSymbolIcon(LibraryGridScale.symbolName(currentScale), filled = true),
+                                        contentDescription = stringResource(R.string.cd_toggle_view_type),
                                         onClick = {
                                             HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
-                                            appSettings.setAlbumViewType(if (albumViewType == AlbumViewType.LIST) AlbumViewType.GRID else AlbumViewType.LIST)
+                                            showViewScaleMenu = true
                                         }
                                     )
-                                    "ARTISTS", "ALBUM_ARTISTS" -> HeaderAction(
-                                        icon = if (artistViewType == ArtistViewType.LIST) RhythmIcons.GridView else MaterialSymbolIcon("view_list", filled = true),
-                                        contentDescription = if (artistViewType == ArtistViewType.LIST) "Switch to Grid View" else "Switch to List View",
-                                        onClick = {
-                                            HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
-                                            appSettings.setArtistViewType(if (artistViewType == ArtistViewType.LIST) ArtistViewType.GRID else ArtistViewType.LIST)
-                                        }
-                                    )
-                                    "PLAYLISTS" -> HeaderAction(
-                                        icon = if (playlistViewType == PlaylistViewType.LIST) RhythmIcons.GridView else MaterialSymbolIcon("view_list", filled = true),
-                                        contentDescription = if (playlistViewType == PlaylistViewType.LIST) "Switch to Grid View" else "Switch to List View",
-                                        onClick = {
-                                            HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
-                                            appSettings.setPlaylistViewType(if (playlistViewType == PlaylistViewType.LIST) PlaylistViewType.GRID else PlaylistViewType.LIST)
-                                        }
-                                    )
-                                    else -> null
                                 },
                                 if (currentTabId == "SONGS" || currentTabId == "ALBUMS" || currentTabId == "DATES") HeaderAction(
                                     contentDescription = context.getString(R.string.content_desc_sort_songs),
@@ -1095,6 +1153,7 @@ fun LibraryScreen(
                                         val sortIcon = when (sortOrder) {
                                             MusicViewModel.SortOrder.TITLE_ASC, MusicViewModel.SortOrder.TITLE_DESC -> RhythmIcons.SortByAlpha
                                             MusicViewModel.SortOrder.ARTIST_ASC, MusicViewModel.SortOrder.ARTIST_DESC -> RhythmIcons.ArtistFilled
+                                            MusicViewModel.SortOrder.ARTIST_YEAR_ASC, MusicViewModel.SortOrder.ARTIST_YEAR_DESC -> MaterialSymbolIcon("perm_contact_calendar", filled = true)
                                             MusicViewModel.SortOrder.ALBUM_ASC, MusicViewModel.SortOrder.ALBUM_DESC -> RhythmIcons.AlbumFilled
                                             MusicViewModel.SortOrder.YEAR_ASC, MusicViewModel.SortOrder.YEAR_DESC -> MaterialSymbolIcon("calendar_month", filled = true)
                                             MusicViewModel.SortOrder.DATE_ADDED_ASC, MusicViewModel.SortOrder.DATE_ADDED_DESC -> RhythmIcons.DateRange
@@ -1103,14 +1162,15 @@ fun LibraryScreen(
                                         val sortText = when (sortOrder) {
                                             MusicViewModel.SortOrder.TITLE_ASC, MusicViewModel.SortOrder.TITLE_DESC -> context.getString(R.string.library_sort_title)
                                             MusicViewModel.SortOrder.ARTIST_ASC, MusicViewModel.SortOrder.ARTIST_DESC -> context.getString(R.string.library_sort_artist)
+                                            MusicViewModel.SortOrder.ARTIST_YEAR_ASC, MusicViewModel.SortOrder.ARTIST_YEAR_DESC -> context.getString(R.string.library_sort_artist_year)
                                             MusicViewModel.SortOrder.ALBUM_ASC, MusicViewModel.SortOrder.ALBUM_DESC -> context.getString(R.string.library_sort_album)
                                             MusicViewModel.SortOrder.YEAR_ASC, MusicViewModel.SortOrder.YEAR_DESC -> context.getString(R.string.metadata_year)
                                             MusicViewModel.SortOrder.DATE_ADDED_ASC, MusicViewModel.SortOrder.DATE_ADDED_DESC -> context.getString(R.string.library_sort_date_added)
                                             MusicViewModel.SortOrder.DATE_MODIFIED_ASC, MusicViewModel.SortOrder.DATE_MODIFIED_DESC -> context.getString(R.string.library_sort_date_modified)
                                         }
                                         val sortArrowIcon = when (sortOrder) {
-                                            MusicViewModel.SortOrder.TITLE_ASC, MusicViewModel.SortOrder.ARTIST_ASC, MusicViewModel.SortOrder.ALBUM_ASC, MusicViewModel.SortOrder.YEAR_ASC, MusicViewModel.SortOrder.DATE_ADDED_ASC, MusicViewModel.SortOrder.DATE_MODIFIED_ASC -> RhythmIcons.ArrowUpward
-                                            MusicViewModel.SortOrder.TITLE_DESC, MusicViewModel.SortOrder.ARTIST_DESC, MusicViewModel.SortOrder.ALBUM_DESC, MusicViewModel.SortOrder.YEAR_DESC, MusicViewModel.SortOrder.DATE_ADDED_DESC, MusicViewModel.SortOrder.DATE_MODIFIED_DESC -> RhythmIcons.ArrowDownward
+                                            MusicViewModel.SortOrder.TITLE_ASC, MusicViewModel.SortOrder.ARTIST_ASC, MusicViewModel.SortOrder.ARTIST_YEAR_ASC, MusicViewModel.SortOrder.ALBUM_ASC, MusicViewModel.SortOrder.YEAR_ASC, MusicViewModel.SortOrder.DATE_ADDED_ASC, MusicViewModel.SortOrder.DATE_MODIFIED_ASC -> RhythmIcons.ArrowUpward
+                                            MusicViewModel.SortOrder.TITLE_DESC, MusicViewModel.SortOrder.ARTIST_DESC, MusicViewModel.SortOrder.ARTIST_YEAR_DESC, MusicViewModel.SortOrder.ALBUM_DESC, MusicViewModel.SortOrder.YEAR_DESC, MusicViewModel.SortOrder.DATE_ADDED_DESC, MusicViewModel.SortOrder.DATE_MODIFIED_DESC -> RhythmIcons.ArrowDownward
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
@@ -1168,6 +1228,43 @@ fun LibraryScreen(
                                             )
                                         }
                                     }
+                                ) else null,
+                                if (currentTabId == "EXPLORER") HeaderAction(
+                                    contentDescription = context.getString(R.string.content_desc_sort_explorer),
+                                    onClick = {
+                                        HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
+                                        showExplorerSortMenu = true
+                                    },
+                                    content = {
+                                        val sortText = when (explorerSortOrder) {
+                                            ExplorerSortOrder.FILENAME_ASC, ExplorerSortOrder.FILENAME_DESC -> context.getString(R.string.library_sort_filename)
+                                            ExplorerSortOrder.TITLE_ASC, ExplorerSortOrder.TITLE_DESC -> context.getString(R.string.library_sort_title)
+                                            ExplorerSortOrder.DATE_MODIFIED_ASC, ExplorerSortOrder.DATE_MODIFIED_DESC -> context.getString(R.string.library_sort_date_modified)
+                                            ExplorerSortOrder.DATE_ADDED_ASC, ExplorerSortOrder.DATE_ADDED_DESC -> context.getString(R.string.library_sort_date_added)
+                                            ExplorerSortOrder.TRACK_NUMBER_ASC, ExplorerSortOrder.TRACK_NUMBER_DESC -> context.getString(R.string.sort_track_number)
+                                        }
+                                        val sortArrowIcon = if (explorerSortOrder.ascending) RhythmIcons.ArrowUpward else RhythmIcons.ArrowDownward
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = RhythmIcons.Sort,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = sortText,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Icon(
+                                                imageVector = sortArrowIcon,
+                                                contentDescription = if (explorerSortOrder.ascending) context.getString(R.string.library_sort_ascending) else context.getString(R.string.library_sort_descending),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                 ) else null
                             )
                         )
@@ -1189,13 +1286,14 @@ fun LibraryScreen(
                                 val currentKey = when (activeSortOrder) {
                                     MusicViewModel.SortOrder.TITLE_ASC, MusicViewModel.SortOrder.TITLE_DESC -> "TITLE"
                                     MusicViewModel.SortOrder.ARTIST_ASC, MusicViewModel.SortOrder.ARTIST_DESC -> "ARTIST"
+                                    MusicViewModel.SortOrder.ARTIST_YEAR_ASC, MusicViewModel.SortOrder.ARTIST_YEAR_DESC -> "ARTIST_YEAR"
                                     MusicViewModel.SortOrder.ALBUM_ASC, MusicViewModel.SortOrder.ALBUM_DESC -> "ALBUM"
                                     MusicViewModel.SortOrder.YEAR_ASC, MusicViewModel.SortOrder.YEAR_DESC -> "YEAR"
                                     MusicViewModel.SortOrder.DATE_ADDED_ASC, MusicViewModel.SortOrder.DATE_ADDED_DESC -> "DATE_ADDED"
                                     MusicViewModel.SortOrder.DATE_MODIFIED_ASC, MusicViewModel.SortOrder.DATE_MODIFIED_DESC -> "DATE_MODIFIED"
                                 }
                                 val isAscending = when (activeSortOrder) {
-                                    MusicViewModel.SortOrder.TITLE_ASC, MusicViewModel.SortOrder.ARTIST_ASC, MusicViewModel.SortOrder.ALBUM_ASC, MusicViewModel.SortOrder.YEAR_ASC, MusicViewModel.SortOrder.DATE_ADDED_ASC, MusicViewModel.SortOrder.DATE_MODIFIED_ASC -> true
+                                    MusicViewModel.SortOrder.TITLE_ASC, MusicViewModel.SortOrder.ARTIST_ASC, MusicViewModel.SortOrder.ARTIST_YEAR_ASC, MusicViewModel.SortOrder.ALBUM_ASC, MusicViewModel.SortOrder.YEAR_ASC, MusicViewModel.SortOrder.DATE_ADDED_ASC, MusicViewModel.SortOrder.DATE_MODIFIED_ASC -> true
                                     else -> false
                                 }
 
@@ -1203,6 +1301,7 @@ fun LibraryScreen(
                                     return when (key) {
                                         "TITLE" -> if (asc) MusicViewModel.SortOrder.TITLE_ASC else MusicViewModel.SortOrder.TITLE_DESC
                                         "ARTIST" -> if (asc) MusicViewModel.SortOrder.ARTIST_ASC else MusicViewModel.SortOrder.ARTIST_DESC
+                                        "ARTIST_YEAR" -> if (asc) MusicViewModel.SortOrder.ARTIST_YEAR_ASC else MusicViewModel.SortOrder.ARTIST_YEAR_DESC
                                         "ALBUM" -> if (asc) MusicViewModel.SortOrder.ALBUM_ASC else MusicViewModel.SortOrder.ALBUM_DESC
                                         "YEAR" -> if (asc) MusicViewModel.SortOrder.YEAR_ASC else MusicViewModel.SortOrder.YEAR_DESC
                                         "DATE_ADDED" -> if (asc) MusicViewModel.SortOrder.DATE_ADDED_ASC else MusicViewModel.SortOrder.DATE_ADDED_DESC
@@ -1216,6 +1315,7 @@ fun LibraryScreen(
                                     RhythmSortOption("ARTIST", context.getString(R.string.library_sort_artist), RhythmIcons.ArtistFilled),
                                     RhythmSortOption("ALBUM", context.getString(R.string.library_sort_album), RhythmIcons.AlbumFilled),
                                     RhythmSortOption("YEAR", context.getString(R.string.metadata_year), RhythmIcons.CalendarMonth),
+                                    RhythmSortOption("ARTIST_YEAR", context.getString(R.string.library_sort_artist_year), MaterialSymbolIcon("perm_contact_calendar", filled = true)),
                                     RhythmSortOption("DATE_ADDED", context.getString(R.string.library_sort_date_added), RhythmIcons.DateRange),
                                     RhythmSortOption("DATE_MODIFIED", context.getString(R.string.library_sort_date_modified), MaterialSymbolIcon("edit_calendar", filled = true))
                                 ).filter { option ->
@@ -1304,6 +1404,120 @@ fun LibraryScreen(
                                         showPlaylistSortMenu = false
                                         if (playlistSortOrder != newOrder) {
                                             appSettings.setPlaylistSortOrder(newOrder.name)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (currentTabId == "EXPLORER") {
+                        Box {
+                            DropdownMenu(
+                                expanded = showExplorerSortMenu,
+                                onDismissRequest = { showExplorerSortMenu = false },
+                                shape = RhythmSortMenuShape,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                shadowElevation = RhythmSortMenuElevation,
+                                modifier = Modifier
+                                    .widthIn(min = 250.dp)
+                                    .padding(8.dp)
+                            ) {
+                                val explorerSortOptions = listOf(
+                                    RhythmSortOption("FILENAME", context.getString(R.string.library_sort_filename), RhythmIcons.Folder),
+                                    RhythmSortOption("TITLE", context.getString(R.string.library_sort_title), RhythmIcons.SortByAlpha),
+                                    RhythmSortOption("DATE_MODIFIED", context.getString(R.string.library_sort_date_modified), MaterialSymbolIcon("edit_calendar", filled = true)),
+                                    RhythmSortOption("DATE_ADDED", context.getString(R.string.library_sort_date_added), RhythmIcons.DateRange),
+                                    RhythmSortOption("TRACK_NUMBER", context.getString(R.string.sort_track_number), MaterialSymbolIcon("format_list_numbered"))
+                                )
+
+                                RhythmSortMenuContent(
+                                    selectedKey = explorerSortOrder.key,
+                                    isAscending = explorerSortOrder.ascending,
+                                    options = explorerSortOptions,
+                                    onKeySelected = { key ->
+                                        HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
+                                        val newOrder = ExplorerSortOrder.fromKey(key, explorerSortOrder.ascending)
+                                        showExplorerSortMenu = false
+                                        if (explorerSortOrder != newOrder) {
+                                            appSettings.setExplorerSortOrder(newOrder.name)
+                                        }
+                                    },
+                                    onDirectionToggled = { asc ->
+                                        HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
+                                        val newOrder = ExplorerSortOrder.fromKey(explorerSortOrder.key, asc)
+                                        showExplorerSortMenu = false
+                                        if (explorerSortOrder != newOrder) {
+                                            appSettings.setExplorerSortOrder(newOrder.name)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    activeGridScale?.let { currentScale ->
+                        Box {
+                            DropdownMenu(
+                                expanded = showViewScaleMenu,
+                                onDismissRequest = { showViewScaleMenu = false },
+                                shape = RhythmSortMenuShape,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                shadowElevation = RhythmSortMenuElevation,
+                                modifier = Modifier
+                                    .widthIn(min = 210.dp)
+                                    .padding(8.dp)
+                            ) {
+                                val scaleOptions = listOf(
+                                    LibraryGridScale.LIST to R.string.library_view_list,
+                                    LibraryGridScale.ONE_BY_ONE to R.string.library_view_grid_1x1,
+                                    LibraryGridScale.TWO_BY_TWO to R.string.library_view_grid_2x2,
+                                    LibraryGridScale.THREE_BY_THREE to R.string.library_view_grid_3x3
+                                ).map { (scale, labelRes) ->
+                                    RhythmSortOption(
+                                        key = scale.name,
+                                        label = context.getString(labelRes),
+                                        icon = MaterialSymbolIcon(
+                                            LibraryGridScale.symbolName(scale),
+                                            filled = true
+                                        )
+                                    )
+                                }
+
+                                RhythmSortOptionList(
+                                    selectedKey = currentScale.name,
+                                    options = scaleOptions,
+                                    modifier = Modifier.padding(4.dp),
+                                    onKeySelected = { key ->
+                                        LibraryGridScale.fromKey(key)?.let { scale ->
+                                            HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
+                                            showViewScaleMenu = false
+                                            when (currentTabId) {
+                                                "ALBUMS" -> {
+                                                    if (scale.isGrid) {
+                                                        appSettings.setAlbumViewType(AlbumViewType.GRID)
+                                                        appSettings.setAlbumGridColumns(scale.columns)
+                                                    } else {
+                                                        appSettings.setAlbumViewType(AlbumViewType.LIST)
+                                                    }
+                                                }
+                                                "ARTISTS", "ALBUM_ARTISTS" -> {
+                                                    if (scale.isGrid) {
+                                                        appSettings.setArtistViewType(ArtistViewType.GRID)
+                                                        appSettings.setArtistGridColumns(scale.columns)
+                                                    } else {
+                                                        appSettings.setArtistViewType(ArtistViewType.LIST)
+                                                    }
+                                                }
+                                                "PLAYLISTS" -> {
+                                                    if (scale.isGrid) {
+                                                        appSettings.setPlaylistViewType(PlaylistViewType.GRID)
+                                                        appSettings.setPlaylistGridColumns(scale.columns)
+                                                    } else {
+                                                        appSettings.setPlaylistViewType(PlaylistViewType.LIST)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 )
@@ -1535,7 +1749,7 @@ fun LibraryScreen(
                         val currentTabId = visibleTabIds.getOrNull(selectedTabIndex)
                         
                         AnimatedVisibility(
-                            visible = currentTabId == "SONGS" || (currentTabId == "EXPLORER" && explorerPath != null),
+                            visible = (currentTabId == "SONGS" && showLibraryFilterChips) || (currentTabId == "EXPLORER" && explorerPath != null),
                             enter = expandVertically() + fadeIn(),
                             exit = shrinkVertically() + fadeOut()
                         ) {
@@ -1663,13 +1877,16 @@ fun LibraryScreen(
                                             showAddToPlaylistSheet = true
                                         },
                                         onAddToQueue = { song ->
-                                            if (isStreamingMode) onStreamingAddToQueue?.invoke(song) else onAddToQueue(song)
+                                            val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                                            if (songIsStreaming) onStreamingAddToQueue?.invoke(song) else onAddToQueue(song)
                                         },
                                         onPlayNext = { song ->
-                                            if (isStreamingMode) onStreamingPlayNext?.invoke(song) else musicViewModel.playNext(song)
+                                            val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                                            if (songIsStreaming) onStreamingPlayNext?.invoke(song) else musicViewModel.playNext(song)
                                         },
-                                        onToggleFavorite = if (isStreamingMode) onStreamingToggleFavorite else { song ->
-                                            musicViewModel.toggleFavorite(song)
+                                        onToggleFavorite = { song ->
+                                            val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                                            if (songIsStreaming) onStreamingToggleFavorite?.invoke(song) else musicViewModel.toggleFavorite(song)
                                         },
                                         favoriteSongs = favoriteSongs,
                                         onGoToArtist = onNavigateToArtist,
@@ -1707,7 +1924,9 @@ fun LibraryScreen(
                                             isStreamingMode = isStreamingMode,
                                             streamingDownloadedSongIds = streamingDownloadedSongIds,
                                             streamingDownloadingSongIds = streamingDownloadingSongIds,
-                                            onStreamingToggleDownload = onStreamingToggleDownload
+                                            onStreamingToggleDownload = onStreamingToggleDownload,
+                                            unifiedLibraryEnabled = unifiedLibraryEnabled,
+                                            streamingSongIds = streamingSongIds
                                         )
                                     }
                                     "LIKED" -> SingleCardSongsContent(
@@ -1722,13 +1941,16 @@ fun LibraryScreen(
                                             showAddToPlaylistSheet = true
                                         },
                                         onAddToQueue = { song ->
-                                            if (isStreamingMode) onStreamingAddToQueue?.invoke(song) else onAddToQueue(song)
+                                            val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                                            if (songIsStreaming) onStreamingAddToQueue?.invoke(song) else onAddToQueue(song)
                                         },
                                         onPlayNext = { song ->
-                                            if (isStreamingMode) onStreamingPlayNext?.invoke(song) else musicViewModel.playNext(song)
+                                            val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                                            if (songIsStreaming) onStreamingPlayNext?.invoke(song) else musicViewModel.playNext(song)
                                         },
-                                        onToggleFavorite = if (isStreamingMode) onStreamingToggleFavorite else { song ->
-                                            musicViewModel.toggleFavorite(song)
+                                        onToggleFavorite = { song ->
+                                            val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                                            if (songIsStreaming) onStreamingToggleFavorite?.invoke(song) else musicViewModel.toggleFavorite(song)
                                         },
                                         favoriteSongs = favoriteSongs,
                                         onGoToArtist = onNavigateToArtist,
@@ -1769,7 +1991,9 @@ fun LibraryScreen(
                                             isStreamingMode = isStreamingMode,
                                             streamingDownloadedSongIds = streamingDownloadedSongIds,
                                             streamingDownloadingSongIds = streamingDownloadingSongIds,
-                                            onStreamingToggleDownload = onStreamingToggleDownload
+                                            onStreamingToggleDownload = onStreamingToggleDownload,
+                                            unifiedLibraryEnabled = unifiedLibraryEnabled,
+                                            streamingSongIds = streamingSongIds
                                         )
                                     "PLAYLISTS" -> SingleCardPlaylistsContent(
                                         playlists = playlists,
@@ -1783,7 +2007,7 @@ fun LibraryScreen(
                                         appSettings = appSettings,
                                         onRefreshClick = onRefreshClick,
                                         bottomPadding = baseLibraryBottomPadding,
-                                        downloadedSongIds = if (isStreamingMode) streamingDownloadedSongIds else emptySet()
+                                        downloadedSongIds = if (isStreamingMode || unifiedLibraryEnabled) streamingDownloadedSongIds else emptySet()
                                     )
                                     "ALBUMS" -> {
                                         SingleCardAlbumsContent(
@@ -1841,10 +2065,19 @@ fun LibraryScreen(
                                         songsToAddToPlaylist = listOf(song)
                                         showAddToPlaylistSheet = true
                                     },
-                                    onAddToQueue = onAddToQueue,
-                                    onPlayNext = { song -> musicViewModel.playNext(song) },
-                                    onToggleFavorite = { song -> musicViewModel.toggleFavorite(song) },
-                                    favoriteSongs = musicViewModel.favoriteSongs.collectAsState().value,
+                                    onAddToQueue = { song ->
+                                        val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                                        if (songIsStreaming) onStreamingAddToQueue?.invoke(song) else onAddToQueue(song)
+                                    },
+                                    onPlayNext = { song ->
+                                        val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                                        if (songIsStreaming) onStreamingPlayNext?.invoke(song) else musicViewModel.playNext(song)
+                                    },
+                                    onToggleFavorite = { song ->
+                                        val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))
+                                        if (songIsStreaming) onStreamingToggleFavorite?.invoke(song) else musicViewModel.toggleFavorite(song)
+                                    },
+                                    favoriteSongs = favoriteSongs,
                                     onGoToArtist = onNavigateToArtist,
                                     onGoToAlbum = onAlbumBottomSheetClick,
                                     onShowSongInfo = { song ->
@@ -1878,7 +2111,9 @@ fun LibraryScreen(
                                         isStreamingMode = isStreamingMode,
                                         streamingDownloadedSongIds = streamingDownloadedSongIds,
                                         streamingDownloadingSongIds = streamingDownloadingSongIds,
-                                        onStreamingToggleDownload = onStreamingToggleDownload
+                                        onStreamingToggleDownload = onStreamingToggleDownload,
+                                        unifiedLibraryEnabled = unifiedLibraryEnabled,
+                                        streamingSongIds = streamingSongIds
                                     )
                                     "EXPLORER" -> SingleCardExplorerContent(
                                         songs = songs,
@@ -1921,7 +2156,8 @@ fun LibraryScreen(
                                         selectedSongIds = selectedSongIds,
                                         onSongLongPress = onSongLongPress,
                                         onSongSelectionToggle = onSongSelectionToggle,
-                                        multiSelectionState = multiSelectionState
+                                        multiSelectionState = multiSelectionState,
+                                        explorerSortOrder = explorerSortOrder
                                     )
                                 }
                             }
@@ -2332,11 +2568,16 @@ fun SingleCardSongsContent(
     isStreamingMode: Boolean = false,
     streamingDownloadedSongIds: Set<String> = emptySet(),
     streamingDownloadingSongIds: Set<String> = emptySet(),
-    onStreamingToggleDownload: ((Song) -> Unit)? = null
+    onStreamingToggleDownload: ((Song) -> Unit)? = null,
+    unifiedLibraryEnabled: Boolean = false,
+    streamingSongIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
     val appSettings = remember { AppSettings.getInstance(context) }
     val groupByAlbumArtist by appSettings.groupByAlbumArtist.collectAsState()
+    val songSwipeEnabled by appSettings.gestureSongSwipeActionEnabled.collectAsState()
+    val songSwipeAction by appSettings.gestureSongSwipeAction.collectAsState()
+    val songShareHandler = LocalSongShareHandler.current
     
     val selectedSongs = multiSelectionState?.selectedSongs?.collectAsState()?.value ?: emptyList()
     var songForOverflow by remember { mutableStateOf<Song?>(null) }
@@ -2462,9 +2703,40 @@ fun SingleCardSongsContent(
                 targetValue = if (canScroll) 36.dp else 16.dp,
                 animationSpec = tween(durationMillis = 200)
             )
+            chromahub.rhythm.app.shared.presentation.components.common.KeepUnscrolledListAtTop(
+                listState = listState,
+                rows = preparedSongs
+            )
+            val dragToSelectState = chromahub.rhythm.app.shared.presentation.components.common.rememberDragToSelectState<Song>()
+            var dragBaselineIds by remember { mutableStateOf(selectedSongIds) }
+            LaunchedEffect(selectedSongIds, dragToSelectState.isPointerDown) {
+                if (!dragToSelectState.isPointerDown) {
+                    dragBaselineIds = selectedSongIds
+                }
+            }
+
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .let { m ->
+                        if (multiSelectionState != null) {
+                            m.dragToSelect(
+                                listState = listState,
+                                state = dragToSelectState,
+                                itemCount = preparedSongs.size,
+                                itemAt = { idx -> preparedSongs.getOrNull(idx) },
+                                onDragRange = { range, select ->
+                                    multiSelectionState.applyDragRange(
+                                        items = preparedSongs,
+                                        range = range,
+                                        select = select,
+                                        baselineIds = dragBaselineIds
+                                    )
+                                }
+                            )
+                        } else m
+                    },
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = animatedEndPadding,
@@ -2481,7 +2753,32 @@ fun SingleCardSongsContent(
                     AnimateIn(modifier = Modifier.animateItem()) {
                         val isSelected = selectedSongIds.contains(song.id)
                         val selectionIndex = multiSelectionState?.getSelectionIndex(song.id)
+                        val rowShape = groupedLibraryItemShape(index, preparedSongs.size)
                         
+                        chromahub.rhythm.app.shared.presentation.components.common.SwipeToQueueBox(
+                            onSwipe = if (!isSelectionMode && songSwipeEnabled) {
+                                {
+                                    when (songSwipeAction) {
+                                        SongSwipeAction.ADD_TO_QUEUE -> onAddToQueue(song)
+                                        SongSwipeAction.PLAY_NEXT -> onPlayNext(song)
+                                        SongSwipeAction.TOGGLE_FAVORITE -> onToggleFavorite?.invoke(song)
+                                        SongSwipeAction.ADD_TO_PLAYLIST -> onAddToPlaylist(song)
+                                        SongSwipeAction.SHOW_SONG_INFO -> onShowSongInfo(song)
+                                        SongSwipeAction.SHARE -> {
+                                            val request = SongShareRequest(song = song)
+                                            if (songShareHandler != null) {
+                                                songShareHandler(request)
+                                            } else {
+                                                shareSongAudioFile(context, song)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else null,
+                            icon = songSwipeAction.icon(),
+                            shape = rowShape
+                        ) { swipeModifier ->
+                        Box(modifier = swipeModifier) {
                         LibrarySongItemWrapper(
                             song = song,
                             onClick = {
@@ -2543,19 +2840,26 @@ fun SingleCardSongsContent(
                             currentSong = currentSong,
                             isPlaying = isPlaying,
                             haptics = haptics,
-                            itemShape = groupedLibraryItemShape(index, preparedSongs.size),
+                            itemShape = rowShape,
                             isSelected = isSelected,
                             isSelectionMode = isSelectionMode,
                             selectionIndex = selectionIndex,
-                            onLongPress = { onSongLongPress(song) },
+                            onLongPress = {
+                                val nextSelected = !isSelected
+                                dragBaselineIds = if (nextSelected) selectedSongIds + song.id else selectedSongIds - song.id
+                                onSongLongPress(song)
+                                dragToSelectState.onItemLongPressed(index, song, nextSelected)
+                            },
                             customMenuContent = songMenuContent?.let { menuBuilder ->
                                 { dismissMenu -> menuBuilder(song, dismissMenu) }
                             },
-                            isDownloaded = isStreamingMode && streamingDownloadedSongIds.contains(song.id),
-                            isDownloading = isStreamingMode && streamingDownloadingSongIds.contains(song.id),
-                            onToggleDownload = if (isStreamingMode) ({ onStreamingToggleDownload?.invoke(song) }) else null,
+                            isDownloaded = (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))) && streamingDownloadedSongIds.contains(song.id),
+                            isDownloading = (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))) && streamingDownloadingSongIds.contains(song.id),
+                            onToggleDownload = if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))) ({ onStreamingToggleDownload?.invoke(song) }) else null,
                             onOverflowClick = { songForOverflow = song }
                         )
+                        }
+                        }
                     }
                 }
             }
@@ -2582,6 +2886,7 @@ fun SingleCardSongsContent(
 
     if (songForOverflow != null) {
         val targetSong = songForOverflow!!
+        val targetIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(targetSong, streamingSongIds))
         SongOverflowBottomSheet(
             song = targetSong,
             onDismiss = { songForOverflow = null },
@@ -2635,13 +2940,13 @@ fun SingleCardSongsContent(
                 resolvedArtist?.let { onGoToArtist(it) }
             },
             onShowSongInfo = { onShowSongInfo(targetSong) },
-            onEditSong = onEditSong?.let { fn -> { fn(targetSong) } },
-            onAddToBlacklist = onAddToBlacklist?.let { fn -> { fn(targetSong) } },
-            onDeleteSong = onDeleteSong?.let { fn -> { fn(targetSong) } },
-            isDownloaded = isStreamingMode && streamingDownloadedSongIds.contains(targetSong.id),
-            isDownloading = isStreamingMode && streamingDownloadingSongIds.contains(targetSong.id),
-            onToggleDownload = if (isStreamingMode) ({ onStreamingToggleDownload?.invoke(targetSong) }) else null,
-            isStreaming = isStreamingMode
+            onEditSong = if (!targetIsStreaming) onEditSong?.let { fn -> { fn(targetSong) } } else null,
+            onAddToBlacklist = if (!targetIsStreaming) onAddToBlacklist?.let { fn -> { fn(targetSong) } } else null,
+            onDeleteSong = if (!targetIsStreaming) onDeleteSong?.let { fn -> { fn(targetSong) } } else null,
+            isDownloaded = targetIsStreaming && streamingDownloadedSongIds.contains(targetSong.id),
+            isDownloading = targetIsStreaming && streamingDownloadingSongIds.contains(targetSong.id),
+            onToggleDownload = if (targetIsStreaming) ({ onStreamingToggleDownload?.invoke(targetSong) }) else null,
+            isStreaming = targetIsStreaming
         )
     }
 }
@@ -2663,6 +2968,7 @@ fun SingleCardPlaylistsContent(
 ) {
     val context = LocalContext.current
     val playlistViewType by appSettings.playlistViewType.collectAsState()
+    val playlistGridColumns by appSettings.playlistGridColumns.collectAsState()
     val playlistSortOrderString by appSettings.playlistSortOrder.collectAsState()
     val playlistSortOrder = try {
         LibraryPlaylistSortOrder.valueOf(playlistSortOrderString)
@@ -2772,14 +3078,10 @@ fun SingleCardPlaylistsContent(
             }
 
             if (playlistViewType == PlaylistViewType.GRID) {
-                val gridWidthDp = windowScreenWidthDp()
-                val columnsCount = remember(gridWidthDp) {
-                    val cols = (gridWidthDp - 32 + 12) / (160 + 12)
-                    maxOf(cols, 1)
-                }
+                val columnsCount = LibraryGridScale.sanitizeColumns(playlistGridColumns)
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(160.dp),
+                    columns = GridCells.Fixed(columnsCount),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = 16.dp,
@@ -2787,8 +3089,8 @@ fun SingleCardPlaylistsContent(
                         top = 16.dp,
                         bottom = bottomPadding + 80.dp
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (columnsCount >= 3) 6.dp else 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (columnsCount >= 3) 6.dp else 4.dp)
                 ) {
                     itemsIndexed(
                         items = preparedPlaylists,
@@ -2802,7 +3104,8 @@ fun SingleCardPlaylistsContent(
                                 onClick = { onPlaylistClick(playlist) },
                                 haptics = haptics,
                                 shape = shape,
-                                downloadedSongIds = downloadedSongIds
+                                downloadedSongIds = downloadedSongIds,
+                                columnsCount = columnsCount
                             )
                         }
                     }
@@ -2877,7 +3180,8 @@ fun SingleCardAlbumsContent(
 ) {
     val context = LocalContext.current
     val albumViewType by appSettings.albumViewType.collectAsState()
-    
+    val albumGridColumns by appSettings.albumGridColumns.collectAsState()
+
     var isLoading by remember { mutableStateOf(true) }
     var preparedAlbums by remember { mutableStateOf(albums) }
     
@@ -2941,14 +3245,10 @@ fun SingleCardAlbumsContent(
             }
 
             if (albumViewType == AlbumViewType.GRID) {
-                val gridWidthDp = windowScreenWidthDp()
-                val columnsCount = remember(gridWidthDp) {
-                    val cols = (gridWidthDp - 32 + 12) / (160 + 12)
-                    maxOf(cols, 1)
-                }
+                val columnsCount = LibraryGridScale.sanitizeColumns(albumGridColumns)
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(160.dp),
+                    columns = GridCells.Fixed(columnsCount),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = 16.dp,
@@ -2956,8 +3256,8 @@ fun SingleCardAlbumsContent(
                         top = 16.dp,
                         bottom = bottomPadding + 80.dp
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (columnsCount >= 3) 6.dp else 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (columnsCount >= 3) 6.dp else 4.dp)
                 ) {
                     itemsIndexed(
                         items = preparedAlbums,
@@ -2971,7 +3271,8 @@ fun SingleCardAlbumsContent(
                                 onClick = { onAlbumBottomSheetClick(album) },
                                 onPlayClick = { onAlbumClick(album) },
                                 haptics = haptics,
-                                shape = shape
+                                shape = shape,
+                                columnsCount = columnsCount
                             )
                         }
                     }
@@ -3151,6 +3452,7 @@ fun AlbumsTab(
     val context = LocalContext.current
     val appSettings = remember { AppSettings.getInstance(context) }
     val albumViewType by appSettings.albumViewType.collectAsState()
+    val albumGridColumns by appSettings.albumGridColumns.collectAsState()
 
     if (albums.isEmpty()) {
         EmptyState(
@@ -3212,11 +3514,20 @@ fun AlbumsTab(
 
                     Spacer(modifier = Modifier.weight(1f))
 
+                    val legacyAlbumScale = LibraryGridScale.fromViewTypeAndColumns(
+                        isGrid = albumViewType == AlbumViewType.GRID,
+                        columns = albumGridColumns
+                    )
                     FilledIconButton(
                         onClick = {
                             HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
-                            val newViewType = if (albumViewType == AlbumViewType.LIST) AlbumViewType.GRID else AlbumViewType.LIST
-                            appSettings.setAlbumViewType(newViewType)
+                            val nextScale = legacyAlbumScale.next()
+                            if (nextScale.isGrid) {
+                                appSettings.setAlbumViewType(AlbumViewType.GRID)
+                                appSettings.setAlbumGridColumns(nextScale.columns)
+                            } else {
+                                appSettings.setAlbumViewType(AlbumViewType.LIST)
+                            }
                         },
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surface,
@@ -3225,7 +3536,7 @@ fun AlbumsTab(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            imageVector = if (albumViewType == AlbumViewType.LIST) RhythmIcons.AppsGrid else RhythmIcons.List,
+                            imageVector = MaterialSymbolIcon(LibraryGridScale.symbolName(legacyAlbumScale), filled = true),
                             contentDescription = stringResource(R.string.cd_toggle_view_type),
                             modifier = Modifier.size(18.dp)
                         )
@@ -3259,7 +3570,8 @@ fun AlbumsTab(
                         },
                         onAlbumPlay = onAlbumClick,
                         onSongClick = onSongClick,
-                        haptics = haptics
+                        haptics = haptics,
+                        columnsCount = albumGridColumns
                     )
                 } else {
                     LazyColumn(
@@ -3688,7 +4000,7 @@ fun LibrarySongItemWrapper(
                     onLongPress()
                 }
             ),
-        shape = itemShape,
+        shape = if (isCurrentSong || isSelected) ActiveItemShape else itemShape,
         color = containerColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
@@ -4466,16 +4778,13 @@ fun AlbumsGrid(
     onAlbumClick: (Album) -> Unit,
     onAlbumPlay: (Album) -> Unit,
     onSongClick: (Song) -> Unit,
-    haptics: androidx.compose.ui.hapticfeedback.HapticFeedback
+    haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
+    columnsCount: Int = LibraryGridScale.DEFAULT_COLUMNS
 ) {
     val uniqueAlbums = remember(albums) { albums.distinctBy { it.id } }
-    val gridWidthDp = windowScreenWidthDp()
-    val columnsCount = remember(gridWidthDp) {
-        val cols = (gridWidthDp - 32 + 12) / (160 + 12)
-        maxOf(cols, 1)
-    }
+    val resolvedColumns = LibraryGridScale.sanitizeColumns(columnsCount)
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(160.dp),
+        columns = GridCells.Fixed(resolvedColumns),
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
@@ -4483,21 +4792,22 @@ fun AlbumsGrid(
             top = 8.dp,
             bottom = 16.dp
         ),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (resolvedColumns >= 3) 6.dp else 4.dp),
+        verticalArrangement = Arrangement.spacedBy(if (resolvedColumns >= 3) 6.dp else 4.dp)
     ) {
         itemsIndexed(
             items = uniqueAlbums,
             key = { _, item -> item.id }
         ) { index, album ->
             AnimateIn {
-                val shape = getLibraryResponsiveGridItemShape(index, uniqueAlbums.size, columnsCount)
+                val shape = getLibraryResponsiveGridItemShape(index, uniqueAlbums.size, resolvedColumns)
                 AlbumGridItem(
                     album = album,
                     onClick = { onAlbumClick(album) },
                     onPlayClick = { onAlbumPlay(album) },
                     haptics = haptics,
-                    shape = shape
+                    shape = shape,
+                    columnsCount = resolvedColumns
                 )
             }
         }
@@ -4512,12 +4822,15 @@ fun PlaylistGridItem(
     modifier: Modifier = Modifier,
     haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
     shape: Shape = RoundedCornerShape(20.dp),
-    downloadedSongIds: Set<String> = emptySet()
+    downloadedSongIds: Set<String> = emptySet(),
+    columnsCount: Int = LibraryGridScale.DEFAULT_COLUMNS
 ) {
     val context = LocalContext.current
     val offline = remember(playlist.songs, downloadedSongIds) {
         OfflineSummary.of(playlist.songs, downloadedSongIds, { it.id }, { it.codec })
     }
+    val cardPadding = if (columnsCount >= 3) 10.dp else 16.dp
+    val sectionSpacer = if (columnsCount >= 3) 8.dp else 14.dp
     
     Card(
         onClick = {
@@ -4539,7 +4852,7 @@ fun PlaylistGridItem(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp)
+                .padding(cardPadding)
         ) {
             Surface(
                 modifier = Modifier
@@ -4547,7 +4860,7 @@ fun PlaylistGridItem(
                     .aspectRatio(1f),
                 shape = rememberExpressiveShapeFor(
                     ExpressiveShapeTarget.PLAYLIST_ART,
-                    fallbackShape = RoundedCornerShape(16.dp)
+                    fallbackShape = RoundedCornerShape(if (columnsCount >= 3) 12.dp else 16.dp)
                 ),
                 tonalElevation = 0.dp,
                 color = MaterialTheme.colorScheme.primaryContainer
@@ -4567,13 +4880,13 @@ fun PlaylistGridItem(
                         Icon(
                             imageVector = RhythmIcons.PlaylistFilled,
                             contentDescription = null,
-                            modifier = Modifier.size(52.dp)
+                            modifier = Modifier.size(if (columnsCount >= 3) 36.dp else 52.dp)
                         )
                     }
                 }
             }
             
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(sectionSpacer))
             
             Text(
                 text = playlist.name,
@@ -4629,9 +4942,12 @@ fun AlbumGridItem(
     haptics: androidx.compose.ui.hapticfeedback.HapticFeedback,
     modifier: Modifier = Modifier,
     onPlayClick: () -> Unit = {},
-    shape: Shape = RoundedCornerShape(20.dp)
+    shape: Shape = RoundedCornerShape(20.dp),
+    columnsCount: Int = LibraryGridScale.DEFAULT_COLUMNS
 ) {
     val context = LocalContext.current
+    val cardPadding = if (columnsCount >= 3) 10.dp else 16.dp
+    val sectionSpacer = if (columnsCount >= 3) 8.dp else 14.dp
     
     Card(
         onClick = {
@@ -4656,7 +4972,7 @@ fun AlbumGridItem(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(cardPadding)
             ) {
                 Surface(
                     modifier = Modifier
@@ -4664,7 +4980,7 @@ fun AlbumGridItem(
                         .aspectRatio(1f),
                     shape = rememberExpressiveShapeFor(
                         ExpressiveShapeTarget.ALBUM_ART,
-                        fallbackShape = RoundedCornerShape(16.dp)
+                        fallbackShape = RoundedCornerShape(if (columnsCount >= 3) 12.dp else 16.dp)
                     ),
                     tonalElevation = 0.dp,
                     color = MaterialTheme.colorScheme.secondaryContainer
@@ -4690,13 +5006,13 @@ fun AlbumGridItem(
                                 imageVector = RhythmIcons.Album,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(52.dp)
+                                modifier = Modifier.size(if (columnsCount >= 3) 36.dp else 52.dp)
                             )
                         }
                     }
                 }
                 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(sectionSpacer))
                 
                 Text(
                     text = album.title,
@@ -4820,10 +5136,11 @@ fun SingleCardArtistsContent(
     onSortOptionChange: (ArtistSortOption) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val viewModel = viewModel<chromahub.rhythm.app.viewmodel.MusicViewModel>()
+    val viewModel = rememberMusicViewModel()
     val appSettings = remember { AppSettings.getInstance(context) }
     
     val artistViewType by appSettings.artistViewType.collectAsState()
+    val artistGridColumns by appSettings.artistGridColumns.collectAsState()
     
     var selectedCategory by remember { mutableStateOf("All") }
     var currentSortOption by remember(initialSortOption) { mutableStateOf(initialSortOption) }
@@ -4910,14 +5227,10 @@ fun SingleCardArtistsContent(
         }
 
         if (isGridView) {
-            val gridWidthDp = windowScreenWidthDp()
-            val columnsCount = remember(gridWidthDp) {
-                val cols = (gridWidthDp - 32 + 12) / (160 + 12)
-                maxOf(cols, 1)
-            }
+            val columnsCount = LibraryGridScale.sanitizeColumns(artistGridColumns)
             LazyVerticalGrid(
                 state = gridState,
-                columns = GridCells.Adaptive(160.dp),
+                columns = GridCells.Fixed(columnsCount),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
@@ -4925,8 +5238,8 @@ fun SingleCardArtistsContent(
                     top = 16.dp,
                     bottom = bottomPadding + 80.dp
                 ),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (columnsCount >= 3) 6.dp else 4.dp),
+                verticalArrangement = Arrangement.spacedBy(if (columnsCount >= 3) 6.dp else 4.dp)
             ) {
                 if (sortedArtists.isNotEmpty()) {
                     itemsIndexed(
@@ -4950,7 +5263,9 @@ fun SingleCardArtistsContent(
                                     onPlayClick = {
                                         HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
                                         viewModel.playArtist(artist)
-                                    }
+                                    },
+                                    shape = shape,
+                                    columnsCount = columnsCount
                                 )
                             }
                         }
@@ -5132,10 +5447,15 @@ private fun ArtistGridCard(
     artist: Artist,
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(20.dp),
+    columnsCount: Int = LibraryGridScale.DEFAULT_COLUMNS
 ) {
     val context = LocalContext.current
     val artworkShape = rememberExpressiveShapeFor(ExpressiveShapeTarget.ARTIST_ART)
+    val cardPadding = if (columnsCount >= 3) 10.dp else 20.dp
+    val playButtonSize = if (columnsCount >= 3) 34.dp else 48.dp
+    val playIconSize = if (columnsCount >= 3) 18.dp else 24.dp
     
     Card(
         onClick = onClick,
@@ -5143,7 +5463,7 @@ private fun ArtistGridCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
-        shape = RoundedCornerShape(20.dp),
+        shape = shape,
         elevation = CardDefaults.cardElevation(
             defaultElevation = 0.dp,
             pressedElevation = 4.dp
@@ -5152,7 +5472,7 @@ private fun ArtistGridCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(cardPadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
@@ -5170,7 +5490,7 @@ private fun ArtistGridCard(
                             .clip(
                                 rememberExpressiveShapeFor(
                                     ExpressiveShapeTarget.ARTIST_ART,
-                                    fallbackShape = RoundedCornerShape(16.dp)
+                                    fallbackShape = RoundedCornerShape(if (columnsCount >= 3) 12.dp else 16.dp)
                                 )
                             )
                             .background(
@@ -5193,9 +5513,9 @@ private fun ArtistGridCard(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(playButtonSize)
                             .align(Alignment.BottomEnd)
-                            .padding(4.dp)
+                            .padding(if (columnsCount >= 3) 2.dp else 4.dp)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -5205,14 +5525,14 @@ private fun ArtistGridCard(
                                 imageVector = RhythmIcons.Play,
                                 contentDescription = stringResource(R.string.play_artist, artist.name),
                                 tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(playIconSize)
                             )
                         }
                     }
                 }
             }
             
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(if (columnsCount >= 3) 8.dp else 16.dp))
             
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -6699,7 +7019,9 @@ fun YearGroupedSongsContent(
     isStreamingMode: Boolean = false,
     streamingDownloadedSongIds: Set<String> = emptySet(),
     streamingDownloadingSongIds: Set<String> = emptySet(),
-    onStreamingToggleDownload: ((Song) -> Unit)? = null
+    onStreamingToggleDownload: ((Song) -> Unit)? = null,
+    unifiedLibraryEnabled: Boolean = false,
+    streamingSongIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
     var songForOverflow by remember { mutableStateOf<Song?>(null) }
@@ -6714,8 +7036,10 @@ fun YearGroupedSongsContent(
             val sortedSongs = when (sortOrder) {
                 MusicViewModel.SortOrder.TITLE_ASC -> yearSongs.sortedWith(NaturalSortComparator.comparator<Song> { it.title })
                 MusicViewModel.SortOrder.TITLE_DESC -> yearSongs.sortedWith(NaturalSortComparator.comparator<Song> { it.title }.reversed())
-                MusicViewModel.SortOrder.ARTIST_ASC -> yearSongs.sortedWith(NaturalSortComparator.comparator<Song> { it.artist })
-                MusicViewModel.SortOrder.ARTIST_DESC -> yearSongs.sortedWith(NaturalSortComparator.comparator<Song> { it.artist }.reversed())
+                MusicViewModel.SortOrder.ARTIST_ASC,
+                MusicViewModel.SortOrder.ARTIST_YEAR_ASC -> yearSongs.sortedWith(NaturalSortComparator.comparator<Song> { it.artist })
+                MusicViewModel.SortOrder.ARTIST_DESC,
+                MusicViewModel.SortOrder.ARTIST_YEAR_DESC -> yearSongs.sortedWith(NaturalSortComparator.comparator<Song> { it.artist }.reversed())
                 MusicViewModel.SortOrder.DATE_ADDED_DESC -> yearSongs.sortedByDescending { it.dateAdded }
                 MusicViewModel.SortOrder.DATE_ADDED_ASC -> yearSongs.sortedBy { it.dateAdded }
                 MusicViewModel.SortOrder.DATE_MODIFIED_DESC -> yearSongs.sortedByDescending { it.dateModified }
@@ -6820,9 +7144,9 @@ fun YearGroupedSongsContent(
                             isSelectionMode = isSelectionMode,
                             selectionIndex = selectionIndex,
                             onLongPress = { onSongLongPress(song) },
-                            isDownloaded = isStreamingMode && streamingDownloadedSongIds.contains(song.id),
-                            isDownloading = isStreamingMode && streamingDownloadingSongIds.contains(song.id),
-                            onToggleDownload = if (isStreamingMode) ({ onStreamingToggleDownload?.invoke(song) }) else null,
+                            isDownloaded = (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))) && streamingDownloadedSongIds.contains(song.id),
+                            isDownloading = (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))) && streamingDownloadingSongIds.contains(song.id),
+                            onToggleDownload = if (isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(song, streamingSongIds))) ({ onStreamingToggleDownload?.invoke(song) }) else null,
                             onOverflowClick = { songForOverflow = song }
                         )
                     }
@@ -6846,6 +7170,7 @@ fun YearGroupedSongsContent(
 
     if (songForOverflow != null) {
         val targetSong = songForOverflow!!
+        val targetIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(targetSong, streamingSongIds))
         SongOverflowBottomSheet(
             song = targetSong,
             onDismiss = { songForOverflow = null },
@@ -6871,13 +7196,13 @@ fun YearGroupedSongsContent(
                 onGoToArtist(Artist(id = targetSong.artist.trim(), name = targetSong.artist.trim()))
             },
             onShowSongInfo = { onShowSongInfo(targetSong) },
-            onEditSong = onEditSong?.let { fn -> { fn(targetSong) } },
-            onAddToBlacklist = if (!isStreamingMode) { { onAddToBlacklist(targetSong) } } else null,
-            onDeleteSong = if (!isStreamingMode) { { onDeleteSong(targetSong) } } else null,
-            isDownloaded = isStreamingMode && streamingDownloadedSongIds.contains(targetSong.id),
-            isDownloading = isStreamingMode && streamingDownloadingSongIds.contains(targetSong.id),
-            onToggleDownload = if (isStreamingMode) ({ onStreamingToggleDownload?.invoke(targetSong) }) else null,
-            isStreaming = isStreamingMode
+            onEditSong = if (!targetIsStreaming) onEditSong?.let { fn -> { fn(targetSong) } } else null,
+            onAddToBlacklist = if (!targetIsStreaming) { { onAddToBlacklist(targetSong) } } else null,
+            onDeleteSong = if (!targetIsStreaming) { { onDeleteSong(targetSong) } } else null,
+            isDownloaded = targetIsStreaming && streamingDownloadedSongIds.contains(targetSong.id),
+            isDownloading = targetIsStreaming && streamingDownloadingSongIds.contains(targetSong.id),
+            onToggleDownload = if (targetIsStreaming) ({ onStreamingToggleDownload?.invoke(targetSong) }) else null,
+            isStreaming = targetIsStreaming
         )
     }
 }

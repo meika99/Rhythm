@@ -31,11 +31,7 @@ import kotlin.math.min
 private const val TAG = "SemanticLyrics"
 
 inline fun <reified T> MutableList<T>.forEachSupport(skipFirst: Int = 0, operator: (T) -> Unit) {
-    val li = listIterator()
-    var skip = skipFirst
-    while (skip-- > 0) {
-        if (li.hasNext()) li.next()
-    }
+    val li = listIterator(skipFirst.coerceIn(0, size))
     while (li.hasNext()) {
         operator(li.next())
     }
@@ -56,6 +52,13 @@ enum class SpeakerEntity(
     Voice2Background(isWidthLimited = true, isVoice2 = true, isBackground = true),
     Group(isGroup = true),
     GroupBackground(isGroup = true, isBackground = true)
+}
+
+fun SpeakerEntity?.toVoiceTag(): String? = when {
+    this == null -> null
+    isVoice2 -> "v2"
+    isGroup -> "v3"
+    else -> "v1"
 }
 
 private sealed class SyntacticLrc {
@@ -163,6 +166,11 @@ private sealed class SyntacticLrc {
                         pos += 3
                         continue
                     }
+                    if (pos + 2 < normalizedText.length && normalizedText.regionMatches(pos, "v4:", 0, 3)) {
+                        out.add(SpeakerTag(SpeakerEntity.Voice1))
+                        pos += 3
+                        continue
+                    }
                     if (pos + 3 < normalizedText.length && normalizedText.regionMatches(pos, " v1:", 0, 4)) {
                         out.add(SpeakerTag(SpeakerEntity.Voice1))
                         pos += 4
@@ -175,6 +183,11 @@ private sealed class SyntacticLrc {
                     }
                     if (pos + 3 < normalizedText.length && normalizedText.regionMatches(pos, " v3:", 0, 4)) {
                         out.add(SpeakerTag(SpeakerEntity.Group))
+                        pos += 4
+                        continue
+                    }
+                    if (pos + 3 < normalizedText.length && normalizedText.regionMatches(pos, " v4:", 0, 4)) {
+                        out.add(SpeakerTag(SpeakerEntity.Voice1))
                         pos += 4
                         continue
                     }
@@ -1303,6 +1316,15 @@ private class TtmlParserState(
 }
 
 fun parseTtml(audioMimeType: String?, lyricText: String): SemanticLyrics? {
+    // Reject oversized payloads and external DTD/entity declarations (XXE / billion-laughs hardening).
+    if (lyricText.isBlank() || lyricText.length > 2_000_000) return null
+    val upperPrefix = lyricText.take(4096).uppercase()
+    if (upperPrefix.contains("<!DOCTYPE") || upperPrefix.contains("<!ENTITY")) {
+        try {
+            Log.w(TAG, "Rejected TTML containing DOCTYPE/ENTITY declaration")
+        } catch (_: Throwable) {}
+        return null
+    }
     val formattedLyricText = lyricText
         .replace(Regex("&(?!#?[a-zA-Z0-9]+;)"), "&amp;")
     val parser = try {
@@ -1316,6 +1338,9 @@ fun parseTtml(audioMimeType: String?, lyricText: String): SemanticLyrics? {
     } ?: return null
     try {
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+    } catch (_: Throwable) {}
+    try {
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
     } catch (_: Throwable) {}
     try {
         parser.setInput(StringReader(formattedLyricText))

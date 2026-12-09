@@ -20,6 +20,7 @@ import chromahub.rhythm.app.shared.data.model.ScanPhase
 import chromahub.rhythm.app.shared.data.model.ScanProgress
 import chromahub.rhythm.app.shared.data.model.Song
 import chromahub.rhythm.app.util.AudioFormatDetector
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -428,25 +429,27 @@ class MediaScanEngine(
 
             // Sync with Room DB atomically
             _scanProgress.value = ScanProgress(scannedSongs.size, scannedSongs.size, ScanPhase.SavingDb, 0)
+            val existingById = allExistingSongs.associateBy { it.id }
+            val diff = LocalLibraryChangeTracker.computeIncrementalDiff(existingById, scannedSongs)
             database.withTransaction {
-                if (forceRefresh) {
-                    database.songDao().replaceAll(scannedSongs)
-                    database.artistDao().deleteAll()
-                    database.songArtistDao().deleteAll()
-                } else {
-                    val staleSongIds = allExistingSongs.map { it.id }.toSet() - seenIds
-                    val newSongIds = seenIds - allExistingSongs.map { it.id }.toSet()
-                    if (staleSongIds.isNotEmpty()) {
-                        database.songDao().deleteByIds(staleSongIds.toList())
-                        database.songArtistDao().deleteBySongIds(staleSongIds.toList())
-                    }
-                    database.songDao().upsertAll(scannedSongs)
-                    if (staleSongIds.isNotEmpty() || newSongIds.isNotEmpty()) {
-                        database.artistDao().deleteAll()
-                        database.songArtistDao().deleteAll()
+                if (diff.removedIds.isNotEmpty()) {
+                    database.songDao().deleteByIds(diff.removedIds)
+                    database.songArtistDao().deleteBySongIds(diff.removedIds)
+                }
+                if (diff.toUpsert.isNotEmpty()) {
+                    diff.toUpsert.chunked(500).forEach { chunk ->
+                        database.songDao().upsertAll(chunk)
                     }
                 }
+                if (forceRefresh || diff.hasChanges) {
+                    database.artistDao().deleteAll()
+                    database.songArtistDao().deleteAll()
+                }
             }
+            Log.d(
+                TAG,
+                "Incremental scan delta: upsert=${diff.toUpsert.size}, removed=${diff.removedIds.size}, unchanged=${diff.unchangedCount}"
+            )
 
             appSettings.setLastScanTimestamp(System.currentTimeMillis())
             try {
@@ -460,6 +463,22 @@ class MediaScanEngine(
             val totalDuration = System.currentTimeMillis() - startTime
             Log.d(TAG, "Scan completed: ${scannedSongs.size} songs processed in ${totalDuration}ms")
             _scanProgress.value = ScanProgress(scannedSongs.size, scannedSongs.size, ScanPhase.Complete, totalDuration)
+
+            if (scannedSongs.isNotEmpty()) {
+                try {
+                    val lyricsDir = File(context.filesDir, "lyrics")
+                    val activePairs = scannedSongs.map { it.artist to it.title }
+                    val pruned = chromahub.rhythm.app.util.OrphanedLyricsCleaner
+                        .pruneOrphanedAppLyricsCache(lyricsDir, activePairs)
+                    if (pruned > 0) {
+                        Log.d(TAG, "Pruned $pruned orphaned lyric cache files")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to prune orphaned lyric cache files", e)
+                }
+            }
 
             scannedSongs.map { entity ->
                 Song(

@@ -6,6 +6,7 @@
 package chromahub.rhythm.app.features.local.presentation.components.settings
 
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
 import android.app.LocaleManager
@@ -25,6 +26,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalHapticFeedback
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.AdaptiveSheetScrollContainer
@@ -52,35 +54,35 @@ data class LanguageOption(
 object LanguageHelper {
     val supportedLanguages = listOf(
         LanguageOption("en", "English", "English", 100),
-        LanguageOption("ar", "Arabic", "العربية", 74),
+        LanguageOption("ar", "Arabic", "العربية", 66),
         LanguageOption("be", "Belarusian", "Беларуская", 0),
-        LanguageOption("bn", "Bengali", "বাংলা", 74),
-        LanguageOption("de", "German", "Deutsch", 76),
+        LanguageOption("bn", "Bengali", "বাংলা", 66),
+        LanguageOption("de", "German", "Deutsch", 67),
         LanguageOption("el", "Greek", "Ελληνικά", 2),
-        LanguageOption("es", "Spanish", "Español", 84),
+        LanguageOption("es", "Spanish", "Español", 74),
         LanguageOption("et", "Estonian", "Eesti", 6),
-        LanguageOption("fr", "French", "Français", 81),
-        LanguageOption("fr-CA", "French (Canada)", "Français (Canada)", 74),
-        LanguageOption("hi", "Hindi", "हिन्दी", 74),
+        LanguageOption("fr", "French", "Français", 72),
+        LanguageOption("fr-CA", "French (Canada)", "Français (Canada)", 66),
+        LanguageOption("hi", "Hindi", "हिन्दी", 66),
         LanguageOption("hy", "Armenian", "Հայերեն", 1),
-        LanguageOption("id", "Indonesian", "Bahasa Indonesia", 91),
-        LanguageOption("it", "Italian", "Italiano", 74),
-        LanguageOption("ja", "Japanese", "日本語", 77),
-        LanguageOption("ko", "Korean", "한국어", 74),
-        LanguageOption("nl", "Dutch", "Nederlands", 74),
-        LanguageOption("pl", "Polish", "Polski", 75),
-        LanguageOption("pt", "Portuguese", "Português", 74),
-        LanguageOption("pt-BR", "Portuguese (Brazil)", "Português (Brasil)", 96),
-        LanguageOption("ru", "Russian", "Русский", 78),
-        LanguageOption("sv", "Swedish", "Svenska", 74),
-        LanguageOption("ta", "Tamil", "தமிழ்", 74),
-        LanguageOption("th", "Thai", "ไทย", 74),
-        LanguageOption("tr", "Turkish", "Türkçe", 74),
-        LanguageOption("uk", "Ukrainian", "Українська", 74),
+        LanguageOption("id", "Indonesian", "Bahasa Indonesia", 81),
+        LanguageOption("it", "Italian", "Italiano", 66),
+        LanguageOption("ja", "Japanese", "日本語", 68),
+        LanguageOption("ko", "Korean", "한국어", 66),
+        LanguageOption("nl", "Dutch", "Nederlands", 66),
+        LanguageOption("pl", "Polish", "Polski", 66),
+        LanguageOption("pt", "Portuguese", "Português", 66),
+        LanguageOption("pt-BR", "Portuguese (Brazil)", "Português (Brasil)", 89),
+        LanguageOption("ru", "Russian", "Русский", 69),
+        LanguageOption("sv", "Swedish", "Svenska", 66),
+        LanguageOption("ta", "Tamil", "தமிழ்", 66),
+        LanguageOption("th", "Thai", "ไทย", 66),
+        LanguageOption("tr", "Turkish", "Türkçe", 66),
+        LanguageOption("uk", "Ukrainian", "Українська", 66),
         LanguageOption("uz", "Uzbek", "Oʻzbekcha", 0),
-        LanguageOption("vi", "Vietnamese", "Tiếng Việt", 74),
-        LanguageOption("zh", "Chinese (Simplified)", "简体中文", 78),
-        LanguageOption("zh-TW", "Chinese (Traditional)", "繁體中文", 76)
+        LanguageOption("vi", "Vietnamese", "Tiếng Việt", 66),
+        LanguageOption("zh", "Chinese (Simplified)", "简体中文", 69),
+        LanguageOption("zh-TW", "Chinese (Traditional)", "繁體中文", 68)
     )
     
     fun getCurrentLanguage(context: Context): String {
@@ -95,20 +97,11 @@ object LanguageHelper {
                 locales.get(0) ?: Locale.getDefault()
             }
         }
-        
-        val languageTag = locale.toLanguageTag()
-        // Try to match the exact language tag (e.g. fr-CA, pt-BR, zh-TW)
-        val exactMatch = supportedLanguages.firstOrNull { it.code.equals(languageTag, ignoreCase = true) }
-        if (exactMatch != null) return exactMatch.code
-        
-        // Try to match by language code (e.g. fr, pt, zh)
-        val languageCode = locale.language
-        val codeMatch = supportedLanguages.firstOrNull {
-            it.code.equals(languageCode, ignoreCase = true) || (it.code == "id" && languageCode == "in")
-        }
-        if (codeMatch != null) return codeMatch.code
-        
-        return "en" // default fallback
+
+        return LocaleResolutionPolicy.resolveBestMatchingLanguageCode(
+            languageTag = locale.toLanguageTag(),
+            supportedCodes = supportedLanguages.map { it.code }
+        )
     }
     
     fun setLanguage(context: Context, languageCode: String) {
@@ -131,6 +124,10 @@ fun LanguageSwitcherBottomSheet(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var currentLanguage by remember { mutableStateOf(LanguageHelper.getCurrentLanguage(context)) }
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredLanguages = remember(searchQuery) {
+        LocaleResolutionPolicy.filterLanguages(LanguageHelper.supportedLanguages, searchQuery)
+    }
     val listState = rememberLazyListState()
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -154,6 +151,44 @@ fun LanguageSwitcherBottomSheet(
             visible = true
         )
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.cd_search)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = RhythmIcons.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(
+                            imageVector = RhythmIcons.Close,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            },
+            shape = RoundedCornerShape(28.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 12.dp)
+        )
+
         AdaptiveSheetScrollContainer(
             lazyListState = listState,
             blendColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -165,7 +200,7 @@ fun LanguageSwitcherBottomSheet(
                 contentPadding = PaddingValues(start = 24.dp, end = 24.dp + endPadding, bottom = 24.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                itemsIndexed(LanguageHelper.supportedLanguages, key = { _, it -> "lang_${it.code}" }) { index, language ->
+                itemsIndexed(filteredLanguages, key = { _, it -> "lang_${it.code}" }) { index, language ->
                     val isSelected = currentLanguage == language.code
                     Card(
                         onClick = {
@@ -180,7 +215,7 @@ fun LanguageSwitcherBottomSheet(
                             else
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                         ),
-                        shape = groupedBottomSheetItemShape(index, LanguageHelper.supportedLanguages.size),
+                        shape = if (isSelected) ActiveItemShape else groupedBottomSheetItemShape(index, filteredLanguages.size),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(

@@ -80,6 +80,8 @@ import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongInfo
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongOverflowBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.dialogs.CreatePlaylistDialog
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberStreamingMusicViewModel
 import chromahub.rhythm.app.shared.data.model.findAlbumForSong
 import chromahub.rhythm.app.shared.presentation.components.common.CollapsibleHeaderScreen
 import chromahub.rhythm.app.features.streaming.domain.model.StreamingAlbum
@@ -107,6 +109,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import chromahub.rhythm.app.util.windowScreenWidthDp
@@ -115,8 +118,8 @@ import chromahub.rhythm.app.util.windowScreenHeightDp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UniversalSearchScreen(
-    localViewModel: MusicViewModel = viewModel(),
-    streamingViewModel: StreamingMusicViewModel = viewModel(),
+    localViewModel: MusicViewModel = rememberMusicViewModel(),
+    streamingViewModel: StreamingMusicViewModel = rememberStreamingMusicViewModel(),
     onLocalSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
     onLocalAlbumClick: (Album) -> Unit = {},
     onLocalArtistClick: (Artist) -> Unit = {},
@@ -241,7 +244,8 @@ fun UniversalSearchScreen(
 
     val streamingSessions by streamingViewModel.serviceSessions.collectAsState()
     val isGoModeConfigured = remember(streamingSessions) { streamingViewModel.isConfigured() }
-    val isGoModeActive = appMode == "STREAMING" && isGoModeConfigured
+    val unifiedLibraryEnabled by appSettings.unifiedLibraryEnabled.collectAsState()
+    val isGoModeActive = isGoModeConfigured && (appMode == "STREAMING" || unifiedLibraryEnabled)
 
     val streamingQuery by streamingViewModel.searchQuery.collectAsState()
     val streamingResults by streamingViewModel.searchResults.collectAsState()
@@ -323,7 +327,7 @@ fun UniversalSearchScreen(
             matchedLocalPlaylists.isNotEmpty() || matchedStreamingPlaylists.isNotEmpty()
 
     val handleAction = { itemMode: String, action: () -> Unit ->
-        if (itemMode == appMode) {
+        if (itemMode == appMode || unifiedLibraryEnabled) {
             action()
         } else {
             targetModeForPendingAction = itemMode
@@ -816,7 +820,7 @@ fun UniversalSearchScreen(
                                                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                                                             )
                                                             Text(
-                                                                text = stringResource(R.string.search_view_all_count_format, totalSongs),
+                                                                text = pluralStringResource(R.plurals.search_view_all_count_format, totalSongs, totalSongs),
                                                                 style = MaterialTheme.typography.bodyMedium,
                                                                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                                                             )
@@ -1064,7 +1068,7 @@ fun UniversalSearchScreen(
                                                             color = MaterialTheme.colorScheme.onSecondaryContainer
                                                         )
                                                         Text(
-                                                            text = stringResource(R.string.search_view_all_count_format, totalSongs),
+                                                            text = pluralStringResource(R.plurals.search_view_all_count_format, totalSongs, totalSongs),
                                                             style = MaterialTheme.typography.bodyMedium,
                                                             color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                                                         )

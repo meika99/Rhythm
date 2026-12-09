@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -96,8 +97,10 @@ import chromahub.rhythm.app.shared.presentation.components.viper.formatDb
 import chromahub.rhythm.app.shared.presentation.components.viper.formatHz
 import chromahub.rhythm.app.shared.presentation.components.viper.formatPercent
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.util.HapticType
 import chromahub.rhythm.app.util.HapticUtils
+import chromahub.rhythm.app.util.safeGetQuantityString
 import chromahub.rhythm.app.util.windowScreenWidthDp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -126,7 +129,13 @@ private val viperPresets = listOf(
 
 private val outputDeviceLabels = listOf("Speaker", "Headset", "Bluetooth", "USB")
 private val uiModeLabels = listOf("Simple", "Moderate", "Expert")
-private val eqPresetLabels = listOf("Flat", "Rock", "Acoustic", "Bass", "R&B")
+private val eqPresetLabels = listOf(
+    R.string.equalizer_preset_flat,
+    R.string.equalizer_preset_rock,
+    R.string.equalizer_preset_acoustic,
+    R.string.equalizer_preset_bass,
+    R.string.equalizer_preset_rnb
+)
 private val eqPresetKeys = listOf("Flat", "Rock", "Acoustic", "Bass Booster", "R&B")
 private val convolverPresets = listOf("Studio Master", "Warm Tube", "Analog Tape", "Acoustic Room")
 private val ddcDeviceLabels = listOf(
@@ -146,6 +155,7 @@ fun ViperSettingsScreen(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val isTablet = windowScreenWidthDp() >= 600
 
@@ -210,10 +220,52 @@ fun ViperSettingsScreen(
                         ),
                         Toast.LENGTH_SHORT
                     ).show()
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     Toast.makeText(context, context.getString(R.string.viper_profile_invalid_format), Toast.LENGTH_SHORT).show()
                 } finally {
                     isBusy = false
+                }
+            }
+        }
+    }
+
+    val customIrLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Exception) {
+                }
+                val parsed = withContext(Dispatchers.IO) {
+                    chromahub.rhythm.app.infrastructure.audio.viper.dsp.WavIrParser.loadFromUri(context, uri)
+                }
+                if (parsed != null) {
+                    viperRepo.updateConfig {
+                        it.copy(
+                            convolver = it.convolver.copy(
+                                enabled = true,
+                                irUri = uri.toString(),
+                                kernelName = chromahub.rhythm.app.infrastructure.audio.viper.dsp.FastConvolver.PRESET_CUSTOM_IR
+                            )
+                        )
+                    }
+                    Toast.makeText(
+                        context,
+                        resources.safeGetQuantityString(
+                            R.plurals.viper_ir_loaded,
+                            parsed.left.size,
+                            parsed.left.size,
+                            parsed.sampleRate
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(context, R.string.viper_ir_unsupported, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -368,8 +420,8 @@ fun ViperSettingsScreen(
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("equalizer", filled = true),
-                title = "FireEqualizer",
-                description = "10-band graphic tone equalizer",
+                title = stringResource(R.string.viper_fire_equalizer),
+                description = stringResource(R.string.viper_fire_equalizer_desc),
                 effectEnabled = fireEqualizer.enabled,
                 available = masterEnabled,
                 onToggle = { enabled ->
@@ -380,9 +432,9 @@ fun ViperSettingsScreen(
         if (masterEnabled && fireEqualizer.enabled) {
             val currentPreset = if (fireEqualizer.presetName == "Bass") "Bass Booster" else fireEqualizer.presetName
             add(
-                viperParamItem(title = "Equalizer preset") {
+                viperParamItem(title = stringResource(R.string.viper_label_equalizer_preset)) {
                     ExpressiveButtonGroup(
-                        items = eqPresetLabels,
+                        items = eqPresetLabels.map { stringResource(it) },
                         selectedIndex = if (fireEqualizer.presetName == "Custom") {
                             -1
                         } else {
@@ -405,7 +457,7 @@ fun ViperSettingsScreen(
                 }
             )
             add(
-                viperParamItem(title = "Tone frequencies") {
+                viperParamItem(title = stringResource(R.string.viper_section_tone_frequencies)) {
                     val frequencies = FireEqualizerConfig.FREQUENCIES_10
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         for (index in 0 until minOf(frequencies.size, fireEqualizer.bands.size)) {
@@ -477,8 +529,8 @@ fun ViperSettingsScreen(
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("speaker", filled = true),
-                title = "ViPER Bass",
-                description = "Natural, pure and subwoofer low-end",
+                title = stringResource(R.string.viper_bass),
+                description = stringResource(R.string.viper_bass_desc),
                 effectEnabled = viperBass.enabled,
                 available = masterEnabled,
                 onToggle = { enabled ->
@@ -488,9 +540,9 @@ fun ViperSettingsScreen(
         )
         if (masterEnabled && viperBass.enabled) {
             add(
-                viperParamItem(title = "Bass tuning") {
+                viperParamItem(title = stringResource(R.string.viper_section_bass_tuning)) {
                     ViperSegmentedRow(
-                        label = "Bass mode",
+                        label = stringResource(R.string.viper_label_bass_mode),
                         options = listOf("Natural", "Pure Bass", "Subwoofer"),
                         selectedIndex = viperBass.mode.coerceIn(0, 2),
                         onSelectIndex = { mode ->
@@ -498,7 +550,7 @@ fun ViperSettingsScreen(
                         }
                     )
                     ViperSliderRow(
-                        label = "Bass frequency",
+                        label = stringResource(R.string.viper_label_bass_frequency),
                         value = viperBass.frequencyHz.toFloat(),
                         valueRange = 30.0f..200.0f,
                         valueFormatted = formatHz(viperBass.frequencyHz),
@@ -507,7 +559,7 @@ fun ViperSettingsScreen(
                         }
                     )
                     ViperSliderRow(
-                        label = "Bass gain",
+                        label = stringResource(R.string.viper_label_bass_gain),
                         value = viperBass.gainDb,
                         valueRange = 0.0f..18.0f,
                         valueFormatted = formatDb(viperBass.gainDb),
@@ -524,8 +576,8 @@ fun ViperSettingsScreen(
             add(
                 viperEffectItem(
                     icon = MaterialSymbolIcon("graphic_eq", filled = true),
-                    title = "Dynamic System",
-                    description = "Acoustic transducer & driver emulation",
+                    title = stringResource(R.string.viper_dynamic_system),
+                    description = stringResource(R.string.viper_dynamic_system_desc),
                     effectEnabled = dynamicSystem.enabled,
                     available = masterEnabled,
                     onToggle = { enabled ->
@@ -535,9 +587,9 @@ fun ViperSettingsScreen(
             )
             if (masterEnabled && dynamicSystem.enabled) {
                 add(
-                    viperParamItem(title = "Transducer") {
+                    viperParamItem(title = stringResource(R.string.viper_section_transducer)) {
                         ViperSegmentedRow(
-                            label = "Transducer preset",
+                            label = stringResource(R.string.viper_label_transducer_preset),
                             options = listOf("Earphone", "Hi-End", "EarPods", "Extreme", "Speaker"),
                             selectedIndex = dynamicSystem.device.coerceIn(0, 4),
                             onSelectIndex = { device ->
@@ -545,7 +597,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Effect strength",
+                            label = stringResource(R.string.viper_label_effect_strength),
                             value = dynamicSystem.strength * 100f,
                             valueRange = 0.0f..100.0f,
                             valueFormatted = formatPercent(dynamicSystem.strength),
@@ -563,8 +615,8 @@ fun ViperSettingsScreen(
             add(
                 viperEffectItem(
                     icon = MaterialSymbolIcon("music_note", filled = true),
-                    title = "Bass Mono",
-                    description = "Center low-end frequencies for punch",
+                    title = stringResource(R.string.viper_bass_mono),
+                    description = stringResource(R.string.viper_bass_mono_desc),
                     effectEnabled = bassMono.enabled,
                     available = masterEnabled,
                     onToggle = { enabled ->
@@ -574,9 +626,9 @@ fun ViperSettingsScreen(
             )
             if (masterEnabled && bassMono.enabled) {
                 add(
-                    viperParamItem(title = "Bass mono cutoff") {
+                    viperParamItem(title = stringResource(R.string.viper_section_bass_mono_cutoff)) {
                         ViperSliderRow(
-                            label = "Cutoff frequency",
+                            label = stringResource(R.string.viper_label_cutoff_frequency),
                             value = bassMono.frequencyHz.toFloat(),
                             valueRange = 40.0f..200.0f,
                             valueFormatted = formatHz(bassMono.frequencyHz),
@@ -592,8 +644,8 @@ fun ViperSettingsScreen(
             add(
                 viperEffectItem(
                     icon = MaterialSymbolIcon("psychology", filled = true),
-                    title = "Psychoacoustic Bass",
-                    description = "Missing fundamental harmonic generator",
+                    title = stringResource(R.string.viper_psycho_bass),
+                    description = stringResource(R.string.viper_psycho_bass_desc),
                     effectEnabled = psychoacoustic.enabled,
                     available = masterEnabled,
                     onToggle = { enabled ->
@@ -603,9 +655,9 @@ fun ViperSettingsScreen(
             )
             if (masterEnabled && psychoacoustic.enabled) {
                 add(
-                    viperParamItem(title = "Harmonic generator") {
+                    viperParamItem(title = stringResource(R.string.viper_section_harmonic_generator)) {
                         ViperSliderRow(
-                            label = "Bass cutoff",
+                            label = stringResource(R.string.viper_label_bass_cutoff),
                             value = psychoacoustic.cutoffHz.toFloat(),
                             valueRange = 40.0f..140.0f,
                             valueFormatted = formatHz(psychoacoustic.cutoffHz),
@@ -614,7 +666,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Harmonic intensity",
+                            label = stringResource(R.string.viper_label_harmonic_intensity),
                             value = psychoacoustic.intensity * 100f,
                             valueRange = 0.0f..100.0f,
                             valueFormatted = formatPercent(psychoacoustic.intensity),
@@ -644,7 +696,7 @@ fun ViperSettingsScreen(
         )
         if (masterEnabled && clarity.enabled) {
             add(
-                viperParamItem(title = "Clarity tuning") {
+                viperParamItem(title = stringResource(R.string.viper_section_clarity_tuning)) {
                     ViperSegmentedRow(
                         label = stringResource(R.string.viper_clarity_mode),
                         options = listOf("Natural", "Ozone+", "X-HiFi"),
@@ -671,8 +723,8 @@ fun ViperSettingsScreen(
             add(
                 viperEffectItem(
                     icon = MaterialSymbolIcon("candlestick_chart", filled = true),
-                    title = "Tube Simulator (6N1J)",
-                    description = "Warm vacuum tube triode saturation",
+                    title = stringResource(R.string.viper_tube_simulator),
+                    description = stringResource(R.string.viper_tube_simulator_desc),
                     effectEnabled = tube.enabled,
                     available = masterEnabled,
                     onToggle = { enabled ->
@@ -682,9 +734,9 @@ fun ViperSettingsScreen(
             )
             if (masterEnabled && tube.enabled) {
                 add(
-                    viperParamItem(title = "Tube character") {
+                    viperParamItem(title = stringResource(R.string.viper_section_tube_character)) {
                         ViperSegmentedRow(
-                            label = "Tube model",
+                            label = stringResource(R.string.viper_label_tube_model),
                             options = listOf("6N1J Triode", "12AX7 Warm", "FET Stage"),
                             selectedIndex = tube.model.coerceIn(0, 2),
                             onSelectIndex = { model ->
@@ -692,7 +744,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Drive amount",
+                            label = stringResource(R.string.viper_label_drive_amount),
                             value = tube.drive * 100f,
                             valueRange = 0.0f..100.0f,
                             valueFormatted = formatPercent(tube.drive),
@@ -701,7 +753,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Wet / dry mix",
+                            label = stringResource(R.string.viper_label_wet_dry_mix),
                             value = tube.mix * 100f,
                             valueRange = 0.0f..100.0f,
                             valueFormatted = formatPercent(tube.mix),
@@ -717,8 +769,8 @@ fun ViperSettingsScreen(
             add(
                 viperEffectItem(
                     icon = MaterialSymbolIcon("insights", filled = true),
-                    title = "Spectrum Extension",
-                    description = "High-frequency harmonic reconstructor",
+                    title = stringResource(R.string.viper_spectrum_extension),
+                    description = stringResource(R.string.viper_spectrum_extension_desc),
                     effectEnabled = spectrum.enabled,
                     available = masterEnabled,
                     onToggle = { enabled ->
@@ -728,9 +780,9 @@ fun ViperSettingsScreen(
             )
             if (masterEnabled && spectrum.enabled) {
                 add(
-                    viperParamItem(title = "Extension shaping") {
+                    viperParamItem(title = stringResource(R.string.viper_section_extension_shaping)) {
                         ViperSliderRow(
-                            label = "Extension strength",
+                            label = stringResource(R.string.viper_label_extension_strength),
                             value = spectrum.strength * 100f,
                             valueRange = 0.0f..100.0f,
                             valueFormatted = formatPercent(spectrum.strength),
@@ -739,7 +791,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Exciter amount",
+                            label = stringResource(R.string.viper_label_exciter_amount),
                             value = spectrum.exciter * 100f,
                             valueRange = 0.0f..100.0f,
                             valueFormatted = formatPercent(spectrum.exciter),
@@ -757,8 +809,8 @@ fun ViperSettingsScreen(
             add(
                 viperEffectItem(
                     icon = MaterialSymbolIcon("memory", filled = true),
-                    title = "AnalogX",
-                    description = "Class-A discrete analog amplifier emulation",
+                    title = stringResource(R.string.viper_analog_x),
+                    description = stringResource(R.string.viper_analog_x_desc),
                     effectEnabled = analogX.enabled,
                     available = masterEnabled,
                     onToggle = { enabled ->
@@ -768,9 +820,9 @@ fun ViperSettingsScreen(
             )
             if (masterEnabled && analogX.enabled) {
                 add(
-                    viperParamItem(title = "Warmth level") {
+                    viperParamItem(title = stringResource(R.string.viper_section_warmth_level)) {
                         ViperSegmentedRow(
-                            label = "Warmth",
+                            label = stringResource(R.string.viper_label_warmth),
                             options = listOf("Subtle", "Moderate", "Warm Vintage"),
                             selectedIndex = analogX.mode.coerceIn(0, 2),
                             onSelectIndex = { mode ->
@@ -833,8 +885,8 @@ fun ViperSettingsScreen(
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("surround_sound", filled = true),
-                title = "Field Surround",
-                description = "Multi-dimensional soundstage widening",
+                title = stringResource(R.string.viper_field_surround),
+                description = stringResource(R.string.viper_field_surround_desc),
                 effectEnabled = fieldSurround.enabled,
                 available = masterEnabled,
                 onToggle = { enabled ->
@@ -844,9 +896,9 @@ fun ViperSettingsScreen(
         )
         if (masterEnabled && fieldSurround.enabled) {
             add(
-                viperParamItem(title = "Soundstage") {
+                viperParamItem(title = stringResource(R.string.viper_section_soundstage_title)) {
                     ViperSliderRow(
-                        label = "Soundstage widening",
+                        label = stringResource(R.string.viper_label_soundstage_widening),
                         value = fieldSurround.widening * 100f,
                         valueRange = 0.0f..100.0f,
                         valueFormatted = formatPercent(fieldSurround.widening),
@@ -855,7 +907,7 @@ fun ViperSettingsScreen(
                         }
                     )
                     ViperSliderRow(
-                        label = "Mid-image focus",
+                        label = stringResource(R.string.viper_label_mid_image_focus),
                         value = fieldSurround.midImage,
                         valueRange = 0.5f..2.0f,
                         valueFormatted = String.format(Locale.US, "%.1fx", fieldSurround.midImage),
@@ -888,11 +940,60 @@ fun ViperSettingsScreen(
                         selectedIndex = convolverPresets.indexOf(convolver.kernelName).coerceAtLeast(0),
                         onItemClick = { index ->
                             HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
-                            onUpdate { it.copy(convolver = it.convolver.copy(kernelName = convolverPresets[index])) }
+                            onUpdate {
+                                it.copy(
+                                    convolver = it.convolver.copy(
+                                        kernelName = convolverPresets[index],
+                                        irUri = null
+                                    )
+                                )
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { customIrLauncher.launch(arrayOf("audio/*", "*/*")) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = if (!convolver.irUri.isNullOrBlank()) "Change Custom IR (.wav/.irs)" else "Load Custom IR (.wav/.irs)",
+                                maxLines = 1
+                            )
+                        }
+                        if (!convolver.irUri.isNullOrBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdate {
+                                        it.copy(
+                                            convolver = it.convolver.copy(
+                                                kernelName = convolverPresets.first(),
+                                                irUri = null
+                                            )
+                                        )
+                                    }
+                                }
+                            ) {
+                                Text(stringResource(R.string.ui_clear))
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
+                    ViperSliderRow(
+                        label = stringResource(R.string.viper_label_wet_mix),
+                        value = convolver.mixPercent * 100f,
+                        valueRange = 0.0f..100.0f,
+                        valueFormatted = formatPercent(convolver.mixPercent),
+                        onValueChange = { value ->
+                            onUpdate { it.copy(convolver = it.convolver.copy(mixPercent = value / 100f)) }
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     ViperSliderRow(
                         label = stringResource(R.string.viper_convolver_cross_channel),
                         value = convolver.crossChannel * 100f,
@@ -910,8 +1011,8 @@ fun ViperSettingsScreen(
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("blur_on", filled = true),
-                title = "Reverberation",
-                description = "Algorithmic acoustic reverb",
+                title = stringResource(R.string.viper_reverberation),
+                description = stringResource(R.string.viper_reverberation_desc),
                 effectEnabled = reverberation.enabled,
                 available = masterEnabled,
                 onToggle = { enabled ->
@@ -921,9 +1022,9 @@ fun ViperSettingsScreen(
         )
         if (masterEnabled && reverberation.enabled) {
             add(
-                viperParamItem(title = "Reverb parameters") {
+                viperParamItem(title = stringResource(R.string.viper_section_reverb_parameters)) {
                     ViperSliderRow(
-                        label = "Room size",
+                        label = stringResource(R.string.viper_label_room_size),
                         value = reverberation.roomSize * 100f,
                         valueRange = 0.0f..100.0f,
                         valueFormatted = formatPercent(reverberation.roomSize),
@@ -932,7 +1033,7 @@ fun ViperSettingsScreen(
                         }
                     )
                     ViperSliderRow(
-                        label = "Wet signal",
+                        label = stringResource(R.string.viper_label_wet_signal),
                         value = reverberation.wet * 100f,
                         valueRange = 0.0f..50.0f,
                         valueFormatted = formatPercent(reverberation.wet),
@@ -948,8 +1049,8 @@ fun ViperSettingsScreen(
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("headphones", filled = true),
-                title = "Headphone Surround+",
-                description = "Binaural headphone spatial virtualizer",
+                title = stringResource(R.string.viper_headphone_surround),
+                description = stringResource(R.string.viper_headphone_surround_desc),
                 effectEnabled = headphoneSurround.enabled,
                 available = masterEnabled,
                 onToggle = { enabled ->
@@ -959,9 +1060,9 @@ fun ViperSettingsScreen(
         )
         if (masterEnabled && headphoneSurround.enabled) {
             add(
-                viperParamItem(title = "Surround quality") {
+                viperParamItem(title = stringResource(R.string.viper_section_surround_quality)) {
                     ViperSegmentedRow(
-                        label = "Quality",
+                        label = stringResource(R.string.viper_label_quality),
                         options = listOf("Standard", "VHS+"),
                         selectedIndex = headphoneSurround.quality.coerceIn(0, 1),
                         onSelectIndex = { quality ->
@@ -977,8 +1078,8 @@ fun ViperSettingsScreen(
             add(
                 viperEffectItem(
                     icon = MaterialSymbolIcon("spatial_audio", filled = true),
-                    title = "Differential Surround",
-                    description = "Haas-effect phase delay",
+                    title = stringResource(R.string.viper_differential_surround),
+                    description = stringResource(R.string.viper_differential_surround_desc),
                     effectEnabled = diffSurround.enabled,
                     available = masterEnabled,
                     onToggle = { enabled ->
@@ -988,9 +1089,9 @@ fun ViperSettingsScreen(
             )
             if (masterEnabled && diffSurround.enabled) {
                 add(
-                    viperParamItem(title = "Haas delay") {
+                    viperParamItem(title = stringResource(R.string.viper_section_haas_delay)) {
                         ViperSliderRow(
-                            label = "Surround delay",
+                            label = stringResource(R.string.viper_label_surround_delay),
                             value = diffSurround.delayMs,
                             valueRange = 1.0f..20.0f,
                             valueFormatted = String.format(Locale.US, "%.1f ms", diffSurround.delayMs),
@@ -999,7 +1100,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Wet / dry mix",
+                            label = stringResource(R.string.viper_label_wet_dry_mix),
                             value = diffSurround.wetDryMix * 100f,
                             valueRange = 0.0f..100.0f,
                             valueFormatted = formatPercent(diffSurround.wetDryMix),
@@ -1018,8 +1119,8 @@ fun ViperSettingsScreen(
         add(
             viperEffectItem(
                 icon = MaterialSymbolIcon("volume_up", filled = true),
-                title = "AGC (Playback Gain)",
-                description = "Dynamic auto gain leveler",
+                title = stringResource(R.string.viper_agc),
+                description = stringResource(R.string.viper_agc_desc),
                 effectEnabled = playbackGain.enabled,
                 available = masterEnabled,
                 onToggle = { enabled ->
@@ -1029,9 +1130,9 @@ fun ViperSettingsScreen(
         )
         if (masterEnabled && playbackGain.enabled) {
             add(
-                viperParamItem(title = "Gain leveling") {
+                viperParamItem(title = stringResource(R.string.viper_section_gain_leveling)) {
                     ViperSegmentedRow(
-                        label = "Strength",
+                        label = stringResource(R.string.viper_label_strength),
                         options = listOf("Subtle", "Moderate", "Aggressive"),
                         selectedIndex = (playbackGain.strength - 1).coerceIn(0, 2),
                         onSelectIndex = { index ->
@@ -1039,7 +1140,7 @@ fun ViperSettingsScreen(
                         }
                     )
                     ViperSliderRow(
-                        label = "Max gain",
+                        label = stringResource(R.string.viper_label_max_gain),
                         value = playbackGain.maxGainDb,
                         valueRange = 0.0f..18.0f,
                         valueFormatted = formatDb(playbackGain.maxGainDb),
@@ -1048,7 +1149,7 @@ fun ViperSettingsScreen(
                         }
                     )
                     ViperSliderRow(
-                        label = "Output threshold",
+                        label = stringResource(R.string.viper_label_output_threshold),
                         value = playbackGain.outputThresholdDb,
                         valueRange = -6.0f..0.0f,
                         valueFormatted = formatDb(playbackGain.outputThresholdDb),
@@ -1065,8 +1166,8 @@ fun ViperSettingsScreen(
             add(
                 viperEffectItem(
                     icon = MaterialSymbolIcon("compress", filled = true),
-                    title = "FET Compressor",
-                    description = "Vintage fast analog dynamics & punch",
+                    title = stringResource(R.string.viper_fet_compressor),
+                    description = stringResource(R.string.viper_fet_compressor_desc),
                     effectEnabled = fet.enabled,
                     available = masterEnabled,
                     onToggle = { enabled ->
@@ -1076,9 +1177,9 @@ fun ViperSettingsScreen(
             )
             if (masterEnabled && fet.enabled) {
                 add(
-                    viperParamItem(title = "Compressor") {
+                    viperParamItem(title = stringResource(R.string.viper_section_compressor)) {
                         ViperSliderRow(
-                            label = "Threshold",
+                            label = stringResource(R.string.viper_label_threshold),
                             value = fet.thresholdDb,
                             valueRange = -40.0f..0.0f,
                             valueFormatted = formatDb(fet.thresholdDb),
@@ -1087,7 +1188,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Ratio",
+                            label = stringResource(R.string.viper_label_ratio),
                             value = fet.ratio,
                             valueRange = 1.0f..10.0f,
                             valueFormatted = String.format(Locale.US, "%.1f:1", fet.ratio),
@@ -1096,7 +1197,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Attack time",
+                            label = stringResource(R.string.viper_label_attack_time),
                             value = fet.attackMs,
                             valueRange = 0.5f..50.0f,
                             valueFormatted = String.format(Locale.US, "%.1f ms", fet.attackMs),
@@ -1105,7 +1206,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Release time",
+                            label = stringResource(R.string.viper_label_release_time),
                             value = fet.releaseMs,
                             valueRange = 10.0f..400.0f,
                             valueFormatted = String.format(Locale.US, "%.0f ms", fet.releaseMs),
@@ -1114,7 +1215,7 @@ fun ViperSettingsScreen(
                             }
                         )
                         ViperSliderRow(
-                            label = "Makeup gain",
+                            label = stringResource(R.string.viper_label_makeup_gain),
                             value = fet.makeupGainDb,
                             valueRange = 0.0f..12.0f,
                             valueFormatted = formatDb(fet.makeupGainDb),
@@ -1134,7 +1235,7 @@ fun ViperSettingsScreen(
             viperEffectItem(
                 icon = MaterialSymbolIcon("tune", filled = true),
                 title = stringResource(R.string.viper_master_gate_title),
-                description = "Output gain, balance & peak protection",
+                description = stringResource(R.string.viper_output_desc),
                 effectEnabled = masterGate.limiterEnabled,
                 available = masterEnabled,
                 onToggle = { enabled ->
@@ -1144,9 +1245,9 @@ fun ViperSettingsScreen(
         )
         if (masterEnabled && masterGate.limiterEnabled) {
             add(
-                viperParamItem(title = "Output volume & pan") {
+                viperParamItem(title = stringResource(R.string.viper_section_output_volume_pan)) {
                     ViperSliderRow(
-                        label = "Output volume",
+                        label = stringResource(R.string.viper_label_output_volume),
                         value = masterGate.outputVolumeDb,
                         valueRange = -20.0f..6.0f,
                         valueFormatted = formatDb(masterGate.outputVolumeDb),
@@ -1155,7 +1256,7 @@ fun ViperSettingsScreen(
                         }
                     )
                     ViperSliderRow(
-                        label = "Channel pan (L / R)",
+                        label = stringResource(R.string.viper_label_channel_pan),
                         value = masterGate.channelPan,
                         valueRange = -1.0f..1.0f,
                         valueFormatted = when {
@@ -1170,9 +1271,9 @@ fun ViperSettingsScreen(
                 }
             )
             add(
-                viperParamItem(title = "Peak protection") {
+                viperParamItem(title = stringResource(R.string.viper_section_peak_protection)) {
                     ViperSliderRow(
-                        label = "Limiter threshold",
+                        label = stringResource(R.string.viper_label_limiter_threshold),
                         value = masterGate.limiterThresholdDb,
                         valueRange = -6.0f..0.0f,
                         valueFormatted = formatDb(masterGate.limiterThresholdDb),
@@ -1272,7 +1373,7 @@ fun ViperSettingsScreen(
                         MaterialTheme.colorScheme.surfaceContainer
                     }
                 ),
-                shape = RoundedCornerShape(28.dp),
+                shape = ActiveItemShape,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)

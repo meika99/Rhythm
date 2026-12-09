@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -52,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -147,10 +149,230 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             id = "external_player_customization",
             title = context.getString(R.string.settings_external_player_customization),
             description = context.getString(R.string.settings_external_player_customization_desc),
-            keywords = listOf("external player", "external", "intent", "audio file", "background playback", "lyrics", "haptics"),
+            keywords = listOf("preview player", "preview", "intent", "audio file", "background playback", "lyrics", "haptics"),
             icon = MaterialSymbolIcon("open_in_new"),
             route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_section_appearance)
+        ))
+        add(SearchableSettingItem(
+            id = "external_player_isolate_preview",
+            title = context.getString(R.string.external_player_isolate_preview),
+            description = context.getString(R.string.external_player_isolate_preview_desc),
+            keywords = listOf("preview player", "isolated preview", "queue", "intent", "preview sheet"),
+            icon = MaterialSymbolIcon("queue_music"),
+            route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_external_player_customization),
+            settingKey = "external_player_isolate_preview"
+        ))
+        add(SearchableSettingItem(
+            id = "sample_rate_cap_hz",
+            title = context.getString(R.string.search_index_sample_rate_title),
+            description = context.getString(R.string.search_index_sample_rate_desc),
+            keywords = listOf("sample rate", "resampler", "48khz", "96khz", "192khz", "labs"),
+            icon = MaterialSymbolIcon("speed"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "sample_rate_cap_hz"
+        ))
+        add(SearchableSettingItem(
+            id = "surround_downmix_enabled",
+            title = context.getString(R.string.search_index_surround_title),
+            description = context.getString(R.string.search_index_surround_desc),
+            keywords = listOf("surround", "5.1", "7.1", "downmix", "multichannel", "labs"),
+            icon = MaterialSymbolIcon("surround_sound"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "surround_downmix_enabled"
+        ))
+        add(SearchableSettingItem(
+            id = "alac_decoder_enabled",
+            title = context.getString(R.string.search_index_alac_title),
+            description = context.getString(R.string.search_index_alac_desc),
+            keywords = listOf("alac", "apple lossless", "m4a", "decoder", "labs"),
+            icon = MaterialSymbolIcon("high_quality"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "alac_decoder_enabled"
+        ))
+        add(SearchableSettingItem(
+            id = "music_haptics_enabled",
+            title = context.getString(R.string.settings_rhythm_haptics),
+            description = context.getString(R.string.settings_rhythm_haptics_desc),
+            keywords = listOf("rhythm haptics", "music haptics", "beat sync", "vibration", "tactile", "haptics", "labs"),
+            icon = MaterialSymbolIcon("vibration"),
+            route = SettingsRoutes.RHYTHM_HAPTICS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "music_haptics_enabled"
+        ))
+        add(SearchableSettingItem(
+            id = "rhythm_haptics_mode",
+            title = context.getString(R.string.settings_rhythm_haptics_mode),
+            description = context.getString(R.string.settings_rhythm_haptics_mode_desc),
+            keywords = listOf("rhythm haptics", "haptic style", "bass", "beats", "vocals", "mode"),
+            icon = MaterialSymbolIcon("tune"),
+            route = SettingsRoutes.RHYTHM_HAPTICS,
+            parentScreen = context.getString(R.string.settings_rhythm_haptics)
+        ))
+        add(SearchableSettingItem(
+            id = "rhythm_haptics_strength",
+            title = context.getString(R.string.settings_rhythm_haptics_strength),
+            description = context.getString(R.string.settings_rhythm_haptics_strength_desc),
+            keywords = listOf("rhythm haptics", "vibration strength", "intensity", "haptics"),
+            icon = MaterialSymbolIcon("bolt"),
+            route = SettingsRoutes.RHYTHM_HAPTICS,
+            parentScreen = context.getString(R.string.settings_rhythm_haptics)
+        ))
+        add(SearchableSettingItem(
+            id = "rhythm_haptics_mute_external",
+            title = context.getString(R.string.settings_rhythm_haptics_mute_external),
+            description = context.getString(R.string.settings_rhythm_haptics_mute_external_desc),
+            keywords = listOf("rhythm haptics", "bluetooth", "wired", "external audio", "mute"),
+            icon = RhythmIcons.Devices.Usb,
+            route = SettingsRoutes.RHYTHM_HAPTICS,
+            parentScreen = context.getString(R.string.settings_rhythm_haptics)
+        ))
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            add(SearchableSettingItem(
+                id = "rhythm_haptics_system_generator",
+                title = context.getString(R.string.settings_rhythm_haptics_system_generator),
+                description = context.getString(R.string.settings_rhythm_haptics_system_generator_desc),
+                keywords = listOf("rhythm haptics", "system haptics", "audio coupled", "vibration"),
+                icon = MaterialSymbolIcon("graphic_eq"),
+                route = SettingsRoutes.RHYTHM_HAPTICS,
+                parentScreen = context.getString(R.string.settings_rhythm_haptics)
+            ))
+        }
+        add(SearchableSettingItem(
+            id = "automix_bpm_sync_enabled",
+            title = context.getString(R.string.search_index_automix_title),
+            description = context.getString(R.string.search_index_automix_desc),
+            keywords = listOf("automix", "crossfade", "bpm", "dj", "transition", "bass swap", "labs"),
+            icon = MaterialSymbolIcon("graphic_eq"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "automix_bpm_sync_enabled"
+        ))
+        add(SearchableSettingItem(
+            id = "status_bar_ticker_enabled",
+            title = context.getString(R.string.search_index_ticker_title),
+            description = context.getString(R.string.search_index_ticker_desc),
+            keywords = listOf("status bar", "ticker", "lyrics", "flyme", "hyperos", "miui", "labs"),
+            icon = MaterialSymbolIcon("subtitles"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "status_bar_ticker_enabled"
+        ))
+        add(SearchableSettingItem(
+            id = "rhythm_themes",
+            title = context.getString(R.string.search_index_rhythm_themes_title),
+            description = context.getString(R.string.search_index_rhythm_themes_desc),
+            keywords = listOf("rhythm themes", "doom", "winter", "christmas", "new year", "seasonal", "festive", "dynamic theme"),
+            icon = MaterialSymbolIcon("auto_awesome"),
+            route = SettingsRoutes.RHYTHM_THEMES,
+            parentScreen = context.getString(R.string.settings_theme_customization),
+            settingKey = "rhythm_themes"
+        ))
+        add(SearchableSettingItem(
+            id = "rhythm_themes_blend_mode",
+            title = context.getString(R.string.search_index_rhythm_themes_blend_title),
+            description = context.getString(R.string.search_index_rhythm_themes_blend_desc),
+            keywords = listOf("rhythm themes", "blend", "tint", "full palette"),
+            icon = MaterialSymbolIcon("palette"),
+            route = SettingsRoutes.RHYTHM_THEMES,
+            parentScreen = context.getString(R.string.exp_section_rhythm_themes),
+            settingKey = "rhythm_themes_blend_mode"
+        ))
+        add(SearchableSettingItem(
+            id = "rhythm_themes_effects_enabled",
+            title = context.getString(R.string.search_index_rhythm_themes_effects_title),
+            description = context.getString(R.string.search_index_rhythm_themes_effects_desc),
+            keywords = listOf("rhythm themes", "visual effects", "animations", "particles"),
+            icon = MaterialSymbolIcon("blur_on"),
+            route = SettingsRoutes.RHYTHM_THEMES,
+            parentScreen = context.getString(R.string.exp_section_rhythm_themes),
+            settingKey = "rhythm_themes_effects_enabled"
+        ))
+        add(SearchableSettingItem(
+            id = "agsl_fluid_backdrop_enabled",
+            title = context.getString(R.string.player_ambient_backdrop_style),
+            description = context.getString(R.string.player_ambient_backdrop_style_desc),
+            keywords = listOf("agsl", "fluid", "shader", "backdrop", "ambient", "blur", "reactive", "beat", "expressive", "player"),
+            icon = MaterialSymbolIcon("water_drop"),
+            route = SettingsRoutes.PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_player_customization),
+            settingKey = "agsl_fluid_backdrop_enabled"
+        ))
+        add(SearchableSettingItem(
+            id = "listenbrainz_scrobble",
+            title = context.getString(R.string.search_index_listenbrainz_title),
+            description = context.getString(R.string.search_index_listenbrainz_desc),
+            keywords = listOf("listenbrainz", "scrobble", "tracking", "labs"),
+            icon = MaterialSymbolIcon("graphic_eq"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "listenbrainz_scrobble"
+        ))
+        add(SearchableSettingItem(
+            id = "librefm_scrobble",
+            title = context.getString(R.string.search_index_librefm_title),
+            description = context.getString(R.string.search_index_librefm_desc),
+            keywords = listOf("librefm", "libre.fm", "scrobble", "gnu fm", "labs"),
+            icon = MaterialSymbolIcon("radio"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "librefm_scrobble"
+        ))
+        add(SearchableSettingItem(
+            id = "maloja_scrobble",
+            title = context.getString(R.string.search_index_maloja_title),
+            description = context.getString(R.string.search_index_maloja_desc),
+            keywords = listOf("maloja", "self-hosted", "scrobble", "server", "labs"),
+            icon = MaterialSymbolIcon("dns"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "maloja_scrobble"
+        ))
+        if (chromahub.rhythm.app.infrastructure.network.presence.DiscordPresenceFactory.isSupported()) {
+            add(SearchableSettingItem(
+                id = "discord_rpc_enabled",
+                title = context.getString(R.string.search_index_discord_title),
+                description = context.getString(R.string.search_index_discord_desc),
+                keywords = listOf("discord", "rich presence", "rpc", "ipc", "status", "labs"),
+                icon = MaterialSymbolIcon("sensors"),
+                route = SettingsRoutes.LABS,
+                parentScreen = context.getString(R.string.settings_labs),
+                settingKey = "discord_rpc_enabled"
+            ))
+        }
+        add(SearchableSettingItem(
+            id = "main_thread_stall_watchdog",
+            title = context.getString(R.string.search_index_hang_title),
+            description = context.getString(R.string.search_index_hang_desc),
+            keywords = listOf("watchdog", "anr", "stall", "crash", "tombstone", "diagnostics", "labs"),
+            icon = MaterialSymbolIcon("monitor_heart"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "main_thread_stall_watchdog"
+        ))
+        add(SearchableSettingItem(
+            id = "m3u8_playlist_sync",
+            title = context.getString(R.string.search_index_playlist_sync_title),
+            description = context.getString(R.string.search_index_playlist_sync_desc),
+            keywords = listOf("m3u", "m3u8", "playlist", "sync", "saf", "folder", "labs"),
+            icon = MaterialSymbolIcon("sync"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "m3u8_playlist_sync"
+        ))
+        add(SearchableSettingItem(
+            id = "backup_safety_rollback",
+            title = context.getString(R.string.search_index_restore_title),
+            description = context.getString(R.string.search_index_restore_desc),
+            keywords = listOf("rollback", "restore", "backup", "snapshot", "labs"),
+            icon = MaterialSymbolIcon("history"),
+            route = SettingsRoutes.LABS,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "backup_safety_rollback"
         ))
         add(SearchableSettingItem(
             id = "album_bottom_sheet_blur",
@@ -375,6 +597,16 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             settingKey = "resumeOnDeviceReconnect"
         ))
         add(SearchableSettingItem(
+            id = "auto_play_on_launch",
+            title = context.getString(R.string.settings_auto_play_on_launch),
+            description = context.getString(R.string.settings_auto_play_on_launch_desc),
+            keywords = listOf("auto play", "autoplay", "launch", "startup", "resume playback", "android tv", "car"),
+            icon = RhythmIcons.Play,
+            route = SettingsRoutes.PLAYBACK,
+            parentScreen = context.getString(R.string.settings_section_queue_playback),
+            settingKey = "autoPlayOnLaunch"
+        ))
+        add(SearchableSettingItem(
             id = "show_lyrics",
             title = context.getString(R.string.settings_show_lyrics),
             description = context.getString(R.string.settings_show_lyrics_desc),
@@ -580,6 +812,16 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             route = SettingsRoutes.MEDIA_SCAN,
             parentScreen = context.getString(R.string.settings_media_scan_title),
             settingKey = "mediaScanMode"
+        ))
+        add(SearchableSettingItem(
+            id = "manual_library_scan_only",
+            title = context.getString(R.string.settings_manual_library_scan),
+            description = context.getString(R.string.settings_manual_library_scan_desc),
+            keywords = listOf("manual scan", "auto scan", "startup scan", "refresh library", "disable auto scan", "media scan"),
+            icon = MaterialSymbolIcon("sync_disabled"),
+            route = SettingsRoutes.MEDIA_SCAN,
+            parentScreen = context.getString(R.string.settings_media_scan_title),
+            settingKey = "manualLibraryScanOnly"
         ))
         add(SearchableSettingItem(
             id = "media_manage_folders",
@@ -825,6 +1067,55 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             settingKey = "libraryTabOrder"
         ))
         add(SearchableSettingItem(
+            id = "default_library_tab",
+            title = context.getString(R.string.settings_default_library_tab),
+            description = context.getString(R.string.settings_default_library_tab_desc, context.getString(R.string.settings_default_library_tab_auto)),
+            keywords = listOf("library", "default tab", "landing tab", "startup tab", "albums", "songs", "playlists", "artists"),
+            icon = MaterialSymbolIcon("tab"),
+            route = SettingsRoutes.LIBRARY_SETTINGS,
+            parentScreen = context.getString(R.string.settings_library_settings)
+        ))
+        add(SearchableSettingItem(
+            id = "show_library_filter_chips",
+            title = context.getString(R.string.settings_show_library_filter_chips),
+            description = context.getString(R.string.settings_show_library_filter_chips_desc),
+            keywords = listOf("filter chips", "hi-res", "lossless", "dolby", "category", "hide chips", "library style"),
+            icon = MaterialSymbolIcon("filter_list"),
+            route = SettingsRoutes.LIBRARY_SETTINGS,
+            parentScreen = context.getString(R.string.settings_library_settings),
+            settingKey = "showLibraryFilterChips"
+        ))
+        add(SearchableSettingItem(
+            id = "bottom_nav_icon_only",
+            title = context.getString(R.string.settings_bottom_nav_icon_only),
+            description = context.getString(R.string.settings_bottom_nav_icon_only_desc),
+            keywords = listOf("icon only", "bottom bar", "navigation bar", "hide labels", "compact nav", "floating navigation"),
+            icon = MaterialSymbolIcon("label_off"),
+            route = SettingsRoutes.LIBRARY_SETTINGS,
+            parentScreen = context.getString(R.string.settings_library_settings),
+            settingKey = "bottomNavIconOnly"
+        ))
+        add(SearchableSettingItem(
+            id = "song_menu_hide_delete",
+            title = context.getString(R.string.settings_song_menu_hide_delete),
+            description = context.getString(R.string.settings_song_menu_hide_delete_desc),
+            keywords = listOf("song menu", "3-dot", "overflow", "hide delete", "remove delete"),
+            icon = MaterialSymbolIcon("delete_outline"),
+            route = SettingsRoutes.LIBRARY_SETTINGS,
+            parentScreen = context.getString(R.string.settings_library_settings),
+            settingKey = "songMenuHideDelete"
+        ))
+        add(SearchableSettingItem(
+            id = "song_menu_hide_blacklist",
+            title = context.getString(R.string.settings_song_menu_hide_blacklist),
+            description = context.getString(R.string.settings_song_menu_hide_blacklist_desc),
+            keywords = listOf("song menu", "3-dot", "overflow", "hide blacklist", "block"),
+            icon = RhythmIcons.Block,
+            route = SettingsRoutes.LIBRARY_SETTINGS,
+            parentScreen = context.getString(R.string.settings_library_settings),
+            settingKey = "songMenuHideBlacklist"
+        ))
+        add(SearchableSettingItem(
             id = "library_combine_discs",
             title = context.getString(R.string.settings_library_combine_discs),
             description = context.getString(R.string.settings_library_combine_discs_desc),
@@ -843,6 +1134,16 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             route = SettingsRoutes.LIBRARY_SETTINGS,
             parentScreen = context.getString(R.string.settings_library_settings),
             settingKey = "showLibraryBottomBarAlways"
+        ))
+        add(SearchableSettingItem(
+            id = "unified_library_enabled",
+            title = context.getString(R.string.settings_unified_library),
+            description = context.getString(R.string.settings_unified_library_desc),
+            keywords = listOf("unified", "library", "combine", "merge", "local", "streaming", "go mode", "subsonic", "jellyfin", "labs"),
+            icon = MaterialSymbolIcon("layers"),
+            route = SettingsRoutes.EXPERIMENTAL_FEATURES,
+            parentScreen = context.getString(R.string.settings_labs),
+            settingKey = "unifiedLibraryEnabled"
         ))
         add(SearchableSettingItem(
             id = "auto_fetch_artwork",
@@ -1503,106 +1804,6 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             settingKey = "customFont"
         ))
         add(SearchableSettingItem(
-            id = "theme_festive_enabled",
-            title = context.getString(R.string.settings_enable_festive),
-            description = context.getString(R.string.settings_enable_festive_desc),
-            keywords = listOf("festive", "holiday", "christmas", "new year", "decorations", "theme"),
-            icon = MaterialSymbolIcon("celebration"),
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveThemeEnabled"
-        ))
-        add(SearchableSettingItem(
-            id = "theme_festive_auto_detect",
-            title = context.getString(R.string.settings_auto_detect_holidays),
-            description = context.getString(R.string.settings_auto_detect_holidays_desc),
-            keywords = listOf("auto detect", "holiday", "seasonal", "automatic", "festive"),
-            icon = RhythmIcons.AutoAwesome,
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveThemeAutoDetect"
-        ))
-        add(SearchableSettingItem(
-            id = "theme_festival_type",
-            title = context.getString(R.string.settings_select_festival),
-            description = context.getString(R.string.settings_choose_festive_theme),
-            keywords = listOf("festival", "christmas", "new year", "holiday theme", "festive type"),
-            icon = MaterialSymbolIcon("celebration"),
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveThemeType"
-        ))
-        add(SearchableSettingItem(
-            id = "theme_festive_intensity",
-            title = context.getString(R.string.settings_decoration_intensity),
-            description = context.getString(R.string.settings_adjust_festive_decorations),
-            keywords = listOf("intensity", "decoration", "festive", "amount", "strength"),
-            icon = MaterialSymbolIcon("linear_scale"),
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveThemeIntensity"
-        ))
-        add(SearchableSettingItem(
-            id = "theme_festive_snowflake_size",
-            title = context.getString(R.string.settings_snowflake_size),
-            description = context.getString(R.string.settings_adjust_snowflake_size),
-            keywords = listOf("snowflake", "size", "snow", "festive", "particle size"),
-            icon = MaterialSymbolIcon("linear_scale"),
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveSnowflakeSize"
-        ))
-        add(SearchableSettingItem(
-            id = "theme_festive_snowflake_area",
-            title = context.getString(R.string.settings_snowflake_display_area),
-            description = context.getString(R.string.settings_toggle_decoration_elements),
-            keywords = listOf("snowflake area", "full", "sides", "top", "coverage", "festive"),
-            icon = MaterialSymbolIcon("graphic_eq"),
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveSnowflakeArea"
-        ))
-        add(SearchableSettingItem(
-            id = "theme_festive_snowfall",
-            title = context.getString(R.string.settings_snowfall),
-            description = context.getString(R.string.settings_snowfall_desc),
-            keywords = listOf("snowfall", "snow", "animation", "festive", "decoration"),
-            icon = RhythmIcons.Visibility,
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveShowSnowfall"
-        ))
-        add(SearchableSettingItem(
-            id = "theme_festive_top_lights",
-            title = context.getString(R.string.settings_top_lights),
-            description = context.getString(R.string.settings_top_lights_desc),
-            keywords = listOf("top lights", "lights", "christmas lights", "festive", "decoration"),
-            icon = RhythmIcons.Visibility,
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveShowTopLights"
-        ))
-        add(SearchableSettingItem(
-            id = "theme_festive_side_garland",
-            title = context.getString(R.string.settings_side_garland),
-            description = context.getString(R.string.settings_side_garland_desc),
-            keywords = listOf("side garland", "garland", "ornaments", "festive", "decoration"),
-            icon = RhythmIcons.Visibility,
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveShowSideGarland"
-        ))
-        add(SearchableSettingItem(
-            id = "theme_festive_snow_pile",
-            title = context.getString(R.string.settings_snow_pile),
-            description = context.getString(R.string.settings_snow_pile_desc),
-            keywords = listOf("snow pile", "bottom snow", "festive", "decoration"),
-            icon = RhythmIcons.Visibility,
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "festiveShowBottomSnow"
-        ))
-        add(SearchableSettingItem(
             id = "theme_floating_navigation",
             title = context.getString(R.string.settings_floating_navigation),
             description = context.getString(R.string.settings_floating_navigation_desc),
@@ -1612,16 +1813,56 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             parentScreen = context.getString(R.string.settings_theme_customization),
             settingKey = "floatingNavigationBar"
         ))
+        add(SearchableSettingItem(
+            id = "theme_search_left",
+            title = context.getString(R.string.settings_floating_nav_search_left),
+            description = context.getString(R.string.settings_floating_nav_search_left_desc),
+            keywords = listOf("search", "left", "right", "navigation", "bottom bar"),
+            icon = MaterialSymbolIcon("dock_to_right"),
+            route = SettingsRoutes.THEME_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_theme_customization),
+            settingKey = "floatingNavSearchLeft"
+        ))
         
         // ======================== PLAYER CUSTOMIZATION SCREEN ========================
         add(SearchableSettingItem(
-            id = "player_chip_order",
-            title = context.getString(R.string.settings_player_chip_order),
-            description = context.getString(R.string.settings_player_chip_order_desc),
-            keywords = listOf("chip", "button order", "action chips", "player buttons", "reorder", "visibility"),
+            id = "material_controls_order",
+            title = context.getString(R.string.settings_material_controls_order),
+            description = context.getString(R.string.settings_material_controls_order_desc),
+            keywords = listOf("controls", "bar controls", "device", "queue", "lyrics", "more", "order", "reorder", "material"),
             icon = MaterialSymbolIcon("reorder"),
             route = SettingsRoutes.PLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_player_customization)
+        ))
+        add(SearchableSettingItem(
+            id = "material_move_controls_up",
+            title = context.getString(R.string.settings_material_move_controls_up),
+            description = context.getString(R.string.settings_material_move_controls_up_desc),
+            keywords = listOf("move controls up", "top controls", "bottom controls", "bar position", "material", "layout"),
+            icon = MaterialSymbolIcon("vertical_align_top"),
+            route = SettingsRoutes.PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_player_customization),
+            settingKey = "materialMoveControlsUp"
+        ))
+        add(SearchableSettingItem(
+            id = "material_auto_hide_lyrics",
+            title = context.getString(R.string.settings_material_auto_hide_lyrics),
+            description = context.getString(R.string.settings_material_auto_hide_lyrics_desc),
+            keywords = listOf("lyrics", "auto hide", "focus mode", "immersive", "hide controls", "material", "progress"),
+            icon = MaterialSymbolIcon("visibility_off"),
+            route = SettingsRoutes.PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_player_customization),
+            settingKey = "materialAutoHideLyricsControls"
+        ))
+        add(SearchableSettingItem(
+            id = "material_ambient_backdrop",
+            title = context.getString(R.string.player_background_style_ambient_rhythm_title),
+            description = context.getString(R.string.player_material_background_style_desc),
+            keywords = listOf("rhythm", "material", "background", "ambient", "default", "blur", "player background"),
+            icon = MaterialSymbolIcon("blur_on"),
+            route = SettingsRoutes.PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_player_customization),
+            settingKey = "materialAmbientBackdropEnabled"
         ))
         add(SearchableSettingItem(
             id = "player_show_lyrics",
@@ -1682,6 +1923,16 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             settingKey = "playerLyricsAlignment"
         ))
         add(SearchableSettingItem(
+            id = "translation_auto_word",
+            title = context.getString(R.string.lyrics_settings_auto_word_sync),
+            description = context.getString(R.string.lyrics_settings_auto_word_sync_desc),
+            keywords = listOf("lyrics", "word sync", "auto word", "word by word", "karaoke", "sync", "timing"),
+            icon = MaterialSymbolIcon("lyrics"),
+            route = SettingsRoutes.LYRICS,
+            parentScreen = context.getString(R.string.settings_lyrics_source),
+            settingKey = "translation_auto_word"
+        ))
+        add(SearchableSettingItem(
             id = "lyrics_text_size",
             title = context.getString(R.string.settings_lyrics_text_size),
             description = context.getString(R.string.lyrics_settings_size_percentage),
@@ -1732,16 +1983,6 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             settingKey = "autoHideLyricsControls"
         ))
         add(SearchableSettingItem(
-            id = "lyrics_word_by_word_translation",
-            title = context.getString(R.string.lyrics_settings_word_by_word_translation),
-            description = context.getString(R.string.lyrics_settings_word_by_word_translation_desc),
-            keywords = listOf("lyrics", "translation", "word by word", "wordwise", "translate"),
-            icon = MaterialSymbolIcon("translate"),
-            route = SettingsRoutes.LYRICS,
-            parentScreen = context.getString(R.string.settings_lyrics_source),
-            settingKey = "translationAutoWord"
-        ))
-        add(SearchableSettingItem(
             id = "lyrics_background_artwork",
             title = context.getString(R.string.settings_show_lyrics_background_artwork),
             description = context.getString(R.string.settings_show_lyrics_background_artwork_desc),
@@ -1750,16 +1991,6 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             route = SettingsRoutes.LYRICS,
             parentScreen = context.getString(R.string.settings_lyrics_source),
             settingKey = "showLyricsBackgroundArtwork"
-        ))
-        add(SearchableSettingItem(
-            id = "lyrics_art_below",
-            title = context.getString(R.string.settings_show_art_below_lyrics),
-            description = context.getString(R.string.settings_show_art_below_lyrics_desc),
-            keywords = listOf("lyrics", "artwork", "below", "cover art", "display"),
-            icon = RhythmIcons.Album,
-            route = SettingsRoutes.LYRICS,
-            parentScreen = context.getString(R.string.settings_lyrics_source),
-            settingKey = "playerShowArtBelowLyrics"
         ))
         add(SearchableSettingItem(
             id = "lossless_artwork",
@@ -1784,8 +2015,17 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             id = "player_seek_buttons",
             title = context.getString(R.string.settings_player_seek_buttons),
             description = context.getString(R.string.settings_player_seek_buttons_desc),
-            keywords = listOf("seek", "skip", "forward", "backward", "10 seconds", "rewind"),
+            keywords = listOf("seek", "skip", "forward", "backward", "5 seconds", "10 seconds", "15 seconds", "30 seconds", "rewind"),
             icon = RhythmIcons.Forward10,
+            route = SettingsRoutes.PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_player_customization)
+        ))
+        add(SearchableSettingItem(
+            id = "player_seek_interval",
+            title = context.getString(R.string.settings_seek_interval),
+            description = context.resources.safeGetQuantityString(R.plurals.settings_seek_interval_desc, 10, 10),
+            keywords = listOf("seek interval", "skip duration", "5s", "10s", "15s", "30s", "fast forward", "rewind"),
+            icon = MaterialSymbolIcon("timer"),
             route = SettingsRoutes.PLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_player_customization)
         ))
@@ -1826,6 +2066,16 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             parentScreen = context.getString(R.string.settings_player_customization)
         ))
         add(SearchableSettingItem(
+            id = "expressive_quality_badge_always_visible",
+            title = context.getString(R.string.settings_expressive_quality_badge_always_visible),
+            description = context.getString(R.string.settings_expressive_quality_badge_always_visible_desc),
+            keywords = listOf("quality", "badge", "always visible", "auto hide", "indicator", "lossless"),
+            icon = MaterialSymbolIcon("visibility"),
+            route = SettingsRoutes.PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_player_customization),
+            settingKey = "expressiveQualityBadgeAlwaysVisible"
+        ))
+        add(SearchableSettingItem(
             id = "player_thumb_style",
             title = context.getString(R.string.settings_thumb_style),
             description = context.getString(R.string.settings_player_thumb_style_desc),
@@ -1846,26 +2096,6 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             settingKey = "playerProgressThumbRotate"
         ))
         add(SearchableSettingItem(
-            id = "player_song_info_artwork",
-            title = context.getString(R.string.settings_song_info_artwork),
-            description = context.getString(R.string.settings_song_info_artwork_desc),
-            keywords = listOf("song info", "title on artwork", "artist overlay", "artwork text", "overlay"),
-            icon = RhythmIcons.Info,
-            route = SettingsRoutes.PLAYER_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_player_customization),
-            settingKey = "playerShowSongInfoOnArtwork"
-        ))
-        add(SearchableSettingItem(
-            id = "player_artwork_overlay",
-            title = context.getString(R.string.settings_artwork_overlay),
-            description = context.getString(R.string.settings_artwork_overlay_desc),
-            keywords = listOf("overlay", "gradient overlay", "artwork effect", "shade", "player"),
-            icon = MaterialSymbolIcon("gradient"),
-            route = SettingsRoutes.PLAYER_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_player_customization),
-            settingKey = "playerShowGradientOverlay"
-        ))
-        add(SearchableSettingItem(
             id = "player_ambient_backdrop",
             title = context.getString(R.string.player_ambient_backdrop),
             description = context.getString(R.string.player_ambient_desc),
@@ -1884,6 +2114,16 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             route = SettingsRoutes.PLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_player_customization),
             settingKey = "playerAmbientInfiniteZoom"
+        ))
+        add(SearchableSettingItem(
+            id = "player_artwork_color_ignore_theme",
+            title = context.getString(R.string.player_artwork_color_ignore_theme),
+            description = context.getString(R.string.player_artwork_color_ignore_theme_desc),
+            keywords = listOf("artwork color", "adaptive color", "theme mode", "dark mode", "light mode", "expressive", "material", "palette"),
+            icon = MaterialSymbolIcon("palette"),
+            route = SettingsRoutes.PLAYER_CUSTOMIZATION,
+            parentScreen = context.getString(R.string.settings_player_customization),
+            settingKey = "playerArtworkColorIgnoreTheme"
         ))
         
         // ======================== MINIPLAYER CUSTOMIZATION SCREEN ========================
@@ -1965,7 +2205,7 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             id = "external_player_continue_playback",
             title = context.getString(R.string.external_player_continue_playback),
             description = context.getString(R.string.external_player_continue_playback_desc),
-            keywords = listOf("external", "background", "playback", "continue", "close", "dismiss"),
+            keywords = listOf("preview", "preview player", "background", "playback", "continue", "close", "dismiss"),
             icon = MaterialSymbolIcon("play_circle"),
             route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_external_player_customization)
@@ -1974,7 +2214,7 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             id = "external_player_auto_close",
             title = context.getString(R.string.external_player_auto_close),
             description = context.getString(R.string.external_player_auto_close_desc),
-            keywords = listOf("external", "auto dismiss", "close", "completion", "finish"),
+            keywords = listOf("preview", "preview player", "auto dismiss", "close", "completion", "finish"),
             icon = MaterialSymbolIcon("timer"),
             route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_external_player_customization)
@@ -1983,7 +2223,7 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             id = "external_player_lyrics",
             title = context.getString(R.string.external_player_show_lyrics),
             description = context.getString(R.string.external_player_show_lyrics_desc),
-            keywords = listOf("external", "lyrics", "synchronized", "lrc"),
+            keywords = listOf("preview", "preview player", "lyrics", "synchronized", "lrc"),
             icon = MaterialSymbolIcon("lyrics"),
             route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_external_player_customization)
@@ -1992,7 +2232,7 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             id = "external_player_haptics",
             title = context.getString(R.string.external_player_haptics),
             description = context.getString(R.string.external_player_haptics_desc),
-            keywords = listOf("external", "haptic", "vibration", "feedback"),
+            keywords = listOf("preview", "preview player", "haptic", "vibration", "feedback"),
             icon = MaterialSymbolIcon("vibration"),
             route = SettingsRoutes.EXTERNAL_PLAYER_CUSTOMIZATION,
             parentScreen = context.getString(R.string.settings_external_player_customization)
@@ -2015,7 +2255,18 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             keywords = listOf("swipe down", "dismiss", "close", "player", "gesture"),
             icon = MaterialSymbolIcon("swipe_down", filled = true),
             route = SettingsRoutes.GESTURES,
-            parentScreen = context.getString(R.string.settings_gestures)
+            parentScreen = context.getString(R.string.settings_gestures),
+            settingKey = "gesturePlayerSwipeDismiss"
+        ))
+        add(SearchableSettingItem(
+            id = "gesture_player_swipe_up_queue",
+            title = context.getString(R.string.settings_swipe_up_queue),
+            description = context.getString(R.string.settings_swipe_up_queue_desc),
+            keywords = listOf("swipe up", "queue", "open queue", "player", "gesture"),
+            icon = MaterialSymbolIcon("swipe_up", filled = true),
+            route = SettingsRoutes.GESTURES,
+            parentScreen = context.getString(R.string.settings_gestures),
+            settingKey = "gesturePlayerSwipeUpQueue"
         ))
         add(SearchableSettingItem(
             id = "gesture_artwork_swipe",
@@ -2109,6 +2360,16 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             route = SettingsRoutes.QUEUE,
             parentScreen = context.getString(R.string.settings_queue_title),
             settingKey = "shuffleUsesExoplayer"
+        ))
+        add(SearchableSettingItem(
+            id = "queue_infinite_shuffle",
+            title = context.getString(R.string.settings_infinite_shuffle),
+            description = context.getString(R.string.settings_infinite_shuffle_desc),
+            keywords = listOf("infinite shuffle", "endless shuffle", "random", "autoplay", "queue", "continuous", "shuffle"),
+            icon = RhythmIcons.Shuffle,
+            route = SettingsRoutes.QUEUE,
+            parentScreen = context.getString(R.string.settings_queue_title),
+            settingKey = "infiniteShuffleEnabled"
         ))
         add(SearchableSettingItem(
             id = "queue_auto_add",
@@ -2405,24 +2666,6 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
         ))
 
         
-        add(SearchableSettingItem(
-            id = "exp_festive_theme",
-            title = context.getString(R.string.settings_exp_festive_theme),
-            description = context.getString(R.string.settings_exp_festive_theme_desc),
-            keywords = listOf("festive", "christmas", "new year", "decoration", "snow", "snowflake"),
-            icon = MaterialSymbolIcon("celebration"),
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization)
-        ))
-        add(SearchableSettingItem(
-            id = "exp_auto_detect_holidays",
-            title = context.getString(R.string.settings_exp_auto_detect_holidays),
-            description = context.getString(R.string.settings_exp_auto_detect_holidays_desc),
-            keywords = listOf("auto detect", "holiday", "automatic", "festive", "seasonal"),
-            icon = RhythmIcons.AutoAwesome,
-            route = SettingsRoutes.THEME_CUSTOMIZATION,
-            parentScreen = context.getString(R.string.settings_theme_customization)
-        ))
         add(SearchableSettingItem(
             id = "exp_ignore_mediastore",
             title = context.getString(R.string.settings_exp_ignore_mediastore),
@@ -2829,37 +3072,10 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
 }
 
 /**
- * Performs search on the settings index
+ * Performs Settings Search 2.0 fuzzy matching on the settings index.
  */
 fun searchSettings(query: String, index: List<SearchableSettingItem>): List<SearchableSettingItem> {
-    if (query.isBlank()) return emptyList()
-    
-    val normalizedQuery = query.lowercase().trim()
-    val queryWords = normalizedQuery.split(" ").filter { it.isNotBlank() }
-    
-    return index.filter { item ->
-        val titleMatch = item.title.lowercase().contains(normalizedQuery)
-        val descMatch = item.description.lowercase().contains(normalizedQuery)
-        val keywordMatch = item.keywords.any { keyword ->
-            keyword.lowercase().contains(normalizedQuery) ||
-            queryWords.any { word -> keyword.lowercase().contains(word) }
-        }
-        val parentMatch = item.parentScreen.lowercase().contains(normalizedQuery)
-        
-        titleMatch || descMatch || keywordMatch || parentMatch
-    }.sortedByDescending { item ->
-        // Prioritize exact title matches, then keyword matches
-        when {
-            item.title.lowercase() == normalizedQuery -> 100
-            item.title.lowercase().startsWith(normalizedQuery) -> 90
-            item.title.lowercase().contains(normalizedQuery) -> 80
-            item.keywords.any { it.lowercase() == normalizedQuery } -> 70
-            item.keywords.any { it.lowercase().startsWith(normalizedQuery) } -> 60
-            item.keywords.any { it.lowercase().contains(normalizedQuery) } -> 50
-            item.description.lowercase().contains(normalizedQuery) -> 40
-            else -> 30
-        }
-    }
+    return SettingsFuzzyMatcher.search(query, index).map { it.item }
 }
 
 /**
@@ -2977,13 +3193,27 @@ fun SettingsSearchBar(
 fun SettingsSearchResults(
     results: List<SearchableSettingItem>,
     onResultClick: (SearchableSettingItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    query: String = ""
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    
+    val appSettings = remember(context) {
+        chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(context)
+    }
+    val highlightColor = MaterialTheme.colorScheme.primary
+    val matchById = remember(results, query) {
+        if (query.isBlank()) emptyMap()
+        else SettingsFuzzyMatcher.search(query, results).associateBy { it.item.id }
+    }
+    val searchListState = rememberLazyListState()
+    LaunchedEffect(query, results.firstOrNull()?.id) {
+        searchListState.scrollToItem(0)
+    }
+
     LazyColumn(
-            contentPadding = PaddingValues(bottom = 24.dp + LocalMiniPlayerPadding.current.calculateBottomPadding()),
+        state = searchListState,
+        contentPadding = PaddingValues(bottom = 24.dp + LocalMiniPlayerPadding.current.calculateBottomPadding()),
         modifier = modifier.fillMaxSize()
     ) {
         if (results.isEmpty()) {
@@ -3010,17 +3240,66 @@ fun SettingsSearchResults(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     val materialItems = items.map { setting ->
+                        val match = matchById[setting.id]
+                        val inlineToggle = SettingsInlineToggleRegistry.resolve(appSettings, setting.settingKey)
+                        val checkedState = inlineToggle?.stateFlow?.collectAsState()?.value
                         Material3SettingsItem(
                             icon = setting.icon,
-                            title = { Text(setting.title) },
-                            description = { Text(setting.description) },
-                            trailingContent = {
-                                Icon(
-                                    imageVector = MaterialSymbolIcon("arrow_forward_ios", filled = true),
-                                    contentDescription = context.getString(R.string.cd_navigate),
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            settingKey = setting.settingKey,
+                            settingTitle = setting.title,
+                            title = {
+                                Text(
+                                    SettingsFuzzyMatcher.highlightMatchedText(
+                                        setting.title,
+                                        match?.titleMatchedRanges.orEmpty(),
+                                        highlightColor
+                                    )
                                 )
+                            },
+                            description = {
+                                Text(
+                                    SettingsFuzzyMatcher.highlightMatchedText(
+                                        setting.description,
+                                        match?.descriptionMatchedRanges.orEmpty(),
+                                        highlightColor
+                                    )
+                                )
+                            },
+                            trailingContent = {
+                                if (inlineToggle != null && checkedState != null) {
+                                    androidx.compose.foundation.layout.Row(
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = MaterialSymbolIcon("arrow_forward_ios", filled = true),
+                                            contentDescription = context.getString(R.string.cd_navigate),
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .height(20.dp)
+                                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        TunerAnimatedSwitch(
+                                            checked = checkedState,
+                                            onCheckedChange = { newValue ->
+                                                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                                inlineToggle.onToggle(newValue)
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = MaterialSymbolIcon("arrow_forward_ios", filled = true),
+                                        contentDescription = context.getString(R.string.cd_navigate),
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             },
                             onClick = {
                                 HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)

@@ -74,8 +74,8 @@ import androidx.lifecycle.lifecycleScope
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.navigation.RhythmNavigation
+import chromahub.rhythm.app.shared.presentation.components.theme.RhythmThemeEffectOverlay
 import chromahub.rhythm.app.ui.theme.RhythmTheme
-import chromahub.rhythm.app.ui.theme.festive.FestiveOverlayFromSettings
 import chromahub.rhythm.app.shared.presentation.viewmodel.ThemeViewModel
 import chromahub.rhythm.app.shared.presentation.viewmodel.AppUpdaterViewModel
 import chromahub.rhythm.app.util.CrashReporter
@@ -228,6 +228,11 @@ class MainActivity : AppCompatActivity() {
             val expressiveColors by appSettings.expressiveColors.collectAsState()
             val themeIntensity by appSettings.themeIntensity.collectAsState()
             val appMode by appSettings.appMode.collectAsState()
+            val rhythmThemesMode by appSettings.uiPrefs.rhythmThemesMode.collectAsState()
+            val rhythmThemesSelectedId by appSettings.uiPrefs.rhythmThemesSelectedId.collectAsState()
+            val rhythmThemesBlendMode by appSettings.uiPrefs.rhythmThemesBlendMode.collectAsState()
+            val rhythmThemesEffectsEnabled by appSettings.uiPrefs.rhythmThemesEffectsEnabled.collectAsState()
+            val batterySaverEnabled by appSettings.batterySaverEnabled.collectAsState()
             
             // Determine the theme based on settings
             val isDarkTheme = if (useSystemTheme) {
@@ -250,19 +255,24 @@ class MainActivity : AppCompatActivity() {
                 colorSource = colorSource,
                 extractedAlbumColorsJson = extractedAlbumColors,
                 expressiveColors = expressiveColors,
-                themeIntensity = themeIntensity
+                themeIntensity = themeIntensity,
+                enableDynamicEventTheme = true,
+                enableThemeEffects = true,
+                dynamicThemeMode = rhythmThemesMode,
+                dynamicThemeSelectedId = rhythmThemesSelectedId,
+                dynamicThemeBlendMode = rhythmThemesBlendMode,
+                dynamicThemeEffectsEnabled = rhythmThemesEffectsEnabled && !batterySaverEnabled
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    FestiveOverlayFromSettings {
-                        // Show the initialization loader first, then transition to the app
-                        val hasShownBetaPopup by appSettings.hasShownBetaPopup.collectAsState()
-                        var showBetaPopup by remember { mutableStateOf(false) }
-                        val currentAppVersion by appUpdaterViewModel.currentVersion.collectAsState() // Observe current version
-                        val updateChannel by appUpdaterViewModel.updateChannel.collectAsState() // Observe update channel
-                        var showMediaScanLoader by rememberSaveable { mutableStateOf(false) }
+                    // Show the initialization loader first, then transition to the app
+                    val hasShownBetaPopup by appSettings.hasShownBetaPopup.collectAsState()
+                    var showBetaPopup by remember { mutableStateOf(false) }
+                    val currentAppVersion by appUpdaterViewModel.currentVersion.collectAsState() // Observe current version
+                    val updateChannel by appUpdaterViewModel.updateChannel.collectAsState() // Observe update channel
+                    var showMediaScanLoader by rememberSaveable { mutableStateOf(false) }
 
                     // State for permission handling and app initialization.
                     // rememberSaveable so these survive configuration changes (e.g. system theme toggle)
@@ -782,7 +792,11 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    }
+
+                        RhythmThemeEffectOverlay(
+                            batterySaverEnabled = batterySaverEnabled,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
             }
@@ -1191,6 +1205,9 @@ class MainActivity : AppCompatActivity() {
             Log.w(TAG, "Failed to register MediaRouter callback", e)
         }
         musicViewModel.refreshAudioDevices()
+        if (!musicViewModel.isServiceConnected()) {
+            musicViewModel.connectToMediaService()
+        }
     }
 
     override fun onResume() {
@@ -1255,7 +1272,8 @@ class MainActivity : AppCompatActivity() {
             OnboardingStep.PERMISSIONS -> "Permissions"
             OnboardingStep.RHYTHM_GUARD -> "Rhythm Guard"
             OnboardingStep.UPDATER -> "Updates"
-            OnboardingStep.FULL_TOUR_PROMPT -> "Full Tour Choice"
+            OnboardingStep.FULL_TOUR_PROMPT -> "Setup Depth Choice"
+            OnboardingStep.PROFILE -> "Setup Profile"
             OnboardingStep.NOTIFICATIONS -> "Notifications"
             OnboardingStep.BACKUP_RESTORE -> "Backup & Restore"
             OnboardingStep.AUDIO_PLAYBACK -> "Audio & Playback"

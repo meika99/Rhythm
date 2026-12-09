@@ -24,12 +24,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
 import chromahub.rhythm.app.shared.presentation.components.common.CollapsibleHeaderScreen
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.util.HapticType
 import chromahub.rhythm.app.util.HapticUtils
 
@@ -40,7 +42,7 @@ fun DefaultPlaylistsSettingsScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val appSettings = AppSettings.getInstance(context)
-    val musicViewModel: MusicViewModel = viewModel()
+    val musicViewModel: MusicViewModel = rememberMusicViewModel()
     
     val defaultPlaylistsEnabled by appSettings.defaultPlaylistsEnabled.collectAsState()
     val showLikedInPlaylists by appSettings.showLikedInPlaylists.collectAsState()
@@ -65,7 +67,7 @@ fun DefaultPlaylistsSettingsScreen(
                     else
                         MaterialTheme.colorScheme.surfaceContainer
                 ),
-                shape = RoundedCornerShape(28.dp),
+                shape = ActiveItemShape,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)

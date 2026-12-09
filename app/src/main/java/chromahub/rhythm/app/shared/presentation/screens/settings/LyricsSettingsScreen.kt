@@ -59,8 +59,8 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import chromahub.rhythm.app.shared.presentation.components.common.rememberSyncedSliderState
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
@@ -102,6 +102,7 @@ import chromahub.rhythm.app.shared.data.repository.StatsTimeRange
 import chromahub.rhythm.app.util.GsonUtils
 import chromahub.rhythm.app.util.HapticUtils
 import chromahub.rhythm.app.util.HapticType
+import chromahub.rhythm.app.util.WordByWordDisplayStyle
 import coil.compose.AsyncImage
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
@@ -153,7 +154,6 @@ import chromahub.rhythm.app.shared.presentation.components.common.rememberExpres
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationProgressDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationResultDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.AppRestartDialog
-import chromahub.rhythm.app.shared.presentation.components.player.PlayerChipOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.HomeSectionOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.LibraryTabOrderBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
@@ -217,7 +217,6 @@ fun LyricsSettingsScreen(onBackClick: () -> Unit) {
     val keepScreenOnLyrics by appSettings.keepScreenOnLyrics.collectAsState()
     val autoHideLyricsControls by appSettings.autoHideLyricsControls.collectAsState()
     val showLyricsBackgroundArtwork by appSettings.showLyricsBackgroundArtwork.collectAsState()
-    val playerShowArtBelowLyrics by appSettings.playerShowArtBelowLyrics.collectAsState()
     val playerLyricsTransition by appSettings.playerLyricsTransition.collectAsState()
     val playerLyricsTextSize by appSettings.playerLyricsTextSize.collectAsState()
     val playerLyricsAlignment by appSettings.playerLyricsAlignment.collectAsState()
@@ -227,9 +226,11 @@ fun LyricsSettingsScreen(onBackClick: () -> Unit) {
     val lyricBold by appSettings.lyricBold.collectAsState()
     val trimLyrics by appSettings.trimLyrics.collectAsState()
     val lyricNoAnimation by appSettings.lyricNoAnimation.collectAsState()
-    val translationAutoWord by appSettings.translationAutoWord.collectAsState()
     val showLyricsTranslation by appSettings.showLyricsTranslation.collectAsState()
     val showLyricsRomanization by appSettings.showLyricsRomanization.collectAsState()
+    val lyricsWordDisplayStyleKey by appSettings.lyricsWordDisplayStyle.collectAsState()
+    val autoWordSync by appSettings.translationAutoWord.collectAsState()
+    val wordDisplayStyles = WordByWordDisplayStyle.entries
 
     CollapsibleHeaderScreen(
         title = context.getString(R.string.lyrics_settings_title),
@@ -516,13 +517,10 @@ fun LyricsSettingsScreen(onBackClick: () -> Unit) {
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        val lyricsSizeSliderState = remember(playerLyricsTextSize) {
-                                            SliderState(
-                                                value = playerLyricsTextSize,
-                                                trackRange = 0.5f..2.0f
-                                            )
-                                        }
-                                        lyricsSizeSliderState.value = playerLyricsTextSize
+                                        val lyricsSizeSliderState = rememberSyncedSliderState(
+                                            value = playerLyricsTextSize,
+                                            valueRange = 0.5f..2.0f
+                                        )
                                         Slider(
                                             state = lyricsSizeSliderState,
                                             onValueChange = { appSettings.setPlayerLyricsTextSize(it) },
@@ -565,21 +563,24 @@ fun LyricsSettingsScreen(onBackClick: () -> Unit) {
                                         )
                                         ExpressiveButtonGroup(
                                             items = listOf(
+                                                context.getString(R.string.alignment_auto),
                                                 context.getString(R.string.alignment_left),
                                                 context.getString(R.string.alignment_center),
                                                 context.getString(R.string.alignment_right)
                                             ),
                                             selectedIndex = when (playerLyricsAlignment) {
-                                                "START" -> 0
-                                                "END" -> 2
-                                                else -> 1
+                                                "START" -> 1
+                                                "CENTER" -> 2
+                                                "END" -> 3
+                                                else -> 0
                                             },
                                             onItemClick = { index ->
                                                 HapticUtils.performHapticFeedback(context, hapticFeedback, HapticType.LIGHT)
                                                 appSettings.setPlayerLyricsAlignment(when (index) {
-                                                    0 -> "START"
-                                                    2 -> "END"
-                                                    else -> "CENTER"
+                                                    1 -> "START"
+                                                    2 -> "CENTER"
+                                                    3 -> "END"
+                                                    else -> "AUTO"
                                                 })
                                             },
                                             modifier = Modifier.fillMaxWidth()
@@ -632,13 +633,56 @@ fun LyricsSettingsScreen(onBackClick: () -> Unit) {
                                 context = context,
                                 hapticFeedback = hapticFeedback,
                                 item = SettingItem(
-                                    icon = RhythmIcons.Image,
-                                    title = context.getString(R.string.settings_show_art_below_lyrics),
-                                    description = if (isExpressiveActive) context.getString(R.string.lyrics_settings_not_supported_expressive) else context.getString(R.string.settings_show_art_below_lyrics_desc),
-                                    toggleState = playerShowArtBelowLyrics,
-                                    onToggleChange = { appSettings.setPlayerShowArtBelowLyrics(it) },
-                                    enabled = !isExpressiveActive
+                                    icon = MaterialSymbolIcon("lyrics"),
+                                    title = context.getString(R.string.lyrics_settings_auto_word_sync),
+                                    description = context.getString(R.string.lyrics_settings_auto_word_sync_desc),
+                                    toggleState = autoWordSync,
+                                    onToggleChange = { appSettings.setTranslationAutoWord(it) },
+                                    settingKey = "translation_auto_word"
                                 )
+                            )
+                        )
+                        add(
+                            toMaterial3SettingsItem(
+                                context = context,
+                                hapticFeedback = hapticFeedback,
+                                item = SettingItem(
+                                    icon = MaterialSymbolIcon("gradient"),
+                                    title = context.getString(R.string.lyrics_settings_word_display_style),
+                                    description = context.getString(R.string.lyrics_settings_word_display_style_desc)
+                                ),
+                                description = {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.lyrics_settings_word_display_style_desc),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        val selectedStyleIndex = wordDisplayStyles.indexOf(
+                                            WordByWordDisplayStyle.fromKey(lyricsWordDisplayStyleKey)
+                                        ).coerceAtLeast(0)
+                                        ExpressiveButtonGroup(
+                                            items = listOf(
+                                                context.getString(R.string.lyrics_word_style_sweep),
+                                                context.getString(R.string.lyrics_word_style_current),
+                                                context.getString(R.string.lyrics_word_style_step)
+                                            ),
+                                            selectedIndex = selectedStyleIndex,
+                                            onItemClick = { index ->
+                                                HapticUtils.performHapticFeedback(context, hapticFeedback, HapticType.LIGHT)
+                                                wordDisplayStyles.getOrNull(index)?.let { style ->
+                                                    appSettings.setLyricsWordDisplayStyle(style.key)
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
                             )
                         )
                     }
@@ -696,18 +740,8 @@ fun LyricsSettingsScreen(onBackClick: () -> Unit) {
                                 toggleState = lyricNoAnimation,
                                 onToggleChange = { appSettings.setLyricNoAnimation(it) }
                             )
-                        ),
-                        toMaterial3SettingsItem(
-                            context = context,
-                            hapticFeedback = hapticFeedback,
-                            item = SettingItem(
-                                icon = MaterialSymbolIcon("translate"),
-                                title = context.getString(R.string.lyrics_settings_word_by_word_translation),
-                                description = context.getString(R.string.lyrics_settings_word_by_word_translation_desc),
-                                toggleState = translationAutoWord,
-                                onToggleChange = { appSettings.setTranslationAutoWord(it) }
-                            )
                         )
+
                     ),
                     containerColor = MaterialTheme.colorScheme.surfaceContainer
                 )

@@ -6,6 +6,7 @@
 package chromahub.rhythm.app.shared.presentation.screens.settings
 
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.AdaptiveSheetScrollContainer
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.RhythmAdaptiveModalSheet
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SheetAdaptiveType
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.StandardBottomSheetHeader
@@ -37,8 +38,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 import androidx.compose.material3.*
-import androidx.compose.material3.SliderState
 import androidx.compose.runtime.*
+import chromahub.rhythm.app.shared.presentation.components.common.rememberSyncedSliderState
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -595,7 +597,7 @@ fun ActionPickerSheet(
                             else
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                         ),
-                        shape = groupedBottomSheetItemShape(index, options.size),
+                        shape = if (isSelected) ActiveItemShape else groupedBottomSheetItemShape(index, options.size),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -725,17 +727,14 @@ fun WidgetCornerRadiusSheet(
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp)
         ) {
-            val tempRadiusSliderState = remember(tempRadius) {
-                SliderState(
-                    value = tempRadius.toFloat(),
-                    steps = 59,
-                    trackRange = 0f..60f
-                )
-            }
-            tempRadiusSliderState.value = tempRadius.toFloat()
+            val tempRadiusSliderState = rememberSyncedSliderState(
+                value = tempRadius.toFloat(),
+                steps = 59,
+                valueRange = 0f..60f
+            )
             Slider(
                 state = tempRadiusSliderState,
-                onValueChange = { tempRadius = it.toInt() },
+                onValueChange = { tempRadius = it.roundToInt() },
                 onValueChangeFinished = {
                     HapticUtils.performHapticFeedback(context, hapticFeedback, HapticType.LIGHT)
                     appSettings.setWidgetCornerRadius(tempRadius)
@@ -852,7 +851,7 @@ fun WidgetThemeSheet(
                             else
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                         ),
-                        shape = groupedBottomSheetItemShape(index, themes.size),
+                        shape = if (isSelected) ActiveItemShape else groupedBottomSheetItemShape(index, themes.size),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(

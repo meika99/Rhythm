@@ -411,8 +411,12 @@ object LyricsParser {
         if (parsed is SemanticLyrics.SyncedLyrics) {
             val grouped = parsed.text.groupBy { it.start }
             return grouped.map { (start, lines) ->
-                val mainLine = lines.firstOrNull { !it.isTranslated } ?: lines.first()
+                val mainLine = lines.firstOrNull { it.words != null && !it.isTranslated }
+                    ?: lines.firstOrNull { it.words != null }
+                    ?: lines.firstOrNull { !it.isTranslated }
+                    ?: lines.first()
                 val mainText = mainLine.text.trim()
+                val mainHasWordTimings = mainLine.words != null
                 
                 var translation: String? = null
                 var romanization: String? = null
@@ -435,6 +439,9 @@ object LyricsParser {
                                 line.substring(1, line.length - 1).trim()
                             ).ifBlank { null }
                         }
+                        mainHasWordTimings && lineObj.words == null -> {
+                            translation = appendSupplementalUnique(translation, line).ifBlank { null }
+                        }
                         // If main text has non-Latin script and candidate line is Latin-based (e.g. Romaji/Pinyin/Romaja),
                         // it is romanization (even with CJK/full-width punctuation like 、 or 。 or accented chars)
                         hasNonLatinScript(mainText) && isLatinBased(line) -> {
@@ -456,12 +463,7 @@ object LyricsParser {
                 }
                 
                 val (voiceTag, cleanedText) = extractVoiceTag(mainText)
-                val resolvedVoiceTag = voiceTag ?: when {
-                    mainLine.speaker?.isVoice2 == true -> "v2"
-                    mainLine.speaker?.isGroup == true -> "v3"
-                    mainLine.speaker?.isWidthLimited == true -> "v1"
-                    else -> normalizeVoiceTag(mainLine.speaker?.name)
-                }
+                val resolvedVoiceTag = voiceTag ?: mainLine.speaker.toVoiceTag()
                 LyricLine(
                     timestamp = start.toLong(),
                     text = cleanedText,
@@ -511,8 +513,12 @@ object LyricsParser {
         if (parsed is SemanticLyrics.SyncedLyrics) {
             val grouped = parsed.text.groupBy { it.start }
             return grouped.map { (start, lines) ->
-                val mainLine = lines.firstOrNull { !it.isTranslated } ?: lines.first()
+                val mainLine = lines.firstOrNull { it.words != null && !it.isTranslated }
+                    ?: lines.firstOrNull { it.words != null }
+                    ?: lines.firstOrNull { !it.isTranslated }
+                    ?: lines.first()
                 val mainText = mainLine.text.trim()
+                val mainHasWordTimings = mainLine.words != null
                 
                 var translation: String? = null
                 var romanization: String? = null
@@ -534,6 +540,9 @@ object LyricsParser {
                                 romanization,
                                 line.substring(1, line.length - 1).trim()
                             ).ifBlank { null }
+                        }
+                        mainHasWordTimings && lineObj.words == null -> {
+                            translation = appendSupplementalUnique(translation, line).ifBlank { null }
                         }
                         // If main text has non-Latin script and candidate line is Latin-based (e.g. Romaji/Pinyin/Romaja),
                         // it is romanization (even with CJK/full-width punctuation like 、 or 。 or accented chars)
@@ -600,7 +609,9 @@ object LyricsParser {
                     lineTimestamp = mainLine.start.toLong(),
                     lineEndtime = mainLine.end.toLong(),
                     translation = translation,
-                    romanization = romanization
+                    romanization = romanization,
+                    voiceTag = mainLine.speaker.toVoiceTag(),
+                    background = mainLine.speaker?.isBackground == true
                 )
             }.sortedBy { it.lineTimestamp }
         }
@@ -666,7 +677,9 @@ data class EnhancedLyricLine(
     val lineTimestamp: Long,
     val lineEndtime: Long,
     val translation: String? = null,
-    val romanization: String? = null
+    val romanization: String? = null,
+    val voiceTag: String? = null,
+    val background: Boolean = false
 )
 
 /**

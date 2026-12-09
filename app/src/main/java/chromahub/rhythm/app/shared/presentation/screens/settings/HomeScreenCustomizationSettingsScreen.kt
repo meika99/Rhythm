@@ -58,8 +58,9 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import chromahub.rhythm.app.shared.presentation.components.common.rememberSyncedSliderState
+import kotlin.math.roundToInt
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
@@ -151,7 +152,6 @@ import chromahub.rhythm.app.shared.presentation.components.common.rememberExpres
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationProgressDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationResultDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.AppRestartDialog
-import chromahub.rhythm.app.shared.presentation.components.player.PlayerChipOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.HomeSectionOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.LibraryTabOrderBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
@@ -409,19 +409,16 @@ fun HomeScreenCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        val recentlyPlayedSliderState = remember(recentlyPlayedCount) {
-                                            SliderState(
-                                                value = recentlyPlayedCount.toFloat(),
-                                                steps = 8,
-                                                trackRange = 3f..12f
-                                            )
-                                        }
-                                        recentlyPlayedSliderState.value = recentlyPlayedCount.toFloat()
+                                        val recentlyPlayedSliderState = rememberSyncedSliderState(
+                                            value = recentlyPlayedCount.toFloat(),
+                                            steps = 8,
+                                            valueRange = 3f..12f
+                                        )
                                         Slider(
                                             state = recentlyPlayedSliderState,
                                             onValueChange = {
                                                 HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                                appSettings.setHomeRecentlyPlayedCount(it.toInt())
+                                                appSettings.setHomeRecentlyPlayedCount(it.roundToInt())
                                             },
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -453,19 +450,16 @@ fun HomeScreenCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        val artistsSliderState = remember(artistsCount) {
-                                            SliderState(
-                                                value = artistsCount.toFloat(),
-                                                steps = 15,
-                                                trackRange = 4f..20f
-                                            )
-                                        }
-                                        artistsSliderState.value = artistsCount.toFloat()
+                                        val artistsSliderState = rememberSyncedSliderState(
+                                            value = artistsCount.toFloat(),
+                                            steps = 15,
+                                            valueRange = 4f..20f
+                                        )
                                         Slider(
                                             state = artistsSliderState,
                                             onValueChange = {
                                                 HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                                appSettings.setHomeArtistsCount(it.toInt())
+                                                appSettings.setHomeArtistsCount(it.roundToInt())
                                             },
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -497,19 +491,16 @@ fun HomeScreenCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        val newReleasesSliderState = remember(newReleasesCount) {
-                                            SliderState(
-                                                value = newReleasesCount.toFloat(),
-                                                steps = 15,
-                                                trackRange = 4f..20f
-                                            )
-                                        }
-                                        newReleasesSliderState.value = newReleasesCount.toFloat()
+                                        val newReleasesSliderState = rememberSyncedSliderState(
+                                            value = newReleasesCount.toFloat(),
+                                            steps = 15,
+                                            valueRange = 4f..20f
+                                        )
                                         Slider(
                                             state = newReleasesSliderState,
                                             onValueChange = {
                                                 HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                                appSettings.setHomeNewReleasesCount(it.toInt())
+                                                appSettings.setHomeNewReleasesCount(it.roundToInt())
                                             },
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -541,19 +532,16 @@ fun HomeScreenCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        val recentlyAddedSliderState = remember(recentlyAddedCount) {
-                                            SliderState(
-                                                value = recentlyAddedCount.toFloat(),
-                                                steps = 15,
-                                                trackRange = 4f..20f
-                                            )
-                                        }
-                                        recentlyAddedSliderState.value = recentlyAddedCount.toFloat()
+                                        val recentlyAddedSliderState = rememberSyncedSliderState(
+                                            value = recentlyAddedCount.toFloat(),
+                                            steps = 15,
+                                            valueRange = 4f..20f
+                                        )
                                         Slider(
                                             state = recentlyAddedSliderState,
                                             onValueChange = {
                                                 HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                                appSettings.setHomeRecentlyAddedCount(it.toInt())
+                                                appSettings.setHomeRecentlyAddedCount(it.roundToInt())
                                             },
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -585,19 +573,16 @@ fun HomeScreenCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        val recommendedSliderState = remember(recommendedCount) {
-                                            SliderState(
-                                                value = recommendedCount.toFloat(),
-                                                steps = 5,
-                                                trackRange = 2f..8f
-                                            )
-                                        }
-                                        recommendedSliderState.value = recommendedCount.toFloat()
+                                        val recommendedSliderState = rememberSyncedSliderState(
+                                            value = recommendedCount.toFloat(),
+                                            steps = 5,
+                                            valueRange = 2f..8f
+                                        )
                                         Slider(
                                             state = recommendedSliderState,
                                             onValueChange = {
                                                 HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                                appSettings.setHomeRecommendedCount(it.toInt())
+                                                appSettings.setHomeRecommendedCount(it.roundToInt())
                                             },
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -731,19 +716,16 @@ fun HomeScreenCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
-                                            val discoverSliderState = remember(discoverItemCount) {
-                                                SliderState(
-                                                    value = discoverItemCount.toFloat(),
-                                                    steps = 8,
-                                                    trackRange = 3f..12f
-                                                )
-                                            }
-                                            discoverSliderState.value = discoverItemCount.toFloat()
+                                            val discoverSliderState = rememberSyncedSliderState(
+                                                value = discoverItemCount.toFloat(),
+                                                steps = 8,
+                                                valueRange = 3f..12f
+                                            )
                                             Slider(
                                                 state = discoverSliderState,
                                                 onValueChange = {
                                                     HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                                    appSettings.setHomeDiscoverItemCount(it.toInt())
+                                                    appSettings.setHomeDiscoverItemCount(it.roundToInt())
                                                 },
                                                 modifier = Modifier.fillMaxWidth()
                                             )
@@ -1027,14 +1009,11 @@ fun HomeSettingsSliderCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            val sliderState = remember(valueRange, steps) {
-                SliderState(
-                    value = value,
-                    steps = steps,
-                    trackRange = valueRange
-                )
-            }
-            sliderState.value = value
+            val sliderState = rememberSyncedSliderState(
+                value = value,
+                steps = steps,
+                valueRange = valueRange
+            )
 
             Slider(
                 state = sliderState,
@@ -1117,14 +1096,11 @@ fun HomeSettingsSliderRow(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        val sliderState = remember(valueRange, steps) {
-            SliderState(
-                value = value,
-                steps = steps,
-                trackRange = valueRange
-            )
-        }
-        sliderState.value = value
+        val sliderState = rememberSyncedSliderState(
+            value = value,
+            steps = steps,
+            valueRange = valueRange
+        )
 
         Slider(
             state = sliderState,

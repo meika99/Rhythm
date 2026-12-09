@@ -27,6 +27,7 @@ import chromahub.rhythm.app.features.streaming.presentation.screens.toLibraryAlb
 import chromahub.rhythm.app.features.streaming.presentation.screens.toLibraryArtist
 import chromahub.rhythm.app.util.ArtistSeparator
 import chromahub.rhythm.app.util.rememberOffMain
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -84,6 +85,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import chromahub.rhythm.app.core.domain.library.UnifiedLibraryMerger
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -173,8 +175,8 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import chromahub.rhythm.app.shared.presentation.components.common.CollapsibleHeaderScreen
 import chromahub.rhythm.app.shared.presentation.components.common.HeaderAction
-import chromahub.rhythm.app.ui.theme.festive.FestiveConfig
-import chromahub.rhythm.app.ui.theme.festive.FestiveThemeEngine
+import chromahub.rhythm.app.shared.data.repository.ReRhythm
+import chromahub.rhythm.app.shared.data.repository.ReRhythmMath
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -263,6 +265,7 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
+import java.time.LocalDate
 import java.util.Calendar
 import kotlin.random.Random
 import androidx.core.text.HtmlCompat
@@ -298,8 +301,11 @@ fun HomeScreen(
     onCreatePlaylist: (String) -> Unit = { _ -> },
     onNavigateToStats: () -> Unit = {},
     onNavigateToRhythmGuard: () -> Unit = {},
+    onNavigateToReRhythm: () -> Unit = {},
     onNavigateToArtist: (Artist) -> Unit = {},
     isStreamingMode: Boolean = false,
+    unifiedLibraryEnabled: Boolean = false,
+    streamingSongIds: Set<String> = emptySet(),
     streamingViewModel: chromahub.rhythm.app.features.streaming.presentation.viewmodel.StreamingMusicViewModel? = null,
     streamingSongs: List<Song> = emptyList(),
     streamingAlbums: List<Album> = emptyList(),
@@ -348,6 +354,31 @@ fun HomeScreen(
     var streamingIsRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(streamingIsLoading) {
         if (!streamingIsLoading) streamingIsRefreshing = false
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var currentDate by remember { mutableStateOf(LocalDate.now()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                currentDate = LocalDate.now()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val homeStatsRepo = remember(context) { PlaybackStatsRepository.getInstance(context) }
+    val homeReRhythmSongs = if (isStreamingMode) streamingSongs else songs
+    var activeHomeReRhythm by remember { mutableStateOf<ReRhythm?>(null) }
+    LaunchedEffect(currentDate, homeReRhythmSongs, isStreamingMode) {
+        activeHomeReRhythm = if (ReRhythmMath.isReRhythmSeason(currentDate)) {
+            runCatching {
+                homeStatsRepo.loadReRhythm(currentDate.year, homeReRhythmSongs)
+            }.getOrNull()
+        } else {
+            null
+        }
     }
 
     // Pending write request for metadata editing (Android 11+)
@@ -451,14 +482,15 @@ fun HomeScreen(
     // Song info bottom sheet
     if (showSongInfoSheet && selectedSongForPlaylist != null) {
         val songForInfo = selectedSongForPlaylist!!
+        val songIsStreaming = isStreamingMode || (unifiedLibraryEnabled && UnifiedLibraryMerger.isStreamingSong(songForInfo, streamingSongIds))
         SongInfoBottomSheet(
             song = songForInfo,
             onDismiss = { showSongInfoSheet = false },
             appSettings = AppSettings.getInstance(context),
-            isStreamingMode = isStreamingMode,
+            isStreamingMode = songIsStreaming,
             isDownloaded = homeDownloadedSongIds.contains(songForInfo.id),
             isDownloading = homeDownloadingSongIds.contains(songForInfo.id),
-            onToggleDownload = if (isStreamingMode && streamingViewModel != null) ({
+            onToggleDownload = if (songIsStreaming && streamingViewModel != null) ({
                 if (homeDownloadedSongIds.contains(songForInfo.id)) {
                     streamingViewModel.removeDownload(songForInfo.id)
                 } else {
@@ -652,6 +684,17 @@ fun HomeScreen(
                 onNavigateToPlaylist = onNavigateToPlaylist,
                 onNavigateToStats = onNavigateToStats,
                 onNavigateToRhythmGuard = onNavigateToRhythmGuard,
+                reRhythmBanner = activeHomeReRhythm?.let { reRhythm ->
+                    {
+                        HomeReRhythmHeaderBanner(
+                            year = reRhythm.year,
+                            onClick = {
+                                HapticUtils.performHapticFeedback(context, haptics, HapticType.MEDIUM)
+                                onNavigateToReRhythm()
+                            }
+                        )
+                    }
+                },
                 musicViewModel = musicViewModel,
                 coroutineScope = coroutineScope,
                 isRefreshing = isLibraryRefreshing,
@@ -668,6 +711,21 @@ fun HomeScreen(
             alwaysCollapsed = false,
             showAppIcon = showAppIcon,
             iconVisibilityMode = iconVisibilityMode,
+            headerContentSpacing = 10.dp,
+            headerContent = activeHomeReRhythm?.let { reRhythm ->
+                {
+                    val headerHorizontalPadding = if (isTablet) 48.dp else 20.dp
+                    Box(modifier = Modifier.padding(horizontal = headerHorizontalPadding)) {
+                        HomeReRhythmHeaderBanner(
+                            year = reRhythm.year,
+                            onClick = {
+                                HapticUtils.performHapticFeedback(context, haptics, HapticType.MEDIUM)
+                                onNavigateToReRhythm()
+                            }
+                        )
+                    }
+                }
+            },
             headerActions = homeHeaderActions,
         ) { modifier ->
             if (isStreamingMode) {
@@ -1539,6 +1597,7 @@ private fun ModernScrollableContent(
     onNavigateToPlaylist: (String) -> Unit = {},
     onNavigateToStats: () -> Unit = {},
     onNavigateToRhythmGuard: () -> Unit = {},
+    reRhythmBanner: (@Composable () -> Unit)? = null,
     musicViewModel: chromahub.rhythm.app.viewmodel.MusicViewModel,
     coroutineScope: CoroutineScope,
     isRefreshing: Boolean = false,
@@ -2087,7 +2146,16 @@ private fun ModernScrollableContent(
                                             )
                                         }
                                     }
+                                    // Aviso del resumen anual (Re:Rhythm): solo en temporada, justo debajo del carrusel
+                                    if (reRhythmBanner != null) {
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Box(modifier = Modifier.padding(horizontal = horizontalPadding)) { reRhythmBanner() }
+                                    }
                                 }
+                            }
+                        } else if (reRhythmBanner != null) {
+                            item(key = "home_rerhythm_banner") {
+                                Box(modifier = Modifier.padding(horizontal = horizontalPadding)) { reRhythmBanner() }
                             }
                         }
                     }
@@ -2591,7 +2659,7 @@ private fun ModernFeaturedSection(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val viewModel = viewModel<chromahub.rhythm.app.viewmodel.MusicViewModel>()
+    val viewModel = rememberMusicViewModel()
 
     val screenWidth = windowScreenWidthDp().dp
     val isTablet = widthSizeClass != WindowWidthSizeClass.Compact
@@ -2617,16 +2685,18 @@ private fun ModernFeaturedSection(
             }
         }
 
-        LaunchedEffect(albums.size) {
+        LaunchedEffect(albums.size, lifecycleOwner) {
             if (albums.size > 1) {
-                while (true) {
-                    delay(4500)
-                    if (!carouselState.isScrollInProgress) {
-                        val nextItem = (carouselState.currentItem + 1) % albums.size
-                        carouselState.animateScrollToItem(
-                            nextItem,
-                            animationSpec = tween(durationMillis = 800)
-                        )
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        delay(4500)
+                        if (!carouselState.isScrollInProgress) {
+                            val nextItem = (carouselState.currentItem + 1) % albums.size
+                            carouselState.animateScrollToItem(
+                                nextItem,
+                                animationSpec = tween(durationMillis = 800)
+                            )
+                        }
                     }
                 }
             }
@@ -2906,7 +2976,7 @@ private fun ModernFeaturedPager(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val viewModel = viewModel<chromahub.rhythm.app.viewmodel.MusicViewModel>()
+    val viewModel = rememberMusicViewModel()
     val lifecycleOwner = LocalLifecycleOwner.current
     val pageBackground = MaterialTheme.colorScheme.background
     val isDark = pageBackground.luminance() < 0.5f
@@ -3273,7 +3343,7 @@ private fun ModernArtistCard(
     onPlayClick: ((Artist) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val viewModel = viewModel<chromahub.rhythm.app.viewmodel.MusicViewModel>()
+    val viewModel = rememberMusicViewModel()
     val haptic = LocalHapticFeedback.current
     val handleArtistPlayClick = onPlayClick ?: { artistToPlay -> viewModel.playArtist(artistToPlay) }
 
@@ -3359,7 +3429,7 @@ private fun ModernAlbumCard(
     onPlayClick: ((Album) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val viewModel = viewModel<chromahub.rhythm.app.viewmodel.MusicViewModel>()
+    val viewModel = rememberMusicViewModel()
     val handlePlayClick = onPlayClick ?: { albumToPlay -> viewModel.playAlbum(albumToPlay) }
 
     ModernCoverTile(
@@ -3386,7 +3456,7 @@ private fun ModernListeningStatsSection(
     onClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val viewModel = viewModel<chromahub.rhythm.app.viewmodel.MusicViewModel>()
+    val viewModel = rememberMusicViewModel()
     val songs by viewModel.songs.collectAsState()
 
     var statsSummary by remember { mutableStateOf<chromahub.rhythm.app.shared.data.repository.PlaybackStatsRepository.PlaybackStatsSummary?>(null) }
@@ -3876,6 +3946,58 @@ private fun ModernEmptyState(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeReRhythmHeaderBanner(
+    year: Int,
+    onClick: () -> Unit
+) {
+    val container = MaterialTheme.colorScheme.primaryContainer
+    val onContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = container,
+        contentColor = onContainer
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = MaterialSymbolIcon("auto_stories", filled = true),
+                contentDescription = null,
+                tint = onContainer,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = stringResource(R.string.recap_brand_short, ReRhythmMath.shortYearNumber(year)),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = onContainer,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = stringResource(R.string.home_rerhythm_launch_tagline),
+                style = MaterialTheme.typography.bodySmall,
+                color = onContainer.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = MaterialSymbolIcon("play_arrow", filled = true),
+                contentDescription = null,
+                tint = onContainer,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

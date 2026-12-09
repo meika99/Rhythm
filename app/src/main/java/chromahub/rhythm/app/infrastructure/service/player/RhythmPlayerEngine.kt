@@ -11,6 +11,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.content.edit
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -26,24 +27,26 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import chromahub.rhythm.app.core.device.HiFiCapabilityChecker
 import chromahub.rhythm.app.core.device.DeviceCapabilitiesProvider
 import androidx.media3.exoplayer.DecoderReuseEvaluation
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.datasource.ResolvingDataSource
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import chromahub.rhythm.app.features.streaming.data.provider.UserTrustManager
 import java.util.concurrent.TimeUnit
 import android.os.Build
 import androidx.media3.common.TrackSelectionParameters
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import android.net.Uri
-import chromahub.rhythm.app.features.streaming.di.StreamingMusicModule
-import kotlinx.coroutines.runBlocking
-import androidx.media3.datasource.cache.CacheDataSource
 import chromahub.rhythm.app.infrastructure.audio.RhythmBassBoostProcessor
 import chromahub.rhythm.app.infrastructure.audio.RhythmSpatializationProcessor
 import chromahub.rhythm.app.infrastructure.audio.RhythmMonoAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.StreamHealthTracker
+import chromahub.rhythm.app.infrastructure.audio.dsp.AudioPipelineTelemetry
+import chromahub.rhythm.app.infrastructure.audio.dsp.RhythmAudioSinkCoordinator
+import chromahub.rhythm.app.infrastructure.audio.dsp.SampleRateCapAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.dsp.SurroundDownmixAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsController
+import chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsTapProcessor
+import chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor
+import chromahub.rhythm.app.infrastructure.audio.usb.BitPerfectUsbAudioOutputProvider
+import chromahub.rhythm.app.infrastructure.audio.usb.PostAmpAudioOutputProvider
+import chromahub.rhythm.app.infrastructure.audio.usb.UsbBitPerfectPolicy
+import chromahub.rhythm.app.infrastructure.service.player.automix.DeckEqAudioProcessor
 import chromahub.rhythm.app.shared.data.model.TransitionSettings
 import chromahub.rhythm.app.infrastructure.service.player.replaygain.ReplayGainAudioProcessor
 import chromahub.rhythm.app.infrastructure.service.player.replaygain.ReplayGainCache
@@ -67,6 +70,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 
@@ -80,20 +85,36 @@ import androidx.core.net.toUri
  */
 @OptIn(UnstableApi::class)
 class RhythmPlayerEngine(
-    private val context: Context,
+    context: Context,
     private val bassBoostProcessor: RhythmBassBoostProcessor? = null,
     private val spatializationProcessor: RhythmSpatializationProcessor? = null,
     private val monoProcessor: RhythmMonoAudioProcessor? = null,
-    private val viperProcessor: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
+    private val viperProcessor: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null,
+    private val parametricEqProcessor: RhythmParametricEqAudioProcessor? = null,
+    private val hapticsController: MusicHapticsController? = null,
+    private val preloadController: PreloadController? = null
 ) {
+    private val appContext: Context = context.applicationContext ?: context
     companion object {
         private const val TAG = "RhythmPlayerEngine"
+        private const val PREF_OFFLOAD_FAILED_FINGERPRINT = "offload_failed_build_fingerprint"
     }
+
+    private val streamHealthTracker = StreamHealthTracker()
+    @Volatile
+    private var isOffloadDisabledByFailure = false
+    @Volatile
+    private var lastOffloadRequested = false
 
     private var scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var transitionJob: Job? = null
     @Volatile
     private var transitionRunning = false
+    @Volatile
+    private var outgoingDeckFinished = false
+    private val _transitionRunningFlow = MutableStateFlow(false)
+    val transitionRunningFlow: StateFlow<Boolean> = _transitionRunningFlow.asStateFlow()
+    private val _playWhenReadyFlow = MutableStateFlow(false)
 
     private lateinit var playerA: ExoPlayer
     private lateinit var playerB: ExoPlayer
@@ -107,12 +128,34 @@ class RhythmPlayerEngine(
     private var playerBMono: RhythmMonoAudioProcessor? = null
     private var playerAViper: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
     private var playerBViper: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
+    private var playerAParametricEq: RhythmParametricEqAudioProcessor? = null
+    private var playerBParametricEq: RhythmParametricEqAudioProcessor? = null
+    private var playerADownmix: SurroundDownmixAudioProcessor? = null
+    private var playerBDownmix: SurroundDownmixAudioProcessor? = null
+    private var playerASampleRateCap: SampleRateCapAudioProcessor? = null
+    private var playerBSampleRateCap: SampleRateCapAudioProcessor? = null
+    private var playerADeckEq: DeckEqAudioProcessor? = null
+    private var playerBDeckEq: DeckEqAudioProcessor? = null
+    private var playerAHapticsTap: MusicHapticsTapProcessor? = null
+    private var playerBHapticsTap: MusicHapticsTapProcessor? = null
     private lateinit var playerAReplayGain: ReplayGainAudioProcessor
     private lateinit var playerBReplayGain: ReplayGainAudioProcessor
     private var activeReplayGainProcessor: ReplayGainAudioProcessor? = null
     private var userVolume: Float = 1.0f
     @Volatile
     var isInternalVolumeAdjustment: Boolean = false
+
+    @Volatile
+    private var internalTempoSyncActive: Boolean = false
+    private var preTempoSyncPlaybackParameters: PlaybackParameters? = null
+
+    val isInternalTempoSyncActive: Boolean
+        get() = internalTempoSyncActive
+
+    private var pendingTargetIndex: Int = 0
+
+    private val _pipelineTelemetry = MutableStateFlow(AudioPipelineTelemetry())
+    val pipelineTelemetry: StateFlow<AudioPipelineTelemetry> = _pipelineTelemetry.asStateFlow()
 
     private val onPlayerSwappedListeners = mutableListOf<(Player) -> Unit>()
 
@@ -123,61 +166,50 @@ class RhythmPlayerEngine(
     private val _currentEngineFormat = MutableStateFlow<EngineAudioFormat?>(null)
     val currentEngineFormat: StateFlow<EngineAudioFormat?> = _currentEngineFormat.asStateFlow()
 
-    private var playerADecoderName: String = ""
-    private var playerBDecoderName: String = ""
+    private val telemetryTracker = PlayerTelemetryTracker<Player>()
+    private val analyticsListenersByPlayer = java.util.IdentityHashMap<ExoPlayer, AnalyticsListener>()
 
-    private val analyticsListenerA = object : AnalyticsListener {
-        override fun onAudioDecoderInitialized(
-            eventTime: AnalyticsListener.EventTime,
-            decoderName: String,
-            initializedTimestampMs: Long,
-            initializationDurationMs: Long
-        ) {
-            playerADecoderName = decoderName
-            val format = playerA.audioFormat ?: playerA.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
-            if (format != null && masterPlayer === playerA) {
-                _currentEngineFormat.value = EngineAudioFormat(format, decoderName)
+    private fun attachAnalyticsListener(targetPlayer: ExoPlayer) {
+        detachAnalyticsListener(targetPlayer)
+        val listener = object : AnalyticsListener {
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                telemetryTracker.recordDecoderInitialized(targetPlayer, decoderName)
+                val format = targetPlayer.audioFormat
+                    ?: targetPlayer.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
+                if (format != null && masterPlayer === targetPlayer) {
+                    _currentEngineFormat.value = EngineAudioFormat(format, decoderName)
+                }
+            }
+
+            override fun onAudioInputFormatChanged(
+                eventTime: AnalyticsListener.EventTime,
+                format: androidx.media3.common.Format,
+                decoderReuseEvaluation: DecoderReuseEvaluation?
+            ) {
+                if (masterPlayer === targetPlayer) {
+                    val decoderName = telemetryTracker.getDecoderName(targetPlayer)
+                    _currentEngineFormat.value = EngineAudioFormat(format, decoderName)
+                }
             }
         }
-
-        override fun onAudioInputFormatChanged(
-            eventTime: AnalyticsListener.EventTime,
-            format: androidx.media3.common.Format,
-            decoderReuseEvaluation: DecoderReuseEvaluation?
-        ) {
-            if (masterPlayer === playerA) {
-                _currentEngineFormat.value = EngineAudioFormat(format, playerADecoderName)
-            }
-        }
+        analyticsListenersByPlayer[targetPlayer] = listener
+        targetPlayer.addAnalyticsListener(listener)
     }
 
-    private val analyticsListenerB = object : AnalyticsListener {
-        override fun onAudioDecoderInitialized(
-            eventTime: AnalyticsListener.EventTime,
-            decoderName: String,
-            initializedTimestampMs: Long,
-            initializationDurationMs: Long
-        ) {
-            playerBDecoderName = decoderName
-            val format = playerB.audioFormat ?: playerB.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
-            if (format != null && masterPlayer === playerB) {
-                _currentEngineFormat.value = EngineAudioFormat(format, decoderName)
-            }
+    private fun detachAnalyticsListener(targetPlayer: ExoPlayer) {
+        analyticsListenersByPlayer.remove(targetPlayer)?.let { listener ->
+            targetPlayer.removeAnalyticsListener(listener)
         }
-
-        override fun onAudioInputFormatChanged(
-            eventTime: AnalyticsListener.EventTime,
-            format: androidx.media3.common.Format,
-            decoderReuseEvaluation: DecoderReuseEvaluation?
-        ) {
-            if (masterPlayer === playerB) {
-                _currentEngineFormat.value = EngineAudioFormat(format, playerBDecoderName)
-            }
-        }
+        telemetryTracker.clearPlayer(targetPlayer)
     }
 
     // Audio Focus Management — managed manually so both players share a single focus request
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
     private var isFocusLossPause = false
 
@@ -201,7 +233,7 @@ class RhythmPlayerEngine(
                 if (isFocusLossPause) {
                     isFocusLossPause = false
                     playerA.playWhenReady = true
-                    if (transitionRunning) playerB.playWhenReady = true
+                    if (transitionRunning && !outgoingDeckFinished) playerB.playWhenReady = true
                 }
             }
         }
@@ -210,9 +242,18 @@ class RhythmPlayerEngine(
     // Listener attached to the active master player (playerA) for audio focus management
     private val masterPlayerListener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _playWhenReadyFlow.value = playWhenReady
+            if (::playerA.isInitialized) {
+                playerA.setWakeMode(if (playWhenReady) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NONE)
+            }
             if (playWhenReady) {
                 requestAudioFocus()
-                if (transitionRunning && ::playerB.isInitialized && playerB.playbackState != Player.STATE_ENDED) {
+                if (
+                    transitionRunning &&
+                    !outgoingDeckFinished &&
+                    ::playerB.isInitialized &&
+                    playerB.playbackState != Player.STATE_ENDED
+                ) {
                     playerB.playWhenReady = true
                 }
             } else {
@@ -239,7 +280,7 @@ class RhythmPlayerEngine(
                     ReplayGainCache.put(id, info)
                 }
                 activeReplayGainProcessor?.setRootFormat(format)
-                val currentDec = if (masterPlayer === playerA) playerADecoderName else playerBDecoderName
+                val currentDec = telemetryTracker.getDecoderName(masterPlayer)
                 _currentEngineFormat.value = EngineAudioFormat(format, currentDec)
             }
         }
@@ -301,10 +342,16 @@ class RhythmPlayerEngine(
         }
 
         if (::playerA.isInitialized) {
-            try { playerA.release() } catch (_: Exception) {}
+            try {
+                detachAnalyticsListener(playerA)
+                playerA.release()
+            } catch (_: Exception) {}
         }
         if (::playerB.isInitialized) {
-            try { playerB.release() } catch (_: Exception) {}
+            try {
+                detachAnalyticsListener(playerB)
+                playerB.release()
+            } catch (_: Exception) {}
         }
 
         // Instantiate child processors for Player A
@@ -312,11 +359,21 @@ class RhythmPlayerEngine(
         val aSpatial = spatializationProcessor?.let { RhythmSpatializationProcessor().apply { setParent(it) } }
         val aMono = monoProcessor?.let { RhythmMonoAudioProcessor().apply { setParent(it) } }
         val aViper = viperProcessor?.let { chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply { setParent(it) } }
+        val aPeq = parametricEqProcessor?.let { RhythmParametricEqAudioProcessor().apply { setParent(it) } }
+        val aDownmix = SurroundDownmixAudioProcessor()
+        val aRateCap = SampleRateCapAudioProcessor()
+        val aDeckEq = DeckEqAudioProcessor()
+        val aHapticsTap = hapticsController?.let { MusicHapticsTapProcessor(it) }
         val aReplayGain = ReplayGainAudioProcessor()
         playerABassBoost = aBass
         playerASpatialization = aSpatial
         playerAMono = aMono
         playerAViper = aViper
+        playerAParametricEq = aPeq
+        playerADownmix = aDownmix
+        playerASampleRateCap = aRateCap
+        playerADeckEq = aDeckEq
+        playerAHapticsTap = aHapticsTap
         playerAReplayGain = aReplayGain
 
         // Instantiate child processors for Player B
@@ -324,20 +381,35 @@ class RhythmPlayerEngine(
         val bSpatial = spatializationProcessor?.let { RhythmSpatializationProcessor().apply { setParent(it) } }
         val bMono = monoProcessor?.let { RhythmMonoAudioProcessor().apply { setParent(it) } }
         val bViper = viperProcessor?.let { chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply { setParent(it) } }
+        val bPeq = parametricEqProcessor?.let { RhythmParametricEqAudioProcessor().apply { setParent(it) } }
+        val bDownmix = SurroundDownmixAudioProcessor()
+        val bRateCap = SampleRateCapAudioProcessor()
+        val bDeckEq = DeckEqAudioProcessor()
+        val bHapticsTap = hapticsController?.let { MusicHapticsTapProcessor(it) }
         val bReplayGain = ReplayGainAudioProcessor()
         playerBBassBoost = bBass
         playerBSpatialization = bSpatial
         playerBMono = bMono
         playerBViper = bViper
+        playerBParametricEq = bPeq
+        playerBDownmix = bDownmix
+        playerBSampleRateCap = bRateCap
+        playerBDeckEq = bDeckEq
+        playerBHapticsTap = bHapticsTap
         playerBReplayGain = bReplayGain
 
         // Apply settings initially
-        val appSettings = AppSettings.getInstance(context)
+        val appSettings = AppSettings.getInstance(appContext)
+        val bitPerfectInit = appSettings.audioRoutingMode.value == "app"
+        aDownmix.setEnabled(!bitPerfectInit && appSettings.playbackPrefs.surroundDownmixEnabled.value)
+        bDownmix.setEnabled(!bitPerfectInit && appSettings.playbackPrefs.surroundDownmixEnabled.value)
+        aRateCap.setMaxSampleRateHz(if (bitPerfectInit) 0 else appSettings.playbackPrefs.sampleRateCapHz.value)
+        bRateCap.setMaxSampleRateHz(if (bitPerfectInit) 0 else appSettings.playbackPrefs.sampleRateCapHz.value)
         applyReplayGainSettingsOnProcessor(aReplayGain, appSettings.replayGain.value)
         applyReplayGainSettingsOnProcessor(bReplayGain, appSettings.replayGain.value)
 
-        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain, viperProcessor = aViper)
-        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain, viperProcessor = bViper)
+        playerA = buildPlayer(handleAudioFocus = false, bassProcessor = aBass, spatialProcessor = aSpatial, monoProcessor = aMono, replayGainProcessor = aReplayGain, viperProcessor = aViper, parametricEqProcessor = aPeq, downmixProcessor = aDownmix, sampleRateCapProcessor = aRateCap, deckEqProcessor = aDeckEq, hapticsTapProcessor = aHapticsTap)
+        playerB = buildPlayer(handleAudioFocus = false, bassProcessor = bBass, spatialProcessor = bSpatial, monoProcessor = bMono, replayGainProcessor = bReplayGain, viperProcessor = bViper, parametricEqProcessor = bPeq, downmixProcessor = bDownmix, sampleRateCapProcessor = bRateCap, deckEqProcessor = bDeckEq, hapticsTapProcessor = bHapticsTap)
 
         val initVolume = if (appSettings.useSystemVolume.value) 1.0f else appSettings.appVolume.value
         userVolume = initVolume
@@ -345,13 +417,13 @@ class RhythmPlayerEngine(
 
         val initSpeed = appSettings.playbackSpeed.value.coerceIn(0.25f, 3.0f)
         val initPitch = appSettings.playbackPitch.value.coerceIn(0.5f, 2.0f)
-        val initParams = PlaybackParameters(initSpeed, initPitch)
+        val initParams = if (bitPerfectInit) PlaybackParameters.DEFAULT else PlaybackParameters(initSpeed, initPitch)
         playerA.playbackParameters = initParams
         playerB.playbackParameters = initParams
 
         playerA.addListener(masterPlayerListener)
-        playerA.addAnalyticsListener(analyticsListenerA)
-        playerB.addAnalyticsListener(analyticsListenerB)
+        attachAnalyticsListener(playerA)
+        attachAnalyticsListener(playerB)
         activeReplayGainProcessor = aReplayGain
 
         _activeAudioSessionId.value = playerA.audioSessionId
@@ -369,6 +441,18 @@ class RhythmPlayerEngine(
             launch { appSettings.monoAudioEnabled.collect { updateTrackSelectionParameters() } }
             launch { appSettings.isAudioOffloadActive.collect { updateTrackSelectionParameters() } }
             launch {
+                appSettings.audioRoutingMode.collect { routingMode ->
+                    val bypass = routingMode == "app"
+                    playerADownmix?.setEnabled(!bypass && appSettings.playbackPrefs.surroundDownmixEnabled.value)
+                    playerBDownmix?.setEnabled(!bypass && appSettings.playbackPrefs.surroundDownmixEnabled.value)
+                    playerASampleRateCap?.setMaxSampleRateHz(if (bypass) 0 else appSettings.playbackPrefs.sampleRateCapHz.value)
+                    playerBSampleRateCap?.setMaxSampleRateHz(if (bypass) 0 else appSettings.playbackPrefs.sampleRateCapHz.value)
+                    setSkipSilenceEnabled(if (bypass) false else appSettings.skipSilenceEnabled.value)
+                    updatePlaybackParameters()
+                    updateTrackSelectionParameters()
+                }
+            }
+            launch {
                 appSettings.playbackSpeed.collect {
                     updatePlaybackParameters()
                     updateTrackSelectionParameters()
@@ -383,8 +467,22 @@ class RhythmPlayerEngine(
             launch { appSettings.gaplessPlayback.collect { updateTrackSelectionParameters() } }
             launch { appSettings.skipSilenceEnabled.collect { updateTrackSelectionParameters() } }
             launch {
+                appSettings.playbackPrefs.surroundDownmixEnabled.collect { enabled ->
+                    val bypass = appSettings.audioRoutingMode.value == "app"
+                    playerADownmix?.setEnabled(!bypass && enabled)
+                    playerBDownmix?.setEnabled(!bypass && enabled)
+                }
+            }
+            launch {
+                appSettings.playbackPrefs.sampleRateCapHz.collect { cap ->
+                    val bypass = appSettings.audioRoutingMode.value == "app"
+                    playerASampleRateCap?.setMaxSampleRateHz(if (bypass) 0 else cap)
+                    playerBSampleRateCap?.setMaxSampleRateHz(if (bypass) 0 else cap)
+                }
+            }
+            launch {
                 try {
-                    chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(context)
+                    chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(appContext)
                         .configFlow.collect { updateTrackSelectionParameters() }
                 } catch (_: Exception) {}
             }
@@ -426,7 +524,12 @@ class RhythmPlayerEngine(
         spatialProcessor: RhythmSpatializationProcessor? = null,
         monoProcessor: RhythmMonoAudioProcessor? = null,
         replayGainProcessor: ReplayGainAudioProcessor? = null,
-        viperProcessor: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
+        viperProcessor: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null,
+        parametricEqProcessor: RhythmParametricEqAudioProcessor? = null,
+        downmixProcessor: SurroundDownmixAudioProcessor? = null,
+        sampleRateCapProcessor: SampleRateCapAudioProcessor? = null,
+        deckEqProcessor: DeckEqAudioProcessor? = null,
+        hapticsTapProcessor: MusicHapticsTapProcessor? = null
     ): ExoPlayer {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 30_000, 1_500, 2_500)
@@ -434,25 +537,21 @@ class RhythmPlayerEngine(
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val appSettings = AppSettings.getInstance(context)
+        val appSettings = AppSettings.getInstance(appContext)
         val isPlaybackRateModified =
             kotlin.math.abs(appSettings.playbackSpeed.value - 1f) > 0.001f ||
             kotlin.math.abs(appSettings.playbackPitch.value - 1f) > 0.001f
-        val isViperActive = viperProcessor?.isEnabled() == true ||
-            try {
-                chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(context).configFlow.value.masterEnabled
-            } catch (_: Exception) { false }
-        val hasActiveProcessors =
-            appSettings.bassBoostEnabled.value ||
-            appSettings.virtualizerEnabled.value ||
-            appSettings.monoAudioEnabled.value ||
-            appSettings.skipSilenceEnabled.value ||
-            isViperActive ||
-            isPlaybackRateModified
+        val isBitPerfectRouting = appSettings.audioRoutingMode.value == "app"
 
-        val floatOutputPref = appSettings.audioEngineFloatOutput.value &&
-            HiFiCapabilityChecker.isSupported() &&
-            !hasActiveProcessors
+        // Preserve high-res PCM in Bit-Perfect routing (DefaultAudioSink truncates 24/32-bit to 16-bit
+        // whenever enableFloatOutput is false) while keeping 16-bit tracks untouched at native 16-bit.
+        val requires16BitOnly = appSettings.skipSilenceEnabled.value || isPlaybackRateModified
+        val floatOutputPref = UsbBitPerfectPolicy.resolveEffectiveFloatOutputForEngine(
+            floatSettingEnabled = appSettings.audioEngineFloatOutput.value,
+            hiFiSupported = HiFiCapabilityChecker.isSupported(),
+            isBitPerfectRouting = isBitPerfectRouting,
+            requires16BitOnly = requires16BitOnly
+        )
 
         val mediaCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
             val defaultDecoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
@@ -463,23 +562,36 @@ class RhythmPlayerEngine(
             val disabled = appSettings.audioEngineDisabledDecoders.value
             val preferHw = appSettings.audioEnginePreferHardware.value
 
-            val filtered = if (disabled.isEmpty()) defaultDecoders else defaultDecoders.filter { it.name !in disabled }
-            if (preferHw) {
-                filtered.sortedByDescending { if (DeviceCapabilitiesProvider.isLikelyHardwareDecoder(it.name)) 1 else 0 }
-            } else {
-                filtered
-            }
+            val decoders = AudioDecoderPolicy.prioritizeDecoders(
+                decoders = defaultDecoders,
+                nameOf = { it.name },
+                isHardwareOf = { DeviceCapabilitiesProvider.isLikelyHardwareDecoder(it.name) },
+                disabledDecoders = disabled,
+                preferHardware = preferHw,
+                floatOutputActive = floatOutputPref,
+                mimeType = mimeType
+            )
+            decoders
         }
 
-        val renderersFactory = object : DefaultRenderersFactory(context) {
+        val renderersFactory = object : DefaultRenderersFactory(appContext) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink? {
                 val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+                if (downmixProcessor != null) {
+                    processors.add(downmixProcessor)
+                }
+                if (sampleRateCapProcessor != null) {
+                    processors.add(sampleRateCapProcessor)
+                }
                 if (replayGainProcessor != null) {
                     processors.add(replayGainProcessor)
+                }
+                if (parametricEqProcessor != null) {
+                    processors.add(parametricEqProcessor)
                 }
                 if (bassProcessor != null) {
                     processors.add(bassProcessor)
@@ -493,17 +605,24 @@ class RhythmPlayerEngine(
                 if (viperProcessor != null) {
                     processors.add(viperProcessor)
                 }
+                if (deckEqProcessor != null) {
+                    processors.add(deckEqProcessor)
+                }
+                if (hapticsTapProcessor != null) {
+                    processors.add(hapticsTapProcessor)
+                }
                 
-                val silenceSkippingProcessor = SilenceSkippingAudioProcessor(
+                val silenceSkippingDelegate = SilenceSkippingAudioProcessor(
                     /* minimumSilenceDurationUs = */ 500_000L,
                     /* silenceRetentionRatio = */ 0.2f,
                     /* maxSilenceToKeepDurationUs = */ 1_000_000L,
                     /* minVolumeToKeepPercentageWhenMuting = */ 5,
                     /* silenceThresholdLevel = */ 40.toShort()
                 )
+                val safeSilenceSkippingProcessor = SafeSilenceSkippingAudioProcessor(silenceSkippingDelegate)
                 val sonicAudioProcessor = SonicAudioProcessor()
                 val allProcessors: Array<androidx.media3.common.audio.AudioProcessor> =
-                    (listOf(silenceSkippingProcessor) + processors + sonicAudioProcessor).toTypedArray()
+                    (listOf(safeSilenceSkippingProcessor) + processors + sonicAudioProcessor).toTypedArray()
                 val processorChain = object : androidx.media3.common.audio.AudioProcessorChain {
                     override fun getAudioProcessors(): Array<androidx.media3.common.audio.AudioProcessor> = allProcessors
 
@@ -514,7 +633,7 @@ class RhythmPlayerEngine(
                     }
 
                     override fun applySkipSilenceEnabled(skipSilenceEnabled: Boolean): Boolean {
-                        silenceSkippingProcessor.setEnabled(skipSilenceEnabled)
+                        silenceSkippingDelegate.setEnabled(skipSilenceEnabled)
                         return skipSilenceEnabled
                     }
 
@@ -523,25 +642,80 @@ class RhythmPlayerEngine(
                     }
 
                     override fun getSkippedOutputFrameCount(): Long {
-                        return silenceSkippingProcessor.skippedFrames
+                        return silenceSkippingDelegate.skippedFrames
                     }
                 }
-                val baseSink = DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(floatOutputPref)
-                    .setEnableAudioOutputPlaybackParameters(true)
-                    .setAudioProcessorChain(processorChain)
-                    .build()
-
-                return if (replayGainProcessor != null) {
-                    object : ForwardingAudioSink(baseSink) {
-                        override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
-                            replayGainProcessor.setRootFormat(audioSinkConfig.format)
-                            super.configure(audioSinkConfig)
+                fun createConfiguredSink(floatEnabled: Boolean): DefaultAudioSink {
+                    return DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(floatEnabled)
+                        .setEnableAudioOutputPlaybackParameters(true)
+                        .setAudioProcessorChain(processorChain)
+                        .build().apply {
+                            val defaultOutputProvider =
+                                androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider.Builder(context).build()
+                            val usbProvider = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                BitPerfectUsbAudioOutputProvider(context, delegate = defaultOutputProvider) {
+                                    appSettings.audioRoutingMode.value == "app"
+                                }
+                            } else {
+                                null
+                            }
+                            val delegateProvider = usbProvider ?: defaultOutputProvider
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                setAudioOutputProvider(
+                                    PostAmpAudioOutputProvider(
+                                        delegate = delegateProvider,
+                                        context = context,
+                                        replayGainProcessorProvider = { getActiveReplayGainProcessor() },
+                                        isBitPerfectActive = {
+                                            appSettings.audioRoutingMode.value == "app" ||
+                                                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                                                    BitPerfectUsbAudioOutputProvider.activeStatus.value != null)
+                                        }
+                                    )
+                                )
+                            } else if (usbProvider != null) {
+                                setAudioOutputProvider(usbProvider)
+                            }
                         }
-                    }
-                } else {
-                    baseSink
                 }
+                val baseSink = createConfiguredSink(floatOutputPref)
+                val fallbackSink = if (floatOutputPref) createConfiguredSink(false) else null
+
+                return RhythmAudioSinkCoordinator(
+                    primarySink = baseSink,
+                    fallbackSink = fallbackSink,
+                    replayGainProcessor = replayGainProcessor,
+                    isBitPerfectActive = {
+                        appSettings.audioRoutingMode.value == "app"
+                    },
+                    onTelemetryChanged = { _pipelineTelemetry.value = it }
+                )
+            }
+
+            override fun buildAudioRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                audioSink: AudioSink,
+                eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+            ) {
+                if (appSettings.playbackPrefs.alacDecoderEnabled.value) {
+                    out.add(org.nift4.alacdecoder.AlacRenderer(eventHandler, eventListener, audioSink))
+                }
+                super.buildAudioRenderers(
+                    context,
+                    extensionRendererMode,
+                    mediaCodecSelector,
+                    enableDecoderFallback,
+                    audioSink,
+                    eventHandler,
+                    eventListener,
+                    out
+                )
             }
         }.apply {
             val extensionMode = if (appSettings.decoderExtensionsEnabled.value) {
@@ -558,49 +732,12 @@ class RhythmPlayerEngine(
             .setUsage(C.USAGE_MEDIA)
             .build()
 
-        val okHttpClient = UserTrustManager.buildUserTrustingHttpClientBuilder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-        val httpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-            .setUserAgent("Rhythm/${chromahub.rhythm.app.BuildConfig.VERSION_NAME} (Android)")
-        val cacheDataSourceFactory = CacheDataSource.Factory()
-            .setCache(AudioCacheManager.getCache(context))
-            .setUpstreamDataSourceFactory(httpDataSourceFactory)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-
-        val baseDataSourceFactory = DefaultDataSource.Factory(context, cacheDataSourceFactory)
-
-        val resolvingDataSourceFactory = ResolvingDataSource.Factory(
-            baseDataSourceFactory,
-            object : ResolvingDataSource.Resolver {
-                override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
-                    if (dataSpec.uri.scheme == "streaming") {
-                        val trackId = dataSpec.uri.lastPathSegment
-                        if (!trackId.isNullOrBlank()) {
-                            val repository = StreamingMusicModule.provideStreamingMusicRepository(context)
-                            // Run blocking is safe here as ExoPlayer calls resolveDataSpec on a background thread
-                            val freshUrl = runBlocking { repository.getStreamingUrl(trackId) }
-                            if (!freshUrl.isNullOrBlank()) {
-                                return dataSpec.buildUpon()
-                                    .setUri((freshUrl).toUri())
-                                    .setKey("streaming_$trackId")
-                                    .build()
-                            }
-                        }
-                    }
-                    return dataSpec
-                }
-            }
-        )
-
-        val mediaSourceFactory = DefaultMediaSourceFactory(context)
-            .setDataSourceFactory(resolvingDataSourceFactory)
+        val mediaSourceFactory = RhythmMediaDataSourceFactory.createMediaSourceFactory(appContext)
 
         val defaultParams = TrackSelectionParameters.DEFAULT
         val trackSelectionParameters = buildTrackSelectionParameters(defaultParams, appSettings)
 
-        val player = ExoPlayer.Builder(context, renderersFactory)
+        val player = ExoPlayer.Builder(appContext, renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .setSeekBackIncrementMs(10_000L)
@@ -610,8 +747,8 @@ class RhythmPlayerEngine(
                 this.trackSelectionParameters = trackSelectionParameters
                 setAudioAttributes(audioAttributes, handleAudioFocus)
                 setHandleAudioBecomingNoisy(true)
-                setWakeMode(C.WAKE_MODE_LOCAL)
-                setSkipSilenceEnabled(appSettings.skipSilenceEnabled.value)
+                setWakeMode(C.WAKE_MODE_NONE)
+                setSkipSilenceEnabled(if (isBitPerfectRouting) false else appSettings.skipSilenceEnabled.value)
                 setSeekParameters(SeekParameters.EXACT)
                 playWhenReady = false
                 preferredAudioDevice?.let { dev ->
@@ -696,17 +833,25 @@ class RhythmPlayerEngine(
                     playerB.setShuffleOrder(RhythmShuffleOrder(shuffleIndices))
                 }
             } else {
-                playerB.setMediaItem(mediaItem)
-                if (startPositionMs > 0) {
-                    playerB.seekTo(startPositionMs)
+                val preloaded = preloadController?.getPreloadedMediaSource(mediaItem)
+                if (preloaded != null) {
+                    playerB.setMediaSource(preloaded, startPositionMs.coerceAtLeast(0L))
                 } else {
-                    playerB.seekTo(0)
+                    playerB.setMediaItem(mediaItem)
+                    if (startPositionMs > 0) {
+                        playerB.seekTo(startPositionMs)
+                    } else {
+                        playerB.seekTo(0)
+                    }
                 }
             }
 
             if (::playerA.isInitialized) {
                 playerB.playbackParameters = playerA.playbackParameters
+                playerB.repeatMode = playerA.repeatMode
+                playerB.shuffleModeEnabled = playerA.shuffleModeEnabled
             }
+            pendingTargetIndex = targetIndex
             playerB.prepare()
             playerB.volume = 0f
             playerB.pause()
@@ -744,8 +889,11 @@ class RhythmPlayerEngine(
         if (!transitionRunning) return
         Log.d(TAG, "snapCompleteTransition: force-completing active transition")
         transitionRunning = false
+        _transitionRunningFlow.value = false
         transitionJob?.cancel()
+        resetTransitionDspState()
         if (::playerB.isInitialized) {
+            playerB.setWakeMode(C.WAKE_MODE_NONE)
             playerB.volume = 0f
             playerB.stop()
             playerB.clearMediaItems()
@@ -756,6 +904,19 @@ class RhythmPlayerEngine(
         }
     }
 
+    private fun resetTransitionDspState() {
+        playerADeckEq?.resetCutImmediately()
+        playerBDeckEq?.resetCutImmediately()
+        preTempoSyncPlaybackParameters?.let { previous ->
+            if (::playerA.isInitialized) {
+                playerA.playbackParameters = previous
+            }
+        }
+        preTempoSyncPlaybackParameters = null
+        internalTempoSyncActive = false
+        outgoingDeckFinished = false
+    }
+
     /**
      * Cancels any pending transition and resets Player B.
      */
@@ -763,8 +924,11 @@ class RhythmPlayerEngine(
         transitionJob?.cancel()
         val wasTransitioning = transitionRunning
         transitionRunning = false
+        _transitionRunningFlow.value = false
+        resetTransitionDspState()
         if (::playerB.isInitialized && playerB.mediaItemCount > 0) {
             Log.d(TAG, "Cancelling next player")
+            playerB.setWakeMode(C.WAKE_MODE_NONE)
             playerB.stop()
             playerB.clearMediaItems()
         }
@@ -787,6 +951,7 @@ class RhythmPlayerEngine(
         }
 
         transitionRunning = true
+        _transitionRunningFlow.value = true
         transitionJob = scope.launch {
             try {
                 performOverlapTransition(settings)
@@ -794,11 +959,13 @@ class RhythmPlayerEngine(
                 Log.d(TAG, "Transition cancelled before completion.")
             } catch (e: Exception) {
                 Log.e(TAG, "Error performing transition", e)
+                resetTransitionDspState()
                 playerA.volume = userVolume
                 setPauseAtEndOfMediaItems(false)
                 playerB.stop()
             } finally {
                 transitionRunning = false
+                _transitionRunningFlow.value = false
             }
         }
     }
@@ -833,9 +1000,7 @@ class RhythmPlayerEngine(
             val fullQueue = (0 until outgoingMediaItemCount).map { outgoingPlayer.getMediaItemAt(it) }
             val incomingQueueIndex = when {
                 isSelfTransition -> currentOutgoingIndex
-                incomingMediaId != null -> (0 until outgoingMediaItemCount)
-                    .firstOrNull { index -> outgoingPlayer.getMediaItemAt(index).mediaId == incomingMediaId }
-                    ?: currentOutgoingIndex
+                pendingTargetIndex in 0 until outgoingMediaItemCount -> pendingTargetIndex
                 else -> currentOutgoingIndex
             }
             incomingPlayer.setMediaItems(fullQueue, incomingQueueIndex, 0L)
@@ -850,11 +1015,118 @@ class RhythmPlayerEngine(
         incomingPlayer.shuffleModeEnabled = outgoingPlayer.shuffleModeEnabled
         incomingPlayer.playbackParameters = outgoingPlayer.playbackParameters
 
+        outgoingDeckFinished = false
+        val outgoingWatch = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    outgoingDeckFinished = true
+                    outgoingPlayer.volume = 0f
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    outgoingDeckFinished = true
+                    outgoingPlayer.volume = 0f
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (outgoingPlayer.mediaItemCount > 0 && outgoingPlayer.currentMediaItemIndex != currentOutgoingIndex) {
+                    outgoingDeckFinished = true
+                    outgoingPlayer.volume = 0f
+                }
+            }
+        }
+        outgoingPlayer.addListener(outgoingWatch)
+
+        incomingPlayer.volume = 0f
+        incomingPlayer.pauseAtEndOfMediaItems = false
+        if (incomingPlayer.playbackState == Player.STATE_IDLE) {
+            incomingPlayer.prepare()
+        }
+        incomingPlayer.playWhenReady = true
+        incomingPlayer.play()
+
+        var readinessChecks = 0
+        val maxReadinessChecks = if (settings.isManualSkip) 16 else 60
+        while (
+            !outgoingDeckFinished &&
+            readinessChecks < maxReadinessChecks &&
+            (incomingPlayer.playbackState == Player.STATE_BUFFERING || !incomingPlayer.isPlaying) &&
+            outgoingPlayer.playWhenReady
+        ) {
+            delay(20)
+            readinessChecks++
+        }
+
+        val userPausedDuringPriming = !outgoingPlayer.playWhenReady && !outgoingDeckFinished
+        val incomingPrimed = incomingPlayer.playbackState == Player.STATE_READY &&
+            incomingPlayer.playWhenReady
+        if (userPausedDuringPriming || (!incomingPrimed && !settings.isManualSkip)) {
+            Log.d(
+                TAG,
+                "Aborting transition before swap (userPaused=$userPausedDuringPriming, primed=$incomingPrimed, " +
+                    "state=${incomingPlayer.playbackState})"
+            )
+            incomingPlayer.playWhenReady = false
+            incomingPlayer.pause()
+            incomingPlayer.volume = 0f
+            incomingPlayer.stop()
+            incomingPlayer.clearMediaItems()
+            playerADeckEq?.resetCutImmediately()
+            playerBDeckEq?.resetCutImmediately()
+            outgoingPlayer.removeListener(outgoingWatch)
+            outgoingDeckFinished = false
+            playerB.pauseAtEndOfMediaItems = false
+            playerA.volume = userVolume
+            return
+        }
+
         outgoingPlayer.removeListener(masterPlayerListener)
 
-        val incomingReplayGain = if (incomingPlayer === playerA) playerAReplayGain else playerBReplayGain
+        val outgoingReplayGain = playerAReplayGain
+        val incomingReplayGain = playerBReplayGain
+        val outgoingBassBoost = playerABassBoost
+        val incomingBassBoost = playerBBassBoost
+        val outgoingSpatial = playerASpatialization
+        val incomingSpatial = playerBSpatialization
+        val outgoingMono = playerAMono
+        val incomingMono = playerBMono
+        val outgoingViper = playerAViper
+        val incomingViper = playerBViper
+        val outgoingPeq = playerAParametricEq
+        val incomingPeq = playerBParametricEq
+        val outgoingDownmix = playerADownmix
+        val incomingDownmix = playerBDownmix
+        val outgoingRateCap = playerASampleRateCap
+        val incomingRateCap = playerBSampleRateCap
+        val outgoingDeckEq = playerADeckEq
+        val incomingDeckEq = playerBDeckEq
+        val outgoingHapticsTap = playerAHapticsTap
+        val incomingHapticsTap = playerBHapticsTap
         playerA = incomingPlayer
         playerB = outgoingPlayer
+        playerAReplayGain = incomingReplayGain
+        playerBReplayGain = outgoingReplayGain
+        playerABassBoost = incomingBassBoost
+        playerBBassBoost = outgoingBassBoost
+        playerASpatialization = incomingSpatial
+        playerBSpatialization = outgoingSpatial
+        playerAMono = incomingMono
+        playerBMono = outgoingMono
+        playerAViper = incomingViper
+        playerBViper = outgoingViper
+        playerAParametricEq = incomingPeq
+        playerBParametricEq = outgoingPeq
+        playerADownmix = incomingDownmix
+        playerBDownmix = outgoingDownmix
+        playerASampleRateCap = incomingRateCap
+        playerBSampleRateCap = outgoingRateCap
+        playerADeckEq = incomingDeckEq
+        playerBDeckEq = outgoingDeckEq
+        playerAHapticsTap = incomingHapticsTap
+        playerBHapticsTap = outgoingHapticsTap
         activeReplayGainProcessor = incomingReplayGain
 
         // Sync ReplayGain formats for the incoming player
@@ -874,10 +1146,12 @@ class RhythmPlayerEngine(
             }
         }
 
-        playerB.pauseAtEndOfMediaItems = true
         playerA.pauseAtEndOfMediaItems = false
 
         playerA.addListener(masterPlayerListener)
+        _playWhenReadyFlow.value = playerA.playWhenReady
+        playerA.setWakeMode(if (playerA.playWhenReady) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NONE)
+        playerB.setWakeMode(C.WAKE_MODE_NONE)
         if (playerA.playWhenReady) {
             requestAudioFocus()
         }
@@ -887,123 +1161,171 @@ class RhythmPlayerEngine(
         _activeAudioSessionId.value = playerA.audioSessionId
 
         val swappedFormat = playerA.audioFormat ?: playerA.currentTracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
-        val swappedDecoder = if (playerA === incomingPlayer) {
-            if (incomingPlayer === playerA) playerADecoderName else playerBDecoderName
-        } else playerADecoderName
+        val swappedDecoder = telemetryTracker.getDecoderName(playerA)
         if (swappedFormat != null) {
             _currentEngineFormat.value = EngineAudioFormat(swappedFormat, swappedDecoder)
         }
 
-        if (playerA.playbackState == Player.STATE_IDLE) {
-            playerA.prepare()
-        }
-
-        var readinessChecks = 0
-        val maxReadinessChecks = if (settings.isManualSkip) 16 else 60
-        while (playerA.playbackState == Player.STATE_BUFFERING && readinessChecks < maxReadinessChecks) {
-            delay(20)
-            readinessChecks++
-        }
-
-        val incomingReady = playerA.playbackState == Player.STATE_READY
-        var isFading = false
-
-        if (incomingReady || settings.isManualSkip) {
-            playerA.volume = 0f
-            playerB.volume = targetVolume
-            if (!playerB.isPlaying && playerB.playbackState == Player.STATE_READY) {
-                playerB.play()
-            }
-
-            playerA.playWhenReady = true
-            playerA.play()
-            isFading = true
-        }
+        val isFading = playerA.playWhenReady && playerA.playbackState != Player.STATE_ENDED
 
         if (isFading) {
-            val configuredDuration = settings.durationMs.toLong().coerceAtLeast(500L)
-            val remainingAudio = if (playerB.duration > 0 && playerB.currentPosition >= 0) {
-                (playerB.duration - playerB.currentPosition).coerceAtLeast(500L)
-            } else {
-                configuredDuration
+            playerA.volume = 0f
+            playerB.volume = if (outgoingDeckFinished) 0f else targetVolume
+            if (!playerB.isPlaying && playerB.playbackState == Player.STATE_READY && !outgoingDeckFinished) {
+                playerB.play()
             }
-            val fadeDuration = if (!settings.isManualSkip) {
-                configuredDuration.coerceAtMost(remainingAudio)
-            } else {
-                configuredDuration
-            }
-
-            val stepMs = 16L
-            var elapsed = 0L
-
-            while (elapsed <= fadeDuration && transitionRunning) {
-                while (!playerA.playWhenReady && transitionRunning) {
-                    if (playerB.playWhenReady) {
-                        playerB.playWhenReady = false
-                    }
-                    delay(50)
-                }
-                if (playerA.playWhenReady && !playerB.playWhenReady && playerB.playbackState != Player.STATE_ENDED) {
-                    playerB.playWhenReady = true
-                }
-
-                if (!transitionRunning) break
-
-                val progress = (elapsed.toFloat() / fadeDuration).coerceIn(0f, 1f)
-                val volIn = calculateVolumeIn(progress, settings.curveIn) * targetVolume
-                val volOut = calculateVolumeOut(progress, settings.curveOut) * targetVolume
-
-                playerA.volume = volIn.coerceIn(0f, targetVolume)
-                playerB.volume = volOut.coerceIn(0f, targetVolume)
-
-                if (playerA.playbackState == Player.STATE_ENDED) {
-                    break
-                }
-
-                delay(stepMs)
-                elapsed += stepMs
-            }
-        } else {
-            playerA.volume = targetVolume
-            if (playerA.playbackState == Player.STATE_READY) {
-                playerA.play()
-            } else {
-                playerA.playWhenReady = true
-            }
+            playerA.play()
         }
 
-        playerB.volume = 0f
-        playerA.volume = targetVolume
-
-        playerB.pause()
-        playerB.stop()
-        playerB.clearMediaItems()
-
         try {
-            if (!playerB.currentTimeline.isEmpty) {
-                playerB.seekTo(0)
+            if (isFading) {
+                val configuredDuration = settings.durationMs.toLong().coerceAtLeast(500L)
+                val speed = playerA.playbackParameters.speed.coerceAtLeast(0.25f)
+                val remainingAudioMedia = if (playerB.duration > 0 && playerB.currentPosition >= 0) {
+                    (playerB.duration - playerB.currentPosition).coerceAtLeast(500L)
+                } else {
+                    configuredDuration
+                }
+                val fadeDuration = TransitionSchedulingPolicy.computeFadeWallDurationMs(
+                    configuredMediaMs = configuredDuration,
+                    outgoingRemainingMediaMs = remainingAudioMedia,
+                    incomingDurationMediaMs = if (isSelfTransition) -1L else playerA.duration,
+                    speed = speed,
+                    isManualSkip = settings.isManualSkip
+                )
+
+                val stepMs = 16L
+                var elapsed = 0L
+                val useBassSwap = settings.useBassSwap
+                var bassSwapped = false
+                val basePlaybackParams = playerA.playbackParameters
+                val applyTempoSync = !settings.isManualSkip &&
+                    kotlin.math.abs(settings.tempoRatio - 1.0f) in 0.002f..0.06f
+
+                if (useBassSwap) {
+                    incomingDeckEq?.setBassCut(true)
+                    outgoingDeckEq?.resetCutImmediately()
+                }
+                if (applyTempoSync) {
+                    preTempoSyncPlaybackParameters = basePlaybackParams
+                    internalTempoSyncActive = true
+                    playerA.playbackParameters = PlaybackParameters(
+                        (basePlaybackParams.speed * settings.tempoRatio).coerceIn(0.25f, 3.0f),
+                        basePlaybackParams.pitch
+                    )
+                }
+
+                while (elapsed <= fadeDuration && transitionRunning) {
+                    while (!playerA.playWhenReady && transitionRunning) {
+                        if (playerB.playWhenReady && !outgoingDeckFinished) {
+                            playerB.playWhenReady = false
+                        }
+                        _playWhenReadyFlow.value = false
+                        combine(_playWhenReadyFlow, _transitionRunningFlow) { pwr, running ->
+                            pwr || !running
+                        }.first { it }
+                    }
+                    if (
+                        playerA.playWhenReady &&
+                        !playerB.playWhenReady &&
+                        !outgoingDeckFinished &&
+                        playerB.playbackState != Player.STATE_ENDED
+                    ) {
+                        playerB.playWhenReady = true
+                    }
+
+                    if (!transitionRunning) break
+
+                    val progress = (elapsed.toFloat() / fadeDuration).coerceIn(0f, 1f)
+                    if (useBassSwap && !bassSwapped && progress >= 0.48f) {
+                        outgoingDeckEq?.setBassCut(true)
+                        incomingDeckEq?.setBassCut(false)
+                        bassSwapped = true
+                    }
+                    if (applyTempoSync && progress >= 0.5f) {
+                        val relaxT = ((progress - 0.5f) * 2f).coerceIn(0f, 1f)
+                        val blendedRatio = settings.tempoRatio + (1.0f - settings.tempoRatio) * relaxT
+                        playerA.playbackParameters = PlaybackParameters(
+                            (basePlaybackParams.speed * blendedRatio).coerceIn(0.25f, 3.0f),
+                            basePlaybackParams.pitch
+                        )
+                    }
+                    val volIn = calculateVolumeIn(progress, settings.curveIn) * targetVolume
+                    val volOut = calculateVolumeOut(progress, settings.curveOut) * targetVolume
+
+                    playerA.volume = volIn.coerceIn(0f, targetVolume)
+                    playerB.volume = if (outgoingDeckFinished) 0f else volOut.coerceIn(0f, targetVolume)
+
+                    if (playerA.playbackState == Player.STATE_ENDED) {
+                        break
+                    }
+
+                    delay(stepMs)
+                    elapsed += stepMs
+                }
+            } else {
+                playerA.volume = targetVolume
+                if (playerA.playbackState == Player.STATE_READY && playerA.playWhenReady) {
+                    playerA.play()
+                }
             }
-            playerB.playbackParameters = playerA.playbackParameters
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to reset playerB standby parameters, falling back to clean rebuild", e)
+        } finally {
+            outgoingDeckEq?.resetCutImmediately()
+            incomingDeckEq?.resetCutImmediately()
+            preTempoSyncPlaybackParameters?.let { previous ->
+                if (::playerA.isInitialized) {
+                    playerA.playbackParameters = previous
+                }
+            }
+            preTempoSyncPlaybackParameters = null
+            internalTempoSyncActive = false
+            outgoingDeckFinished = false
+            outgoingPlayer.removeListener(outgoingWatch)
+
+            playerB.volume = 0f
+            playerA.volume = targetVolume
+
+            playerB.pause()
+            playerB.stop()
+            playerB.clearMediaItems()
+
             try {
-                playerB.release()
-            } catch (_: Exception) {}
-            val otherReplayGain = if (incomingReplayGain === playerAReplayGain) playerBReplayGain else playerAReplayGain
-            val otherBassBoost = if (incomingReplayGain === playerAReplayGain) playerBBassBoost else playerABassBoost
-            val otherSpatial = if (incomingReplayGain === playerAReplayGain) playerBSpatialization else playerASpatialization
-            val otherMono = if (incomingReplayGain === playerAReplayGain) playerBMono else playerAMono
-            val otherViper = if (incomingReplayGain === playerAReplayGain) playerBViper else playerAViper
-            playerB = buildPlayer(
-                handleAudioFocus = false,
-                bassProcessor = otherBassBoost,
-                spatialProcessor = otherSpatial,
-                monoProcessor = otherMono,
-                replayGainProcessor = otherReplayGain,
-                viperProcessor = otherViper
-            ).apply {
-                playbackParameters = playerA.playbackParameters
-                addAnalyticsListener(analyticsListenerB)
+                if (!playerB.currentTimeline.isEmpty) {
+                    playerB.seekTo(0)
+                }
+                playerB.playbackParameters = playerA.playbackParameters
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to reset playerB standby parameters, falling back to clean rebuild", e)
+                try {
+                    detachAnalyticsListener(playerB)
+                    playerB.release()
+                } catch (_: Exception) {}
+                val otherReplayGain = if (incomingReplayGain === playerAReplayGain) playerBReplayGain else playerAReplayGain
+                val otherBassBoost = if (incomingReplayGain === playerAReplayGain) playerBBassBoost else playerABassBoost
+                val otherSpatial = if (incomingReplayGain === playerAReplayGain) playerBSpatialization else playerASpatialization
+                val otherMono = if (incomingReplayGain === playerAReplayGain) playerBMono else playerAMono
+                val otherViper = if (incomingReplayGain === playerAReplayGain) playerBViper else playerAViper
+                val otherPeq = if (incomingReplayGain === playerAReplayGain) playerBParametricEq else playerAParametricEq
+                val otherDownmix = if (incomingReplayGain === playerAReplayGain) playerBDownmix else playerADownmix
+                val otherRateCap = if (incomingReplayGain === playerAReplayGain) playerBSampleRateCap else playerASampleRateCap
+                val otherDeckEq = if (incomingReplayGain === playerAReplayGain) playerBDeckEq else playerADeckEq
+                val otherHapticsTap = if (incomingReplayGain === playerAReplayGain) playerBHapticsTap else playerAHapticsTap
+                playerB = buildPlayer(
+                    handleAudioFocus = false,
+                    bassProcessor = otherBassBoost,
+                    spatialProcessor = otherSpatial,
+                    monoProcessor = otherMono,
+                    replayGainProcessor = otherReplayGain,
+                    viperProcessor = otherViper,
+                    parametricEqProcessor = otherPeq,
+                    downmixProcessor = otherDownmix,
+                    sampleRateCapProcessor = otherRateCap,
+                    deckEqProcessor = otherDeckEq,
+                    hapticsTapProcessor = otherHapticsTap
+                ).apply {
+                    playbackParameters = playerA.playbackParameters
+                    attachAnalyticsListener(this)
+                }
             }
         }
     }
@@ -1011,7 +1333,7 @@ class RhythmPlayerEngine(
     fun getActiveReplayGainProcessor(): ReplayGainAudioProcessor? = activeReplayGainProcessor
 
     private fun applyReplayGainSettingsOnProcessor(processor: ReplayGainAudioProcessor, enabled: Boolean) {
-        val appSettings = AppSettings.getInstance(context)
+        val appSettings = AppSettings.getInstance(appContext)
         val mode = if (enabled) {
             when (appSettings.replayGainMode.value) {
                 1 -> ReplayGainUtil.Mode.Track
@@ -1060,15 +1382,27 @@ class RhythmPlayerEngine(
             kotlin.math.abs(appSettings.playbackPitch.value - 1f) > 0.001f
 
         val isSkipSilenceEnabled = appSettings.skipSilenceEnabled.value
-        val isViperActive = viperProcessor?.isEnabled() == true ||
-            try {
-                chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(context).configFlow.value.masterEnabled
-            } catch (_: Exception) { false }
+        val isViperActive = viperProcessor?.isEnabled() ?: (
+            appSettings.audioRoutingMode.value != "app" &&
+                try {
+                    chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository
+                        .getInstance(appContext).configFlow.value.masterEnabled
+                } catch (_: Exception) { false }
+        )
 
-        val isOffloadSupported = appSettings.isAudioOffloadActive.value &&
+        val offloadFailedOnBuild = try {
+            appSettings.prefs.getString(PREF_OFFLOAD_FAILED_FINGERPRINT, null) == Build.FINGERPRINT
+        } catch (_: Exception) { false }
+        val isBitPerfectRouting = appSettings.audioRoutingMode.value == "app"
+
+        val isOffloadSupported = !isBitPerfectRouting &&
+            !isOffloadDisabledByFailure &&
+            !offloadFailedOnBuild &&
+            appSettings.isAudioOffloadActive.value &&
             (!isCrossfadeEnabled && !isEqualizerEnabled && !isReplayGainEnabled &&
              !isBassBoostEnabled && !isVirtualizerEnabled && !isMonoAudioEnabled &&
              !isPlaybackRateModified && !isSkipSilenceEnabled && !isViperActive)
+        lastOffloadRequested = isOffloadSupported
 
         val audioOffloadPreferences = TrackSelectionParameters.AudioOffloadPreferences.Builder()
             .setAudioOffloadMode(
@@ -1078,8 +1412,8 @@ class RhythmPlayerEngine(
                     TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
                 }
             )
-            .setIsSpeedChangeSupportRequired(true)
-            .setIsGaplessSupportRequired(appSettings.gaplessPlayback.value)
+            .setIsSpeedChangeSupportRequired(isPlaybackRateModified)
+            .setIsGaplessSupportRequired(true)
             .build()
 
         return baseParameters.buildUpon()
@@ -1089,24 +1423,31 @@ class RhythmPlayerEngine(
 
     fun updatePlaybackParameters() {
         if (!::playerA.isInitialized || !::playerB.isInitialized) return
-        val appSettings = AppSettings.getInstance(context)
-        val speed = appSettings.playbackSpeed.value.coerceIn(0.25f, 3.0f)
-        val pitch = appSettings.playbackPitch.value.coerceIn(0.5f, 2.0f)
-        val params = PlaybackParameters(speed, pitch)
+        if (internalTempoSyncActive) return
+        val appSettings = AppSettings.getInstance(appContext)
+        val isBitPerfectRouting = appSettings.audioRoutingMode.value == "app"
+        val params = if (isBitPerfectRouting) {
+            PlaybackParameters.DEFAULT
+        } else {
+            val speed = appSettings.playbackSpeed.value.coerceIn(0.25f, 3.0f)
+            val pitch = appSettings.playbackPitch.value.coerceIn(0.5f, 2.0f)
+            PlaybackParameters(speed, pitch)
+        }
         if (playerA.playbackParameters != params) {
             playerA.playbackParameters = params
-            Log.d(TAG, "Applied playback parameters on playerA: speed=$speed, pitch=$pitch")
+            Log.d(TAG, "Applied playback parameters on playerA: speed=${params.speed}, pitch=${params.pitch}")
         }
         if (playerB.playbackParameters != params) {
             playerB.playbackParameters = params
-            Log.d(TAG, "Applied playback parameters on playerB: speed=$speed, pitch=$pitch")
+            Log.d(TAG, "Applied playback parameters on playerB: speed=${params.speed}, pitch=${params.pitch}")
         }
     }
 
     fun updateTrackSelectionParameters() {
         scope.launch(Dispatchers.Main) {
             if (!::playerA.isInitialized || !::playerB.isInitialized) return@launch
-            val appSettings = AppSettings.getInstance(context)
+            if (internalTempoSyncActive) return@launch
+            val appSettings = AppSettings.getInstance(appContext)
             val paramsA = buildTrackSelectionParameters(playerA.trackSelectionParameters, appSettings)
             val paramsB = buildTrackSelectionParameters(playerB.trackSelectionParameters, appSettings)
             if (playerA.trackSelectionParameters != paramsA) {
@@ -1123,17 +1464,17 @@ class RhythmPlayerEngine(
         setPauseAtEndOfMediaItems(false)
         transitionJob?.cancel()
         // Cancel the engine scope so long-running StateFlow collections
-        // (e.g. appSettings.bassBoostEnabled) don't keep this engine and its
-        // service context alive after the service is destroyed.
+        // (e.g. appSettings.bassBoostEnabled) don't keep this engine alive.
         scope.cancel()
+        onPlayerSwappedListeners.clear()
         abandonAudioFocus()
         if (::playerA.isInitialized) {
-            playerA.removeAnalyticsListener(analyticsListenerA)
+            detachAnalyticsListener(playerA)
             playerA.removeListener(masterPlayerListener)
             playerA.release()
         }
         if (::playerB.isInitialized) {
-            playerB.removeAnalyticsListener(analyticsListenerB)
+            detachAnalyticsListener(playerB)
             playerB.release()
         }
         isReleased = true
@@ -1145,6 +1486,37 @@ class RhythmPlayerEngine(
 
     fun getCurrentDecoderName(): String =
         _currentEngineFormat.value?.decoderName.orEmpty()
+
+    fun sampleStreamHealth(positionMs: Long, wallMs: Long, isPlaying: Boolean) {
+        streamHealthTracker.sample(positionMs, wallMs, isPlaying)
+    }
+
+    fun resetStreamHealth() {
+        streamHealthTracker.reset()
+    }
+
+    fun getStreamHealthSnapshot(): Pair<Double?, Long> =
+        streamHealthTracker.driftPpm to streamHealthTracker.glitchCount
+
+    fun handleOffloadErrorIfApplicable(error: androidx.media3.common.PlaybackException): Boolean {
+        if (!lastOffloadRequested || isOffloadDisabledByFailure) return false
+        val isOffloadRelated = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+            error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ||
+            error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED ||
+            error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED
+        if (!isOffloadRelated) return false
+        isOffloadDisabledByFailure = true
+        try {
+            AppSettings.getInstance(appContext).prefs.edit {
+                putString(PREF_OFFLOAD_FAILED_FINGERPRINT, Build.FINGERPRINT)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to persist audio offload fallback fingerprint", e)
+        }
+        Log.w(TAG, "Audio offload failed (${error.errorCodeName}); falling back to standard PCM path")
+        updateTrackSelectionParameters()
+        return true
+    }
 }
 
 data class EngineAudioFormat(
@@ -1152,6 +1524,65 @@ data class EngineAudioFormat(
     val decoderName: String = "",
     val timestamp: Long = System.currentTimeMillis()
 )
+
+/**
+ * Wraps Media3's [androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor] so non-16-bit
+ * streams (24-bit, 32-bit, float) bypass cleanly without throws while explicitly forwarding every
+ * Media3 [AudioProcessor] method, including Java interface default methods (`flush(StreamMetadata)`,
+ * `getDurationAfterProcessorApplied`) omitted by Kotlin interface delegation.
+ */
+@OptIn(UnstableApi::class)
+@Suppress("OVERRIDE_DEPRECATION")
+internal class SafeSilenceSkippingAudioProcessor(
+    private val delegate: androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
+) : androidx.media3.common.audio.AudioProcessor {
+
+    private var bypassNon16Bit = false
+
+    override fun getDurationAfterProcessorApplied(durationUs: Long): Long =
+        if (bypassNon16Bit) durationUs else delegate.getDurationAfterProcessorApplied(durationUs)
+
+    override fun configure(
+        inputAudioFormat: androidx.media3.common.audio.AudioProcessor.AudioFormat
+    ): androidx.media3.common.audio.AudioProcessor.AudioFormat {
+        return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
+            bypassNon16Bit = false
+            delegate.configure(inputAudioFormat)
+        } else {
+            bypassNon16Bit = true
+            delegate.reset()
+            androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET
+        }
+    }
+
+    override fun isActive(): Boolean = !bypassNon16Bit && delegate.isActive
+
+    override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
+        if (!bypassNon16Bit) delegate.queueInput(inputBuffer)
+    }
+
+    override fun queueEndOfStream() {
+        if (!bypassNon16Bit) delegate.queueEndOfStream()
+    }
+
+    override fun getOutput(): java.nio.ByteBuffer =
+        if (bypassNon16Bit) androidx.media3.common.audio.AudioProcessor.EMPTY_BUFFER else delegate.output
+
+    override fun isEnded(): Boolean = bypassNon16Bit || delegate.isEnded
+
+    override fun flush() {
+        delegate.flush(androidx.media3.common.audio.AudioProcessor.StreamMetadata.DEFAULT)
+    }
+
+    override fun flush(streamMetadata: androidx.media3.common.audio.AudioProcessor.StreamMetadata) {
+        delegate.flush(streamMetadata)
+    }
+
+    override fun reset() {
+        bypassNon16Bit = false
+        delegate.reset()
+    }
+}
 
 private fun androidx.media3.common.Tracks.getFirstSelectedTrackFormatByType(trackType: Int): androidx.media3.common.Format? {
     for (group in groups) {

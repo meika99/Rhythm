@@ -5,73 +5,225 @@
 
 package chromahub.rhythm.app.shared.presentation.components.lyrics
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import chromahub.rhythm.app.R
-import chromahub.rhythm.app.util.RhythmLyricsParser
-import chromahub.rhythm.app.util.WordByWordLyricLine
 import chromahub.rhythm.app.shared.data.model.AppSettings
-import chromahub.rhythm.app.RhythmApplication
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import chromahub.rhythm.app.util.RhythmLyricsParser
+import chromahub.rhythm.app.util.WordByWordDisplayStyle
+import chromahub.rhythm.app.util.WordByWordLyricLine
+import chromahub.rhythm.app.util.WordByWordWord
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import kotlin.math.abs
 
-/**
- * Represents either a lyrics line or a gap indicator
- */
 sealed class LyricsItem {
-    data class LyricLine(val line: WordByWordLyricLine, val index: Int) : LyricsItem()
+    data class LyricLine(
+        val line: WordByWordLyricLine,
+        val index: Int,
+        val backgroundLines: List<Pair<Int, WordByWordLyricLine>> = emptyList()
+    ) : LyricsItem()
+
     data class Gap(val duration: Long, val startTime: Long) : LyricsItem()
 }
 
+internal sealed class TimelineItem {
+    data class Line(
+        val line: SyncLine,
+        val index: Int,
+        val backgroundLines: List<Pair<Int, SyncLine>> = emptyList()
+    ) : TimelineItem()
+
+    data class Gap(val duration: Long, val startTime: Long) : TimelineItem()
+}
+
 private const val LARGE_SCROLL_CATCH_UP_DELTA = 8
+private const val MIN_VOCAL_GAP_MS = 5_200L
 
 private fun WordByWordLyricLine.effectiveLineEndtime(): Long {
     val maxWordEnd = words.maxOfOrNull { it.endtime } ?: lineEndtime
     return maxOf(lineEndtime, maxWordEnd, lineTimestamp)
 }
 
-private fun WordByWordLyricLine.timingRichnessScore(): Int {
-    if (words.isEmpty()) return 0
+internal fun buildGroupedWordByWordItems(
+    visibleLyricsLines: List<WordByWordLyricLine>
+): List<LyricsItem> {
+    val vocalLines = visibleLyricsLines.mapIndexedNotNull { i, line ->
+        if (line.words.any { it.text.isNotBlank() }) i to line else null
+    }
+    if (vocalLines.isEmpty()) return emptyList()
 
-    val distinctWordStarts = words.map { it.timestamp }.distinct().size
-    val advancingStarts = words.zipWithNext().count { (first, second) ->
+    val intervals = vocalLines.zipWithNext { (_, a), (_, b) ->
+        (b.lineTimestamp - a.lineTimestamp).coerceAtLeast(0L)
+    }.filter { it > 0L }
+    val medianInterval = if (intervals.isNotEmpty()) {
+        intervals.sorted().let { it[it.size / 2] }
+    } else {
+        2_000L
+    }
+    val longGapThreshold = maxOf(MIN_VOCAL_GAP_MS, (medianInterval * 2.4f).toLong())
+
+    val grouped = mutableListOf<LyricsItem.LyricLine>()
+    vocalLines.forEach { (originalIndex, line) ->
+        if (line.background && grouped.isNotEmpty()) {
+            val previous = grouped.removeAt(grouped.lastIndex)
+            grouped.add(previous.copy(backgroundLines = previous.backgroundLines + (originalIndex to line)))
+        } else {
+            grouped.add(LyricsItem.LyricLine(line = line, index = originalIndex))
+        }
+    }
+
+    val items = mutableListOf<LyricsItem>()
+    grouped.forEachIndexed { index, group ->
+        items.add(group)
+        if (index < grouped.lastIndex) {
+            val nextGroup = grouped[index + 1]
+            val groupEndMs = maxOf(
+                group.line.effectiveLineEndtime(),
+                group.backgroundLines.maxOfOrNull { it.second.effectiveLineEndtime() } ?: 0L
+            )
+            val gapDuration = nextGroup.line.lineTimestamp - groupEndMs
+            val shouldAddGap = if (!group.line.endIsImplicit) {
+                gapDuration >= 4_500L
+            } else {
+                val intervalToNext = nextGroup.line.lineTimestamp - group.line.lineTimestamp
+                intervalToNext >= longGapThreshold && gapDuration >= 3_500L
+            }
+            if (shouldAddGap) {
+                items.add(LyricsItem.Gap(duration = gapDuration, startTime = groupEndMs))
+            }
+        }
+    }
+    return items
+}
+
+internal fun buildTimelineItems(lines: List<SyncLine>): List<TimelineItem> {
+    if (lines.isEmpty()) return emptyList()
+
+    val intervals = lines.zipWithNext { a, b -> (b.startMs - a.startMs).coerceAtLeast(0L) }
+        .filter { it > 0L }
+    val medianInterval = intervals.sorted().let { if (it.isEmpty()) 2_000L else it[it.size / 2] }
+    val longGapThreshold = maxOf(MIN_VOCAL_GAP_MS, (medianInterval * 2.4f).toLong())
+
+    val grouped = mutableListOf<TimelineItem.Line>()
+    lines.forEach { line ->
+        if (line.voice.isBackground && grouped.isNotEmpty()) {
+            val previous = grouped.removeAt(grouped.lastIndex)
+            grouped.add(previous.copy(backgroundLines = previous.backgroundLines + (line.index to line)))
+        } else {
+            grouped.add(TimelineItem.Line(line = line, index = line.index))
+        }
+    }
+
+    val items = mutableListOf<TimelineItem>()
+    grouped.forEachIndexed { index, group ->
+        items.add(group)
+        if (index < grouped.lastIndex) {
+            val nextGroup = grouped[index + 1]
+            val groupEnd = maxOf(
+                group.line.effectiveEndMs,
+                group.backgroundLines.maxOfOrNull { it.second.effectiveEndMs } ?: 0L
+            )
+            val gapDuration = nextGroup.line.startMs - groupEnd
+            val shouldAddGap = if (!group.line.endIsImplicit) {
+                gapDuration >= 4_500L
+            } else {
+                val intervalToNext = nextGroup.line.startMs - group.line.startMs
+                intervalToNext >= longGapThreshold && gapDuration >= 3_500L
+            }
+            if (shouldAddGap) {
+                items.add(TimelineItem.Gap(duration = gapDuration, startTime = groupEnd))
+            }
+        }
+    }
+    return items
+}
+
+internal fun isInstrumentalGapAt(items: List<TimelineItem>, timeMs: Long): Boolean =
+    items.any { item ->
+        item is TimelineItem.Gap &&
+            timeMs >= item.startTime &&
+            timeMs < item.startTime + item.duration
+    }
+
+internal fun resolveWordByWordLineIndex(
+    lines: List<WordByWordLyricLine>,
+    timeMs: Long
+): Int {
+    if (lines.isEmpty()) return -1
+    val lastIndexAtPlayback = lines.indexOfLast { line -> timeMs >= line.lineTimestamp }
+    if (lastIndexAtPlayback < 0) return -1
+
+    val activeTimestamp = lines[lastIndexAtPlayback].lineTimestamp
+    var firstIndexAtTimestamp = lastIndexAtPlayback
+    while (firstIndexAtTimestamp > 0 && lines[firstIndexAtTimestamp - 1].lineTimestamp == activeTimestamp) {
+        firstIndexAtTimestamp--
+    }
+
+    var bestIndex = firstIndexAtTimestamp
+    var bestScore = timingRichnessScore(lines[firstIndexAtTimestamp])
+    for (index in (firstIndexAtTimestamp + 1)..lastIndexAtPlayback) {
+        val candidate = lines[index]
+        if (candidate.lineTimestamp != activeTimestamp) continue
+        val candidateScore = timingRichnessScore(candidate)
+        if (candidateScore > bestScore) {
+            bestScore = candidateScore
+            bestIndex = index
+        }
+    }
+    return bestIndex
+}
+
+private fun timingRichnessScore(line: WordByWordLyricLine): Int {
+    if (line.words.isEmpty()) return 0
+    val distinctWordStarts = line.words.map { it.timestamp }.distinct().size
+    val advancingStarts = line.words.zipWithNext().count { (first, second) ->
         second.timestamp > first.timestamp
     }
-    val partWords = words.count { it.isPart }
-    val positiveDurations = words.count { it.endtime > it.timestamp }
-
+    val partWords = line.words.count { it.isPart }
+    val positiveDurations = line.words.count { it.endtime > it.timestamp }
     return (distinctWordStarts * 32) + (advancingStarts * 24) + (partWords * 16) + (positiveDurations * 8)
 }
 
-private suspend fun LazyListState.animateToLyricItemWithCatchUp(
+internal fun resolveActiveWordIndex(
+    words: List<WordByWordWord>,
+    timeMs: Long
+): Int = words.indexOfLast { word -> timeMs >= word.timestamp }
+
+internal suspend fun LazyListState.animateToLyricItemWithCatchUp(
     targetIndex: Int,
     scrollOffset: Int,
     lastIndex: Int,
@@ -93,7 +245,6 @@ private suspend fun LazyListState.animateToLyricItemWithCatchUp(
         } else {
             (safeTargetIndex + 1).coerceAtMost(lastIndex)
         }
-
         if (prePositionIndex != safeTargetIndex) {
             scrollToItem(index = prePositionIndex, scrollOffset = scrollOffset)
         }
@@ -102,23 +253,15 @@ private suspend fun LazyListState.animateToLyricItemWithCatchUp(
     animateScrollToItem(index = safeTargetIndex, scrollOffset = scrollOffset)
 }
 
-/**
- * Animation presets for word-by-word highlighting
- * TODO: Implement different animation styles for word transitions
- */
 enum class WordAnimationPreset {
-    DEFAULT,      // Standard fade and scale
-    BOUNCE,       // Bouncy spring animation (TODO: implement)
-    SLIDE,        // Slide-in from sides (TODO: implement)
-    GLOW,         // Glowing highlight effect (TODO: implement)
-    KARAOKE,      // Filling bar effect (TODO: implement)
-    MINIMAL       // Subtle color change only (TODO: implement)
+    DEFAULT,
+    BOUNCE,
+    SLIDE,
+    GLOW,
+    KARAOKE,
+    MINIMAL
 }
 
-/**
- * Composable for displaying Rhythm word-by-word synchronized lyrics
- * TODO: Add animation preset system for different word highlighting styles
- */
 @Composable
 fun WordByWordLyricsView(
     wordByWordLyrics: String,
@@ -126,206 +269,178 @@ fun WordByWordLyricsView(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     onSeek: ((Long) -> Unit)? = null,
-    syncOffset: Long = 0L, // TODO: Add UI controls for adjusting sync offset in real-time
-    animationPreset: WordAnimationPreset = WordAnimationPreset.DEFAULT, // TODO: Implement animation presets
-    lyricsSource: String? = null, // Source of lyrics
-    textSizeMultiplier: Float = 1.0f, // Scale factor for lyrics text size
-    textAlignment: TextAlign = TextAlign.Center, // Alignment of lyrics text
+    syncOffset: Long = 0L,
+    animationPreset: WordAnimationPreset = WordAnimationPreset.DEFAULT,
+    lyricsSource: String? = null,
+    textSizeMultiplier: Float = 1.0f,
+    textAlignment: TextAlign = TextAlign.Center,
     showTranslation: Boolean = true,
     showRomanization: Boolean = true,
     onTapLyricsView: (() -> Unit)? = null,
     textColor: Color? = null,
     activeColor: Color? = null,
-    subtitleColor: Color? = null
+    subtitleColor: Color? = null,
+    oppositeVoiceColor: Color? = null,
+    chorusVoiceColor: Color? = null,
+    isPlaying: Boolean = true,
+    positionProvider: (() -> Long)? = null
 ) {
     val context = LocalContext.current
-    var maxSeenPlaybackTime by remember(wordByWordLyrics) { mutableLongStateOf(0L) }
-    val effectivePlaybackTime = remember(currentPlaybackTime) {
-        if (abs(currentPlaybackTime - maxSeenPlaybackTime) > 1500L) {
-            maxSeenPlaybackTime = currentPlaybackTime
-            currentPlaybackTime
-        } else {
-            maxSeenPlaybackTime = maxOf(maxSeenPlaybackTime, currentPlaybackTime)
-            maxSeenPlaybackTime
-        }
-    }
-    val adjustedPlaybackTime = effectivePlaybackTime + syncOffset
-    
+
     val appSettings = remember(context) { AppSettings.getInstance(context) }
     val lyricBoldVal by appSettings.lyricBold.collectAsState()
     val lyricNoAnimationVal by appSettings.lyricNoAnimation.collectAsState()
     val tapLyricsToSeek by appSettings.tapLyricsToSeek.collectAsState()
-    
+    val wordDisplayStyleRaw by appSettings.lyricsWordDisplayStyle.collectAsState()
+    val wordDisplayStyle = remember(wordDisplayStyleRaw) {
+        WordByWordDisplayStyle.fromKey(wordDisplayStyleRaw)
+    }
+
     val parsedLyrics = remember(wordByWordLyrics) {
         RhythmLyricsParser.parseWordByWordLyrics(wordByWordLyrics)
     }
 
-    val visibleLyricsLines = remember(parsedLyrics) {
-        parsedLyrics
+    val lyricsAlignment by appSettings.playerLyricsAlignment.collectAsState()
+    val voiceAwareAlignment = lyricsAlignment == "AUTO"
+    val autoWordSync by appSettings.translationAutoWord.collectAsState()
+    val timeline = remember(parsedLyrics, autoWordSync) {
+        LyricsSyncEngine.fromWordByWord(parsedLyrics, autoWordSync)
+    }
+    val timelineItems = remember(timeline) { buildTimelineItems(timeline) }
+    val multiVoiceLayout = remember(timeline) {
+        timeline.any { it.voice != LyricsVoice.SOLO }
     }
 
-    // Create items list with gaps for instrumental sections
-    val lyricsItems = remember(visibleLyricsLines) {
-        val vocalLines = visibleLyricsLines.mapIndexedNotNull { i, line ->
-            if (line.words.any { it.text.isNotBlank() }) i to line else null
-        }
+    val clock = rememberLyricsPlaybackClock(
+        positionMs = currentPlaybackTime,
+        isPlaying = isPlaying,
+        syncOffsetMs = syncOffset,
+        resetKey = wordByWordLyrics,
+        positionProvider = positionProvider
+    )
 
-        val intervals = vocalLines.zipWithNext { (_, a), (_, b) -> (b.lineTimestamp - a.lineTimestamp).coerceAtLeast(0L) }
-            .filter { it > 0L }
-        val medianInterval = if (intervals.isNotEmpty()) {
-            val sorted = intervals.sorted()
-            sorted[sorted.size / 2]
-        } else {
-            2000L
-        }
-        val longGapThreshold = maxOf(5200L, (medianInterval * 2.4f).toLong())
+    var currentLineIndex by remember(wordByWordLyrics) { mutableIntStateOf(-1) }
+    var activeBackgroundIndices by remember(wordByWordLyrics) { mutableStateOf(emptySet<Int>()) }
+    var instrumentalGapActive by remember(wordByWordLyrics) { mutableStateOf(false) }
 
-        val items = mutableListOf<LyricsItem>()
-        vocalLines.forEachIndexed { idx, (origIdx, line) ->
-            items.add(LyricsItem.LyricLine(line, origIdx))
-            
-            // Check for gap to next line
-            if (idx < vocalLines.size - 1) {
-                val nextLine = vocalLines[idx + 1].second
-                val gapDuration = nextLine.lineTimestamp - line.effectiveLineEndtime()
-                val isExplicit = !line.endIsImplicit
-                val shouldAddGap = if (isExplicit) {
-                    gapDuration >= 4500L
-                } else {
-                    val intervalToNext = nextLine.lineTimestamp - line.lineTimestamp
-                    intervalToNext >= longGapThreshold && gapDuration >= 3500L
-                }
-                if (shouldAddGap) {
-                    items.add(LyricsItem.Gap(gapDuration, line.effectiveLineEndtime()))
-                }
-            }
-        }
-        items
-    }
-
-    // Detect if playback is currently in an instrumental gap
-    val isInGap by remember(adjustedPlaybackTime, lyricsItems) {
-        derivedStateOf {
-            lyricsItems.any { item ->
-                item is LyricsItem.Gap &&
-                    adjustedPlaybackTime >= item.startTime &&
-                    adjustedPlaybackTime < item.startTime + item.duration
-            }
-        }
-    }
-
-    // Find current line index (among lyric lines only) - using adjustedPlaybackTime for sync offset
-    val currentLineIndex by remember(adjustedPlaybackTime, visibleLyricsLines) {
-        derivedStateOf {
-            val lastIndexAtPlayback = visibleLyricsLines.indexOfLast { line ->
-                adjustedPlaybackTime >= line.lineTimestamp
-            }
-
-            if (lastIndexAtPlayback < 0) {
-                -1
-            } else {
-                val activeTimestamp = visibleLyricsLines[lastIndexAtPlayback].lineTimestamp
-                var firstIndexAtTimestamp = lastIndexAtPlayback
-                while (firstIndexAtTimestamp > 0 && visibleLyricsLines[firstIndexAtTimestamp - 1].lineTimestamp == activeTimestamp) {
-                    firstIndexAtTimestamp--
-                }
-
-                var bestIndex = firstIndexAtTimestamp
-                var bestScore = visibleLyricsLines[firstIndexAtTimestamp].timingRichnessScore()
-
-                for (index in (firstIndexAtTimestamp + 1)..lastIndexAtPlayback) {
-                    val candidate = visibleLyricsLines[index]
-                    if (candidate.lineTimestamp != activeTimestamp) continue
-
-                    val candidateScore = candidate.timingRichnessScore()
-                    if (candidateScore > bestScore) {
-                        bestScore = candidateScore
-                        bestIndex = index
+    LaunchedEffect(clock, timeline, timelineItems) {
+        var lastBackgroundCheckMs = Long.MIN_VALUE
+        snapshotFlow { clock.value }.collect { time ->
+            val nextLine = LyricsSyncEngine.resolveLineIndex(timeline, time)
+            val lineChanged = nextLine != currentLineIndex
+            if (lineChanged) currentLineIndex = nextLine
+            val inGap = isInstrumentalGapAt(timelineItems, time)
+            if (inGap != instrumentalGapActive) instrumentalGapActive = inGap
+            val checkBackground = lineChanged ||
+                lastBackgroundCheckMs == Long.MIN_VALUE ||
+                time < lastBackgroundCheckMs ||
+                time - lastBackgroundCheckMs >= 120L
+            if (checkBackground) {
+                lastBackgroundCheckMs = time
+                val nextBackground = timeline.mapNotNull { line ->
+                    if (line.voice.isBackground && time >= line.startMs && time < line.effectiveEndMs) {
+                        line.index
+                    } else {
+                        null
                     }
-                }
-
-                bestIndex
+                }.toSet()
+                if (nextBackground != activeBackgroundIndices) activeBackgroundIndices = nextBackground
             }
         }
     }
 
-    // Track previous line for smooth transitions
-    val previousLineIndex = remember { mutableIntStateOf(-1) }
-
-    // Pause auto-scrolling when user manually scrolls
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
     var userScrolledRecently by remember { mutableStateOf(false) }
+    var previousLineIndex by remember { mutableIntStateOf(-1) }
 
     LaunchedEffect(isDragged) {
         if (isDragged) {
             userScrolledRecently = true
         } else if (userScrolledRecently) {
-            // Wait for any active fling deceleration to complete
-            snapshotFlow { listState.isScrollInProgress }
-                .first { !it }
-            delay(3500L)
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
+            delay(3_500L)
             userScrolledRecently = false
         }
     }
 
-    // Reset user scroll lock and tracked line index on lyrics or song change
     LaunchedEffect(wordByWordLyrics) {
-        previousLineIndex.intValue = -1
+        previousLineIndex = -1
         userScrolledRecently = false
     }
 
-    // Auto-scroll to current lyric line with elastic spring animation
-    LaunchedEffect(currentLineIndex, userScrolledRecently) {
-        if (currentLineIndex >= 0 && visibleLyricsLines.isNotEmpty()) {
-            val isIndexChange = currentLineIndex != previousLineIndex.intValue
-            // If user explicitly jumped/seeked (jump > 1 line), override scroll lock
-            if (isIndexChange && abs(currentLineIndex - previousLineIndex.intValue) > 1) {
-                userScrolledRecently = false
-            }
-
-            if (!userScrolledRecently) {
-                previousLineIndex.intValue = currentLineIndex
-                // Find the corresponding item index in lyricsItems
-                val targetItemIndex = lyricsItems.indexOfFirst { item ->
-                    item is LyricsItem.LyricLine && item.index == currentLineIndex
-                }
-
-                if (targetItemIndex >= 0 && lyricsItems.isNotEmpty()) {
-                    val offset = listState.layoutInfo.viewportSize.height / 3
-                    listState.animateToLyricItemWithCatchUp(
-                        targetIndex = targetItemIndex.coerceIn(0, lyricsItems.lastIndex),
-                        scrollOffset = -offset,
-                        lastIndex = lyricsItems.lastIndex,
-                        noAnimation = lyricNoAnimationVal
-                    )
-                }
-            }
-        }
-    }
-
-    val handleSeek: (Long) -> Unit = remember(onSeek, tapLyricsToSeek) {
-        { timestamp ->
+    LaunchedEffect(currentLineIndex) {
+        val index = currentLineIndex
+        if (index >= 0 && previousLineIndex >= 0 && abs(index - previousLineIndex) > 1) {
             userScrolledRecently = false
-            previousLineIndex.intValue = -1
-            if (tapLyricsToSeek) {
-                onSeek?.invoke(timestamp)
+        }
+        if (index >= 0) previousLineIndex = index
+    }
+
+    val anchorTarget = remember(timelineItems, currentLineIndex) {
+        val index = currentLineIndex
+        if (index < 0) -1
+        else timelineItems.indexOfFirst { item ->
+            item is TimelineItem.Line && (
+                item.index == index ||
+                    item.backgroundLines.any { it.first == index }
+                )
+        }
+    }
+    val nextLineStartMs = remember(timeline, currentLineIndex) {
+        timeline.getOrNull(currentLineIndex + 1)?.startMs ?: Long.MAX_VALUE
+    }
+    val latestAnchorTarget = rememberUpdatedState(anchorTarget)
+    val latestNextLineStart = rememberUpdatedState(nextLineStartMs)
+
+    LaunchedEffect(userScrolledRecently, anchorTarget) {
+        if (!userScrolledRecently || anchorTarget < 0) return@LaunchedEffect
+        snapshotFlow {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            visible.isNotEmpty() && visible.none { it.index == anchorTarget }
+        }.first { it }
+        userScrolledRecently = false
+    }
+
+    LaunchedEffect(wordByWordLyrics) {
+        listState.followLyricsAnchor(
+            targetIndex = { latestAnchorTarget.value },
+            timeToNextLineMs = {
+                val next = latestNextLineStart.value
+                if (next == Long.MAX_VALUE) 1_000L
+                else (next - clock.value).coerceAtLeast(60L)
+            },
+            shouldFollow = {
+                !userScrolledRecently && !isDragged && !listState.isScrollInProgress
+            },
+            noAnimation = { lyricNoAnimationVal }
+        )
+    }
+
+    val handleSeek: ((Long) -> Unit)? = remember(onSeek, tapLyricsToSeek) {
+        if (onSeek != null && tapLyricsToSeek) {
+            { timestamp ->
+                userScrolledRecently = false
+                previousLineIndex = -1
+                onSeek.invoke(timestamp)
             }
+        } else {
+            null
         }
     }
 
-    val isInstrumental = remember(visibleLyricsLines, wordByWordLyrics) {
-        isWordByWordInstrumental(visibleLyricsLines, wordByWordLyrics)
+    val isInstrumental = remember(timeline, wordByWordLyrics) {
+        isWordByWordInstrumental(timeline, wordByWordLyrics)
     }
 
     if (isInstrumental) {
-        InstrumentalPlaceholder(
+        LyricsInstrumentalPlaceholder(
             modifier = modifier,
             titleText = "Instrumental",
             subtitleText = "No vocals detected in this song",
             textColor = textColor,
             activeColor = activeColor
         )
-    } else if (visibleLyricsLines.isEmpty()) {
+    } else if (timeline.isEmpty()) {
         Box(
             modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -338,6 +453,8 @@ fun WordByWordLyricsView(
             )
         }
     } else {
+        val screenHeightDp = LocalConfiguration.current.screenHeightDp
+        val lyricBottomPadding = 30.dp + (screenHeightDp * 0.65f).dp
         LazyColumn(
             state = listState,
             modifier = modifier.fillMaxSize(),
@@ -346,122 +463,100 @@ fun WordByWordLyricsView(
                 TextAlign.End -> Alignment.End
                 else -> Alignment.CenterHorizontally
             },
-            contentPadding = PaddingValues(vertical = 30.dp)
+            contentPadding = PaddingValues(top = 30.dp, bottom = lyricBottomPadding)
         ) {
             itemsIndexed(
-                items = lyricsItems,
+                items = timelineItems,
                 key = { index, item ->
                     when (item) {
-                        is LyricsItem.LyricLine -> "lyric_line_${item.line.lineTimestamp}_${item.index}"
-                        is LyricsItem.Gap -> "lyric_gap_${item.startTime}_${item.duration}_$index"
+                        is TimelineItem.Line -> "lyric_line_${item.line.startMs}_${item.index}"
+                        is TimelineItem.Gap -> "lyric_gap_${item.startTime}_${item.duration}_$index"
                     }
                 },
                 contentType = { _, item ->
                     when (item) {
-                        is LyricsItem.LyricLine -> "lyric_line"
-                        is LyricsItem.Gap -> "lyric_gap"
+                        is TimelineItem.Line -> "lyric_line"
+                        is TimelineItem.Gap -> "lyric_gap"
                     }
                 }
             ) { _, item ->
                 when (item) {
-                    is LyricsItem.LyricLine -> {
-                        val line = item.line
-                        val index = item.index
-                        val isCurrentLine = currentLineIndex == index
-                        val isUpcomingLine = index > currentLineIndex
-                        val linesAhead = index - currentLineIndex
-                        
-                        val distanceFromCurrent = abs(index - currentLineIndex)
-                        
-                        // Active word index calculation
-                        val activeWordIndex = if (isCurrentLine) {
-                            val exactActive = line.words.indexOfLast { word ->
-                                adjustedPlaybackTime >= word.timestamp && adjustedPlaybackTime <= word.endtime
-                            }
-
-                            if (exactActive >= 0) {
-                                exactActive
-                            } else {
-                                line.words.indexOfLast { word ->
-                                    adjustedPlaybackTime >= word.timestamp
-                                }
-                            }
-                        } else {
-                            -1
+                    is TimelineItem.Line -> {
+                        val isLeadActive = !instrumentalGapActive && currentLineIndex == item.index
+                        val leadDistance = when {
+                            isLeadActive -> 0
+                            instrumentalGapActive && item.index == currentLineIndex -> 2
+                            else -> abs(item.index - currentLineIndex)
                         }
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            SyncLyricItem(
+                                line = item.line,
+                                isActive = isLeadActive,
+                                distance = leadDistance,
+                                clock = if (isLeadActive) clock else null,
+                                textSizeMultiplier = textSizeMultiplier,
+                                textAlignment = textAlignment,
+                                showTranslation = showTranslation,
+                                showRomanization = showRomanization,
+                                onSeek = handleSeek,
+                                onTapLyricsView = onTapLyricsView,
+                                lyricBold = lyricBoldVal,
+                                noAnimation = lyricNoAnimationVal,
+                                wordDisplayStyle = wordDisplayStyle,
+                                multiVoiceLayout = multiVoiceLayout,
+                                voiceAwareAlignment = voiceAwareAlignment,
+                                oppositeVoiceColor = oppositeVoiceColor,
+                                chorusVoiceColor = chorusVoiceColor,
+                                textColor = textColor,
+                                activeColor = activeColor,
+                                subtitleColor = subtitleColor
+                            )
+                            item.backgroundLines.forEach { (backgroundIndex, backgroundLine) ->
+                                val isBackgroundActive = !instrumentalGapActive && backgroundIndex in activeBackgroundIndices
+                                val backgroundDistance = when {
+                                    isBackgroundActive -> 0
+                                    instrumentalGapActive && backgroundIndex == currentLineIndex -> 2
+                                    else -> abs(backgroundIndex - currentLineIndex)
+                                }
+                                SyncLyricItem(
+                                    line = backgroundLine,
+                                    isActive = isBackgroundActive,
+                                    distance = backgroundDistance,
+                                    clock = if (isBackgroundActive) clock else null,
+                                    textSizeMultiplier = textSizeMultiplier,
+                                    textAlignment = textAlignment,
+                                    showTranslation = showTranslation,
+                                    showRomanization = showRomanization,
+                                    onSeek = handleSeek,
+                                    onTapLyricsView = onTapLyricsView,
+                                    lyricBold = lyricBoldVal,
+                                    noAnimation = lyricNoAnimationVal,
+                                    wordDisplayStyle = wordDisplayStyle,
+                                    multiVoiceLayout = multiVoiceLayout,
+                                    voiceAwareAlignment = voiceAwareAlignment,
+                                    oppositeVoiceColor = oppositeVoiceColor,
+                                    chorusVoiceColor = chorusVoiceColor,
+                                    textColor = textColor,
+                                    activeColor = activeColor,
+                                    subtitleColor = subtitleColor
+                                )
+                            }
+                        }
+                    }
 
-                        WordByWordLyricLineItem(
-                            line = line,
-                            index = index,
-                            isCurrentLine = isCurrentLine,
-                            isUpcomingLine = isUpcomingLine,
-                            linesAhead = linesAhead,
-                            distanceFromCurrent = distanceFromCurrent,
-                            activeWordIndex = activeWordIndex,
-                            adjustedPlaybackTime = adjustedPlaybackTime,
-                            textSizeMultiplier = textSizeMultiplier,
-                            textAlignment = textAlignment,
-                            showTranslation = showTranslation,
-                            showRomanization = showRomanization,
-                            onSeek = handleSeek,
-                            onTapLyricsView = onTapLyricsView,
-                            lyricBold = lyricBoldVal,
+                    is TimelineItem.Gap -> {
+                        VocalGapItem(
+                            item = item,
+                            clock = clock,
                             noAnimation = lyricNoAnimationVal,
                             textColor = textColor,
                             activeColor = activeColor,
-                            subtitleColor = subtitleColor
+                            onSeek = handleSeek
                         )
-                    }
-                    is LyricsItem.Gap -> {
-                        val isCurrentGap = adjustedPlaybackTime >= item.startTime &&
-                            adjustedPlaybackTime < item.startTime + item.duration
-                        
-                        val gapPadding = (item.duration / 1000f).coerceIn(8f, 20f)
-                        val iconAlpha by animateFloatAsState(
-                            targetValue = if (isCurrentGap) 0.85f else 0.3f,
-                            animationSpec = if (lyricNoAnimationVal) snap() else spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessLow
-                            ),
-                            label = "gapAlpha"
-                        )
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (isCurrentGap) 1.3f else 1f,
-                            animationSpec = if (lyricNoAnimationVal) snap() else spring<Float>(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessVeryLow
-                            ),
-                            label = "iconScale"
-                        )
-                        
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = gapPadding.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "♪",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = (textColor ?: MaterialTheme.colorScheme.onSurface).copy(alpha = iconAlpha),
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
-                            )
-                            Text(
-                                text = stringResource(R.string.lyrics_instrumental),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = (textColor ?: MaterialTheme.colorScheme.onSurface).copy(
-                                    alpha = if (isCurrentGap) 0.6f else 0.25f
-                                )
-                            )
-                        }
                     }
                 }
             }
-            
-            // Display lyrics source at the bottom
+
             if (!lyricsSource.isNullOrBlank()) {
                 item {
                     Spacer(modifier = Modifier.height(24.dp))
@@ -479,15 +574,11 @@ fun WordByWordLyricsView(
 }
 
 @Composable
-private fun WordByWordLyricLineItem(
-    line: WordByWordLyricLine,
-    index: Int,
-    isCurrentLine: Boolean,
-    isUpcomingLine: Boolean,
-    linesAhead: Int,
-    distanceFromCurrent: Int,
-    activeWordIndex: Int,
-    adjustedPlaybackTime: Long,
+internal fun SyncLyricItem(
+    line: SyncLine,
+    isActive: Boolean,
+    distance: Int,
+    clock: LyricsPlaybackClock?,
     textSizeMultiplier: Float,
     textAlignment: TextAlign,
     showTranslation: Boolean,
@@ -496,366 +587,95 @@ private fun WordByWordLyricLineItem(
     onTapLyricsView: (() -> Unit)?,
     lyricBold: Boolean,
     noAnimation: Boolean,
-    textColor: Color? = null,
-    activeColor: Color? = null,
-    subtitleColor: Color? = null
+    wordDisplayStyle: WordByWordDisplayStyle,
+    multiVoiceLayout: Boolean,
+    voiceAwareAlignment: Boolean,
+    oppositeVoiceColor: Color?,
+    chorusVoiceColor: Color?,
+    textColor: Color?,
+    activeColor: Color?,
+    subtitleColor: Color?
 ) {
-    val scale by animateFloatAsState(
-        targetValue = when {
-            isCurrentLine -> 1.08f
-            isUpcomingLine && linesAhead == 1 -> 1.02f
-            else -> 1f
-        },
-        animationSpec = if (noAnimation) snap() else spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessVeryLow
-        ),
-        label = "lineScale"
+    SyncLyricLineItem(
+        line = line,
+        isActive = isActive,
+        distance = distance,
+        clock = if (isActive) clock else null,
+        textSizeMultiplier = textSizeMultiplier,
+        textAlignment = textAlignment,
+        showTranslation = showTranslation,
+        showRomanization = showRomanization,
+        onSeek = onSeek,
+        onTapLyricsView = onTapLyricsView,
+        lyricBold = lyricBold,
+        noAnimation = noAnimation,
+        sweepActiveWord = wordDisplayStyle == WordByWordDisplayStyle.SWEPT_FILL,
+        highlightPassed = wordDisplayStyle != WordByWordDisplayStyle.CURRENT_WORD_ONLY,
+        multiVoiceLayout = multiVoiceLayout,
+        voiceAwareAlignment = voiceAwareAlignment,
+        oppositeVoiceColor = oppositeVoiceColor,
+        chorusVoiceColor = chorusVoiceColor,
+        textColor = textColor,
+        activeColor = activeColor,
+        subtitleColor = subtitleColor
     )
-
-    val opacity by animateFloatAsState(
-        targetValue = when {
-            isCurrentLine -> 1f
-            distanceFromCurrent == 1 -> 0.75f
-            distanceFromCurrent == 2 -> 0.55f
-            distanceFromCurrent == 3 -> 0.40f
-            distanceFromCurrent == 4 -> 0.30f
-            else -> 0.22f
-        },
-        animationSpec = if (noAnimation) snap() else spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "lineOpacity"
-    )
-
-    val animatedTranslationY by animateFloatAsState(
-        targetValue = when {
-            isUpcomingLine && linesAhead <= 3 -> (linesAhead * 6f)
-            else -> 0f
-        },
-        animationSpec = if (noAnimation) snap() else spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessVeryLow
-        ),
-        label = "lineTranslation"
-    )
-
-    val translationAlpha by animateFloatAsState(
-        targetValue = if (isCurrentLine) 0.95f else 0.72f,
-        animationSpec = if (noAnimation) snap() else spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "translationAlpha"
-    )
-
-    val isWordTimed = remember(line) {
-        RhythmLyricsParser.isLineWordTimed(line)
-    }
-
-    val activeWord = if (isCurrentLine) line.words.getOrNull(activeWordIndex) else null
-    val duration = remember(activeWord) {
-        activeWord?.let { (it.endtime - it.timestamp).toInt() } ?: 0
-    }
-    
-    val animatedProgress = remember(activeWord) { Animatable(0f) }
-    LaunchedEffect(activeWord) {
-        if (duration > 0 && !noAnimation && isWordTimed) {
-            animatedProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = duration, easing = LinearEasing)
-            )
-        } else {
-            animatedProgress.snapTo(1f)
-        }
-    }
-
-    var textLayoutResult by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
-    
-    val wordRanges = remember(line.words) {
-        val ranges = mutableListOf<IntRange>()
-        var currentPos = 0
-        line.words.forEachIndexed { index, word ->
-            if (index > 0 && !word.isPart) {
-                currentPos += 1 // Space
-            }
-            val start = currentPos
-            val end = currentPos + word.text.length
-            ranges.add(start..end)
-            currentPos = end
-        }
-        ranges
-    }
-
-    val annotatedText = buildAnnotatedString {
-        line.words.forEachIndexed { wordIndex, word ->
-            val isWordActive = isCurrentLine && wordIndex == activeWordIndex
-            
-            val isVoice2 = line.voiceTag in listOf("v2", "voice2")
-            val isVoice3 = line.voiceTag in listOf("v3", "voice3", "group")
-
-            val baseColor = when {
-                isVoice2 -> activeColor ?: MaterialTheme.colorScheme.secondary
-                isVoice3 -> activeColor ?: MaterialTheme.colorScheme.tertiary
-                else -> activeColor ?: MaterialTheme.colorScheme.primary
-            }
-
-            val inactiveWordColor = when {
-                isVoice2 -> if (isCurrentLine) baseColor.copy(alpha = 0.5f) else baseColor
-                isVoice3 -> if (isCurrentLine) baseColor.copy(alpha = 0.5f) else baseColor
-                else -> if (isCurrentLine) baseColor.copy(alpha = 0.5f) else (textColor ?: MaterialTheme.colorScheme.onSurface)
-            }
-
-            val isWordPassed = isCurrentLine && wordIndex < activeWordIndex
-
-            val style = if (isWordActive) {
-                val range = wordRanges.getOrNull(wordIndex)
-                val layout = textLayoutResult
-                val sweepProgress = animatedProgress.value
-                if (isWordTimed && range != null && layout != null && !noAnimation && sweepProgress < 1f) {
-                    val startChar = range.first
-                    val endChar = (range.last).coerceAtMost(layout.layoutInput.text.length - 1)
-                    val startRect = layout.getBoundingBox(startChar)
-                    val endRect = layout.getBoundingBox(endChar)
-                    
-                    val left = startRect.left
-                    val right = endRect.right
-                    
-                    val activeBrush = Brush.linearGradient(
-                        colorStops = arrayOf(
-                            (sweepProgress - 0.15f).coerceIn(0f, 1f) to baseColor,
-                            (sweepProgress + 0.15f).coerceIn(0f, 1f) to inactiveWordColor
-                        ),
-                        start = Offset(left, 0f),
-                        end = Offset(right, 0f)
-                    )
-                    SpanStyle(
-                        brush = activeBrush,
-                        fontWeight = if (lyricBold) FontWeight.Black else FontWeight.Bold
-                    )
-                } else {
-                    SpanStyle(
-                        color = baseColor,
-                        fontWeight = if (lyricBold) FontWeight.Black else FontWeight.Bold
-                    )
-                }
-            } else {
-                SpanStyle(
-                    color = if (isWordPassed || (!isWordTimed && isCurrentLine)) baseColor else inactiveWordColor,
-                    fontWeight = if (isCurrentLine) {
-                        if (lyricBold) FontWeight.ExtraBold else FontWeight.SemiBold
-                    } else {
-                        if (lyricBold) FontWeight.Bold else FontWeight.Normal
-                    }
-                )
-            }
-
-            withStyle(style) {
-                if (wordIndex > 0 && !word.isPart) {
-                    append(" ")
-                }
-                append(word.text)
-            }
-        }
-    }
-
-    val isVoice2Line = line.voiceTag in listOf("v2", "voice2")
-    val lineTextAlignment = if (textAlignment == TextAlign.Start && isVoice2Line) {
-        TextAlign.End
-    } else {
-        textAlignment
-    }
-    val columnAlignment = when (lineTextAlignment) {
-        TextAlign.Start -> Alignment.Start
-        TextAlign.End -> Alignment.End
-        else -> Alignment.CenterHorizontally
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                onSeek?.invoke(line.lineTimestamp)
-                onTapLyricsView?.invoke()
-            }
-            .padding(vertical = 12.dp, horizontal = 16.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = opacity
-                translationY = animatedTranslationY
-            },
-        horizontalAlignment = columnAlignment
-    ) {
-        Text(
-            text = annotatedText,
-            onTextLayout = { textLayoutResult = it },
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = MaterialTheme.typography.headlineSmall.fontSize * textSizeMultiplier,
-                lineHeight = MaterialTheme.typography.headlineSmall.lineHeight * 1.4f * textSizeMultiplier
-            ),
-            textAlign = lineTextAlignment,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (showTranslation && !line.translation.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = line.translation,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontStyle = FontStyle.Italic,
-                    fontWeight = if (isCurrentLine) {
-                        if (lyricBold) FontWeight.Bold else FontWeight.SemiBold
-                    } else FontWeight.Normal,
-                    fontSize = MaterialTheme.typography.bodyMedium.fontSize * (0.92f * textSizeMultiplier),
-                    lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * 1.32f * textSizeMultiplier
-                ),
-                color = (subtitleColor ?: MaterialTheme.colorScheme.tertiary).copy(
-                    alpha = if (isCurrentLine) 0.86f else 0.62f
-                ),
-                textAlign = lineTextAlignment,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(translationAlpha)
-            )
-        }
-
-        val hasDistinctRomanization = showRomanization &&
-            !line.romanization.isNullOrBlank() &&
-            (line.translation.isNullOrBlank() || line.romanization.trim().lowercase() != line.translation.trim().lowercase())
-
-        if (hasDistinctRomanization) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = line.romanization,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = if (lyricBold) FontWeight.Medium else FontWeight.Normal,
-                    fontSize = MaterialTheme.typography.bodySmall.fontSize * (0.9f * textSizeMultiplier),
-                    lineHeight = MaterialTheme.typography.bodySmall.lineHeight * 1.3f * textSizeMultiplier,
-                    letterSpacing = 0.02.sp
-                ),
-                color = (textColor ?: MaterialTheme.colorScheme.onSurface).copy(
-                    alpha = if (isCurrentLine) 0.68f else 0.5f
-                ),
-                textAlign = lineTextAlignment,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
 }
 
-private fun isWordByWordInstrumental(lines: List<WordByWordLyricLine>, rawLyrics: String): Boolean {
-    val canonical = rawLyrics.trim().lowercase().removeSurrounding("[", "]").removeSurrounding("(", ")").trim()
-    if (lines.isEmpty()) {
-        return canonical.isNotEmpty() && (
-            canonical == "instrumental" ||
-            canonical == "no vocals" ||
-            canonical == "music" ||
-            canonical == "instrumental track" ||
-            canonical == "pure instrumental" ||
-            canonical == "no lyrics"
-        )
+@Composable
+private fun VocalGapItem(
+    item: TimelineItem.Gap,
+    clock: LyricsPlaybackClock,
+    noAnimation: Boolean,
+    textColor: Color?,
+    activeColor: Color?,
+    onSeek: ((Long) -> Unit)?
+) {
+    var time by remember(item) { mutableLongStateOf(item.startTime) }
+    LaunchedEffect(clock, item) {
+        snapshotFlow { clock.value }.collect { now ->
+            if (now != time) time = now
+        }
     }
-    
+
+    InstrumentalBreakIndicator(
+        startTimeMs = item.startTime,
+        durationMs = item.duration,
+        currentPlaybackTime = time,
+        textColor = textColor,
+        activeColor = activeColor,
+        noAnimation = noAnimation,
+        onSeek = onSeek
+    )
+}
+
+private fun isWordByWordInstrumental(lines: List<SyncLine>, rawLyrics: String): Boolean {
+    val canonical = rawLyrics.trim().lowercase()
+        .removeSurrounding("[", "]")
+        .removeSurrounding("(", ")")
+        .trim()
+    if (lines.isEmpty()) {
+        return canonical.isNotEmpty() && canonical in INSTRUMENTAL_MARKERS
+    }
     if (lines.size <= 2) {
         return lines.all { line ->
-            val text = line.words.joinToString(" ") { it.text }
-            val textCanonical = text.trim().lowercase().removeSurrounding("[", "]").removeSurrounding("(", ")").trim()
-            textCanonical.isEmpty() ||
-            textCanonical == "instrumental" ||
-            textCanonical == "no vocals" ||
-            textCanonical == "music" ||
-            textCanonical == "instrumental break" ||
-            textCanonical == "instrumental track" ||
-            textCanonical == "pure instrumental" ||
-            textCanonical == "no lyrics" ||
-            textCanonical == "♪" ||
-            textCanonical == "♫"
+            val textCanonical = line.text.trim().lowercase()
+                .removeSurrounding("[", "]")
+                .removeSurrounding("(", ")")
+                .trim()
+            textCanonical.isEmpty() || textCanonical in INSTRUMENTAL_MARKERS
         }
     }
     return false
 }
 
-@Composable
-private fun InstrumentalPlaceholder(
-    modifier: Modifier = Modifier,
-    titleText: String = "Instrumental",
-    subtitleText: String = "Enjoy the music",
-    textColor: Color? = null,
-    activeColor: Color? = null
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "instrumentalPulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha"
-    )
-
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(32.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(120.dp)
-                    .graphicsLayer {
-                        scaleX = pulseScale
-                        scaleY = pulseScale
-                        alpha = pulseAlpha
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "♪ ♫ ♪",
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 42.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 4.sp
-                    ),
-                    color = activeColor ?: MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center
-                )
-            }
-            
-            Spacer(modifier = Modifier.height(20.dp))
-            
-            Text(
-                text = titleText,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp
-                ),
-                color = textColor ?: MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
-            )
-            
-            Spacer(modifier = Modifier.height(8.dp))
-            
-            Text(
-                text = subtitleText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = (textColor ?: MaterialTheme.colorScheme.onSurface).copy(alpha = 0.5f),
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
+internal val INSTRUMENTAL_MARKERS = setOf(
+    "instrumental",
+    "no vocals",
+    "music",
+    "instrumental break",
+    "instrumental track",
+    "pure instrumental",
+    "no lyrics",
+    "♪",
+    "♫"
+)

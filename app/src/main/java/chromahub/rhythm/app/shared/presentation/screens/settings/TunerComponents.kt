@@ -149,7 +149,6 @@ import chromahub.rhythm.app.shared.presentation.components.common.rememberExpres
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationProgressDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationResultDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.AppRestartDialog
-import chromahub.rhythm.app.shared.presentation.components.player.PlayerChipOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.HomeSectionOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.LibraryTabOrderBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
@@ -446,6 +445,8 @@ fun toMaterial3SettingsItem(
     return Material3SettingsItem(
         icon = item.icon,
         palette = item.palette,
+        settingKey = item.settingKey,
+        settingTitle = item.title,
         title = { Text(item.title) },
         description = description,
         trailingContent = if (item.toggleState != null && item.onClick != null) {

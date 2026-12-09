@@ -250,14 +250,15 @@ private fun RhythmToggleButton(
             androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
         interactionSource = interactionSource
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .padding(horizontal = horizontalPad)
                 .graphicsLayer {
                     scaleX = animScale
                     scaleY = animScale
                 },
-            contentAlignment = Alignment.Center
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
                 Icon(
@@ -265,7 +266,7 @@ private fun RhythmToggleButton(
                     contentDescription = text,
                     modifier = Modifier.size(iconSize)
                 )
-                if (text != null) Spacer(Modifier.width(4.dp))
+                if (text != null) Spacer(Modifier.width(6.dp))
             }
             if (text != null) {
                 Text(
@@ -286,9 +287,10 @@ fun RhythmGroupedButton(
     modifier: Modifier = Modifier,
     size: RhythmButtonSize = RhythmButtonSize.Large,
     isFillMaxWidth: Boolean = true,
+    spacing: Dp? = null,
     content: @Composable RowScope.() -> Unit
 ) {
-    val spacing = when (size) {
+    val resolvedSpacing = spacing ?: when (size) {
         RhythmButtonSize.Small -> 2.dp
         else -> 4.dp
     }
@@ -301,7 +303,7 @@ fun RhythmGroupedButton(
                     stiffness = Spring.StiffnessLow
                 )
             ),
-        horizontalArrangement = Arrangement.spacedBy(spacing),
+        horizontalArrangement = Arrangement.spacedBy(resolvedSpacing),
         verticalAlignment = Alignment.CenterVertically,
         content = content
     )
@@ -565,7 +567,7 @@ fun RowScope.RhythmDetailActionButton(
                         text = text,
                         style = textStyle.copy(fontWeight = fontWeight),
                         gradientEdgeColor = gradientEdgeColor,
-                        textAlign = TextAlign.Start,
+                        textAlign = TextAlign.Center,
                         respectGlobalSetting = respectMarqueeGlobalSetting
                     )
                 } else {

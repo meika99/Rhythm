@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,7 +56,9 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import chromahub.rhythm.app.R
+import chromahub.rhythm.app.features.local.presentation.navigation.Screen
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 import chromahub.rhythm.app.shared.data.model.Artist
 import chromahub.rhythm.app.shared.data.repository.PlaybackStatsRepository
 import chromahub.rhythm.app.shared.data.repository.StatsTimeRange
@@ -73,6 +76,7 @@ import chromahub.rhythm.app.shared.presentation.components.common.rememberExpres
 import chromahub.rhythm.app.util.M3ImageUtils
 import chromahub.rhythm.app.util.HapticUtils
 import chromahub.rhythm.app.util.HapticType
+import chromahub.rhythm.app.util.safeGetQuantityString
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
@@ -83,7 +87,7 @@ import chromahub.rhythm.app.util.windowScreenHeightDp
 @Composable
 fun RhythmStatsScreen(
     navController: NavController,
-    viewModel: MusicViewModel = viewModel()
+    viewModel: MusicViewModel = rememberMusicViewModel()
 ) {
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
@@ -142,7 +146,8 @@ fun RhythmStatsScreen(
                     songs = songs,
                     artists = artists,
                     viewModel = viewModel,
-                    useHoursFormat = useHoursFormat
+                    useHoursFormat = useHoursFormat,
+                    onOpenReRhythm = { navController.navigate(Screen.ReRhythm.route) }
                 )
             }
         }
@@ -159,7 +164,8 @@ private fun StatsPageContent(
     songs: List<chromahub.rhythm.app.shared.data.model.Song>,
     artists: List<Artist>,
     viewModel: MusicViewModel,
-    useHoursFormat: Boolean
+    useHoursFormat: Boolean,
+    onOpenReRhythm: () -> Unit
 ) {
     var statsSummary by remember { mutableStateOf<PlaybackStatsRepository.PlaybackStatsSummary?>(null) }
     var previousSummary by remember { mutableStateOf<PlaybackStatsRepository.PlaybackStatsSummary?>(null) }
@@ -187,8 +193,9 @@ private fun StatsPageContent(
     }
 
     val context = LocalContext.current
+    val resources = LocalResources.current
     val songMap = remember(songs) { songs.associateBy { it.id } }
-    val onSaveTopSongsAsPlaylist: (() -> Unit)? = remember(statsSummary, songMap, range) {
+    val onSaveTopSongsAsPlaylist: (() -> Unit)? = remember(statsSummary, songMap, range, resources) {
         val summary = statsSummary ?: return@remember null
         val matchedSongs = summary.topSongs.mapNotNull { songMap[it.songId] }
         if (matchedSongs.isEmpty()) null
@@ -199,7 +206,12 @@ private fun StatsPageContent(
                 viewModel.createPlaylist(playlistName, matchedSongs)
                 Toast.makeText(
                     context,
-                    context.getString(R.string.settings_saved_top_songs_playlist, playlistName, matchedSongs.size),
+                    resources.safeGetQuantityString(
+                        R.plurals.settings_saved_top_songs_playlist,
+                        matchedSongs.size,
+                        playlistName,
+                        matchedSongs.size
+                    ),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -207,6 +219,19 @@ private fun StatsPageContent(
     }
 
     val pageScrollState = rememberScrollState()
+    var activeReRhythm by remember { mutableStateOf<chromahub.rhythm.app.shared.data.repository.ReRhythm?>(null) }
+    var showDuplicatesSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(songs, range) {
+        val today = java.time.LocalDate.now()
+        activeReRhythm = if (chromahub.rhythm.app.shared.data.repository.ReRhythmMath.isReRhythmSeason(today)) {
+            runCatching {
+                viewModel.getPlaybackStatsRepository().loadReRhythm(today.year, songs)
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
@@ -264,6 +289,12 @@ private fun StatsPageContent(
                                 useHoursFormat = useHoursFormat,
                                 onSaveTopSongsAsPlaylist = onSaveTopSongsAsPlaylist
                             )
+
+                            DiscoveryToolsCard(
+                                reRhythmAvailable = activeReRhythm != null,
+                                onOpenReRhythm = onOpenReRhythm,
+                                onOpenDuplicates = { showDuplicatesSheet = true }
+                            )
                         }
                     }
                 } else {
@@ -291,13 +322,64 @@ private fun StatsPageContent(
                             stats = stats,
                             useHoursFormat = useHoursFormat
                         )
-                        
+
+                        DiscoveryToolsCard(
+                            reRhythmAvailable = activeReRhythm != null,
+                            onOpenReRhythm = onOpenReRhythm,
+                            onOpenDuplicates = { showDuplicatesSheet = true }
+                        )
+
                         Spacer(modifier = Modifier.height(32.dp + LocalMiniPlayerPadding.current.calculateBottomPadding()))
                     }
                 }
             }
         }
     }
+
+    if (showDuplicatesSheet) {
+        chromahub.rhythm.app.shared.presentation.components.bottomsheets.DuplicateTracksSheet(
+            songs = songs,
+            onPlaySong = { viewModel.playSong(it) },
+            onDeleteSong = { viewModel.deleteSong(it) },
+            onDismiss = { showDuplicatesSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun DiscoveryToolsCard(
+    reRhythmAvailable: Boolean,
+    onOpenReRhythm: () -> Unit,
+    onOpenDuplicates: () -> Unit
+) {
+    val items = buildList {
+        if (reRhythmAvailable) {
+            add(
+                Material3SettingsItem(
+                    icon = MaterialSymbolIcon("auto_stories", filled = true),
+                    palette = SettingsPalettes.Purple,
+                    isHighlighted = true,
+                    title = { Text(stringResource(R.string.stats_recap), fontWeight = FontWeight.SemiBold) },
+                    description = { Text(stringResource(R.string.stats_recap_desc)) },
+                    onClick = onOpenReRhythm
+                )
+            )
+        }
+        add(
+            Material3SettingsItem(
+                icon = MaterialSymbolIcon("content_copy"),
+                palette = SettingsPalettes.Amber,
+                title = { Text(stringResource(R.string.stats_find_duplicates)) },
+                description = { Text(stringResource(R.string.stats_find_duplicates_desc)) },
+                onClick = onOpenDuplicates
+            )
+        )
+    }
+
+    Material3SettingsGroup(
+        items = items,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
+    )
 }
 
 // ---------------------------------------------------------------------------

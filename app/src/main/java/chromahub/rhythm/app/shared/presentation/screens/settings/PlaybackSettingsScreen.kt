@@ -45,6 +45,7 @@ import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGrou
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsItem
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaybackSpeedDialog
 
 @Composable
@@ -55,7 +56,7 @@ fun PlaybackSettingsScreen(
     val context = LocalContext.current
     val appSettings = AppSettings.getInstance(context)
     val hapticFeedback = LocalHapticFeedback.current
-    val musicViewModel: MusicViewModel = viewModel()
+    val musicViewModel: MusicViewModel = rememberMusicViewModel()
 
     val replayGain by appSettings.replayGain.collectAsState()
     val skipSilenceEnabled by appSettings.skipSilenceEnabled.collectAsState()
@@ -71,6 +72,7 @@ fun PlaybackSettingsScreen(
     val monoAudioEnabled by appSettings.monoAudioEnabled.collectAsState()
     val useSystemVolume by appSettings.useSystemVolume.collectAsState()
     val resumeOnDeviceReconnect by appSettings.resumeOnDeviceReconnect.collectAsState()
+    val autoPlayOnLaunch by appSettings.autoPlayOnLaunch.collectAsState()
     val audioOffloadEnabled by appSettings.audioOffloadEnabled.collectAsState()
     val isAudioOffloadActive by appSettings.isAudioOffloadActive.collectAsState()
     val batterySaverEnabled by appSettings.batterySaverEnabled.collectAsState()
@@ -142,6 +144,13 @@ fun PlaybackSettingsScreen(
                         onToggleChange = { appSettings.setStopPlaybackOnAppClose(it) }
                     ),
                     SettingItem(
+                        icon = RhythmIcons.Play,
+                        title = context.getString(R.string.settings_auto_play_on_launch),
+                        description = context.getString(R.string.settings_auto_play_on_launch_desc),
+                        toggleState = autoPlayOnLaunch,
+                        onToggleChange = { appSettings.setAutoPlayOnLaunch(it) }
+                    ),
+                    SettingItem(
                         icon = RhythmIcons.Player.Speed,
                         title = context.getString(R.string.use_default_playback_speed),
                         description = context.getString(R.string.use_default_playback_speed_desc),
@@ -171,8 +180,8 @@ fun PlaybackSettingsScreen(
                         title = context.getString(R.string.settings_skip_silence),
                         description = when {
                             isBitPerfect -> context.getString(R.string.audio_routing_bit_perfect_disabled_effect)
-                            isOffloadEnforced -> "Disabled under Lite Mode to conserve battery."
-                            isAudioOffloadActive && !skipSilenceEnabled -> "${context.getString(R.string.settings_skip_silence_desc)}\n(Enabling will disable hardware Audio Offload)"
+                            isOffloadEnforced -> "Unavailable in Lite Mode"
+                            isAudioOffloadActive && !skipSilenceEnabled -> "Unavailable while Audio Offload is active"
                             else -> context.getString(R.string.settings_skip_silence_desc)
                         },
                         toggleState = if (isOffloadEnforced || isAudioOffloadActive || isBitPerfect) false else skipSilenceEnabled,
@@ -188,9 +197,9 @@ fun PlaybackSettingsScreen(
                         title = context.getString(R.string.settings_crossfade),
                         description = when {
                             isBitPerfect -> context.getString(R.string.audio_routing_bit_perfect_disabled_effect)
-                            isOffloadEnforced -> "Disabled under Lite Mode to conserve battery."
+                            isOffloadEnforced -> "Unavailable in Lite Mode"
                             crossfadeEnabled -> "${context.getString(R.string.status_active)} • ${String.format(java.util.Locale.US, "%.1f", crossfadeDuration)}s"
-                            isAudioOffloadActive -> "${context.getString(R.string.status_disabled)}\n(Enabling will disable hardware Audio Offload)"
+                            isAudioOffloadActive -> "${context.getString(R.string.status_disabled)} • Turns off Audio Offload if enabled"
                             else -> context.getString(R.string.settings_crossfade_desc)
                         },
                         onClick = { if (!isBitPerfect) onNavigateTo(SettingsRoutes.CROSSFADE) },
@@ -201,8 +210,8 @@ fun PlaybackSettingsScreen(
                         title = context.getString(R.string.settings_mono_audio),
                         description = when {
                             isBitPerfect -> context.getString(R.string.audio_routing_bit_perfect_disabled_effect)
-                            isOffloadEnforced -> "Disabled under Lite Mode to conserve battery."
-                            isAudioOffloadActive && !monoAudioEnabled -> "${context.getString(R.string.settings_mono_audio_desc)}\n(Enabling will disable hardware Audio Offload)"
+                            isOffloadEnforced -> "Unavailable in Lite Mode"
+                            isAudioOffloadActive && !monoAudioEnabled -> "Turns off Audio Offload when enabled"
                             else -> context.getString(R.string.settings_mono_audio_desc)
                         },
                         toggleState = if (isOffloadEnforced || isBitPerfect) false else monoAudioEnabled,
@@ -214,8 +223,8 @@ fun PlaybackSettingsScreen(
                         title = context.getString(R.string.replay_gain),
                         description = when {
                             isBitPerfect -> context.getString(R.string.audio_routing_bit_perfect_disabled_effect)
-                            isOffloadEnforced -> "Disabled under Lite Mode to conserve battery."
-                            isAudioOffloadActive && !replayGain -> "${context.getString(R.string.replay_gain_desc)}\n(Enabling will disable hardware Audio Offload)"
+                            isOffloadEnforced -> "Unavailable in Lite Mode"
+                            isAudioOffloadActive && !replayGain -> "Turns off Audio Offload when enabled"
                             else -> context.getString(R.string.replay_gain_desc)
                         },
                         onClick = { if (!isBitPerfect) onNavigateTo(SettingsRoutes.REPLAY_GAIN) },
@@ -231,7 +240,7 @@ fun PlaybackSettingsScreen(
                         title = context.getString(R.string.settingsscreen_audio_offload),
                         description = when {
                             isBitPerfect -> context.getString(R.string.audio_routing_bit_perfect_disabled_effect)
-                            isOffloadEnforced -> "Enforced under Lite Mode to conserve battery."
+                            isOffloadEnforced -> "Always enabled in Lite Mode"
                             else -> context.getString(R.string.settingsscreen_audio_offload_desc)
                         },
                         toggleState = if (isOffloadEnforced) true else if (isBitPerfect) false else audioOffloadEnabled,
@@ -290,6 +299,8 @@ fun PlaybackSettingsScreen(
                 val materialItems = group.items.map { item ->
                     Material3SettingsItem(
                         icon = item.icon,
+                        settingKey = item.settingKey,
+                        settingTitle = item.title,
                         title = { Text(item.title) },
                         description = item.description?.let { desc -> { Text(desc) } },
                         trailingContent = when {

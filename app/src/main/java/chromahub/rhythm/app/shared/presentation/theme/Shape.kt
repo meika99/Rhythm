@@ -29,6 +29,9 @@ val Shapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp)
 )
 
+val ActiveItemCornerRadius = 1000.dp
+val ActiveItemShape = RoundedCornerShape(ActiveItemCornerRadius)
+
 // Expressive shape variants for M3 Expressive design
 object ExpressiveShapeTokens {
     // Fully rounded pill shapes

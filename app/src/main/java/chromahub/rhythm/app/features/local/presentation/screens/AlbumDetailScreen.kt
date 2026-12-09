@@ -6,6 +6,7 @@
 package chromahub.rhythm.app.features.local.presentation.screens
 
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 import androidx.activity.compose.BackHandler
 import android.net.Uri
@@ -52,6 +53,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import chromahub.rhythm.app.R
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 
 import chromahub.rhythm.app.shared.data.model.Album
 import chromahub.rhythm.app.shared.data.model.Artist
@@ -223,7 +225,7 @@ fun AlbumDetailScreen(
     onCancelDownloadAll: () -> Unit = {},
     downloadedSongCount: Int = 0,
     activeDownloadProgress: Pair<Int, Int>? = null,
-    viewModel: MusicViewModel = viewModel()
+    viewModel: MusicViewModel = rememberMusicViewModel()
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -689,12 +691,6 @@ fun AlbumDetailScreen(
                                     .fillMaxSize()
                                     .padding(top = 32.dp, bottom = 32.dp)
                             ) {
-                                if (description != null) {
-                                    AboutAlbumSection(
-                                        description = description!!,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                    )
-                                }
                                 AlbumListControls(
                                     shouldShowDiscFilter = shouldShowDiscFilter,
                                     selectedDisc = selectedDisc,
@@ -731,6 +727,16 @@ fun AlbumDetailScreen(
                                                     selectedSongForOptions = song
                                                     showSongOptionsSheet = true
                                                 }
+                                            )
+                                        }
+                                    }
+
+                                    if (description != null) {
+                                        item {
+                                            Spacer(modifier = Modifier.height(24.dp))
+                                            AboutAlbumSection(
+                                                description = description!!,
+                                                modifier = Modifier.padding(horizontal = 24.dp)
                                             )
                                         }
                                     }
@@ -1176,17 +1182,6 @@ fun AlbumDetailScreen(
                                 }
                             }
 
-                            // About Album Section
-                            if (description != null) {
-                                item {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    AboutAlbumSection(
-                                        description = description!!,
-                                        modifier = Modifier.padding(horizontal = 24.dp)
-                                    )
-                                }
-                            }
-
                             // Songs Section Header
                             if (displaySongs.isNotEmpty()) {
                                 item {
@@ -1215,6 +1210,16 @@ fun AlbumDetailScreen(
                                         }
                                     )
                                 }
+                            }
+                        }
+
+                        if (description != null) {
+                            item {
+                                Spacer(modifier = Modifier.height(24.dp))
+                                AboutAlbumSection(
+                                    description = description!!,
+                                    modifier = Modifier.padding(horizontal = 24.dp)
+                                )
                             }
                         }
                     }
@@ -1499,42 +1504,37 @@ private fun AboutAlbumSection(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val aboutLabel = stringResource(R.string.albumdetail_about_album)
 
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-        ),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Icon(
+            icon = RhythmIcons.Info,
+            contentDescription = aboutLabel,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+        )
+        if (description.length > 150) {
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.albumdetail_about_album),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                text = if (expanded) "Show Less" else "Show More",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clickable { expanded = !expanded }
+                    .align(Alignment.End)
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (expanded) Int.MAX_VALUE else 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable { expanded = !expanded }
-            )
-            if (description.length > 150) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (expanded) "Show Less" else "Show More",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clickable { expanded = !expanded }
-                        .align(Alignment.End)
-                )
-            }
         }
     }
 }
@@ -1569,7 +1569,7 @@ private fun AlbumSongItem(
     Surface(
         onClick = onClick,
         color = containerColor,
-        shape = itemShape ?: groupedAlbumItemShape(index, totalCount),
+        shape = if (isCurrentSong) ActiveItemShape else itemShape ?: groupedAlbumItemShape(index, totalCount),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         modifier = modifier

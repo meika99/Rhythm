@@ -11,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
 import androidx.media3.common.Player
 import androidx.core.view.WindowCompat
-import androidx.core.graphics.get
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -27,10 +26,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,13 +51,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,16 +72,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -95,6 +95,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.navigation.NavController
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.ExtraControlBottomSheet
@@ -133,6 +134,7 @@ import chromahub.rhythm.app.shared.presentation.components.common.M3PlaceholderT
 import chromahub.rhythm.app.shared.presentation.components.common.PlaybackBufferingLoader
 import chromahub.rhythm.app.shared.presentation.components.common.ProgressStyle
 import chromahub.rhythm.app.shared.presentation.components.common.StyledProgressBar
+import chromahub.rhythm.app.shared.presentation.components.common.styledProgressBarContainerHeight
 import chromahub.rhythm.app.shared.presentation.components.common.ThumbStyle
 import chromahub.rhythm.app.shared.presentation.components.common.WaveSlider
 import chromahub.rhythm.app.shared.presentation.components.common.rememberExpressiveShapeFor
@@ -154,7 +156,10 @@ import chromahub.rhythm.app.util.rememberDevicePosture
 import com.google.android.material.color.utilities.Hct
 import chromahub.rhythm.app.util.LrcUtils
 import chromahub.rhythm.app.network.CanvasArtwork
+import chromahub.rhythm.app.shared.presentation.components.player.AmbientBackdrop
 import chromahub.rhythm.app.shared.presentation.components.player.CanvasArtworkPlayer
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.LocalRhythmDynamicTheme
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.isReactiveTakeoverActive
 import chromahub.rhythm.app.util.SemanticLyrics
 import android.annotation.SuppressLint
 import android.graphics.BitmapFactory
@@ -182,13 +187,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
 import kotlin.math.abs
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.layout.ContentScale
+import androidx.core.net.toUri
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import androidx.core.net.toUri
 import chromahub.rhythm.app.util.windowScreenWidthDp
 import chromahub.rhythm.app.util.windowScreenHeightDp
 
@@ -296,6 +301,7 @@ fun ExpressivePlayerScreen(
     isStreamingMode: Boolean = false,
     swipeToDismissEnabled: Boolean = true,
     expansionFraction: Float = 1f,
+    expansionFractionProvider: () -> Float = { expansionFraction },
     onNavigateToLyricsSettings: (() -> Unit)? = null,
     onPlaybackSpeed: () -> Unit = {},
     onPlaybackPitch: () -> Unit = {},
@@ -303,7 +309,9 @@ fun ExpressivePlayerScreen(
     onSleepTimer: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
     onShareFile: () -> Unit = {},
-    onEditBottomButtons: () -> Unit = {}
+    onEditBottomButtons: () -> Unit = {},
+    onShowBookmarks: () -> Unit = {},
+    onVisibleBottomButtonsChange: (Set<String>) -> Unit = {}
 ) {
     val artworkScale by animateFloatAsState(
         targetValue = if (isPlaying) 1.0f else 0.85f,
@@ -327,8 +335,12 @@ fun ExpressivePlayerScreen(
     val playerAmbientBackdropEnabled by appSettings.playerAmbientBackdropEnabled.collectAsState()
     val playerAmbientBackdropIntensity by appSettings.playerAmbientBackdropIntensity.collectAsState()
     val playerAmbientInfiniteZoom by appSettings.playerAmbientInfiniteZoom.collectAsState()
+    val agslFluidBackdropEnabled by appSettings.uiPrefs.agslFluidBackdropEnabled.collectAsState()
     val playerAccentBackgroundEnabled by appSettings.playerAccentBackgroundEnabled.collectAsState()
+    val playerArtworkColorIgnoreTheme by appSettings.playerArtworkColorIgnoreTheme.collectAsState()
     val playerMergeControlsToBottom by appSettings.playerMergeControlsToBottom.collectAsState()
+    val playerShowSeekButtons by appSettings.playerShowSeekButtons.collectAsState()
+    val playerSeekIntervalSeconds by appSettings.playerSeekIntervalSeconds.collectAsState()
     val playerShowAudioQualityBadges by appSettings.playerShowAudioQualityBadges.collectAsState()
     val expressiveQualityBadgeAlwaysVisible by appSettings.expressiveQualityBadgeAlwaysVisible.collectAsState()
     val currentPlaybackQuality by (musicViewModel?.currentPlaybackQuality ?: MediaPlaybackService.currentPlaybackQuality).collectAsState()
@@ -451,7 +463,8 @@ fun ExpressivePlayerScreen(
     val progressValue = progress().coerceIn(0f, 1f)
     val resolvedDurationMs = musicViewModel?.duration?.collectAsState()?.value ?: 0L
     val totalTimeMs = song?.duration?.takeIf { it > 0 } ?: resolvedDurationMs.takeIf { it > 0 } ?: 0L
-    val currentTimeMs = (progressValue * totalTimeMs).toLong()
+    val currentTimeMs = musicViewModel?.currentPositionMs?.collectAsState()?.value
+        ?: (progressValue * totalTimeMs).toLong()
     val showBuffering = isMediaLoading || isSeeking
 
     LaunchedEffect(lyricsVisible, lyricsControlsVisible, lastLyricsInteractionTime, autoHideLyricsControls) {
@@ -463,8 +476,11 @@ fun ExpressivePlayerScreen(
         }
     }
 
-    LaunchedEffect(expansionFraction >= 0.5f, lyricsVisible) {
-        if (expansionFraction >= 0.5f || !lyricsVisible) {
+    val isSheetPastHalf by remember(expansionFractionProvider) {
+        derivedStateOf { expansionFractionProvider() >= 0.5f }
+    }
+    LaunchedEffect(isSheetPastHalf, lyricsVisible) {
+        if (isSheetPastHalf || !lyricsVisible) {
             showLyricsControls()
         }
     }
@@ -494,78 +510,78 @@ fun ExpressivePlayerScreen(
 
     val haptic = LocalHapticFeedback.current
 
+    val isSheetFullyExtended by remember(expansionFractionProvider, swipeToDismissEnabled) {
+        derivedStateOf {
+            swipeToDismissEnabled || expansionFractionProvider() >= 0.96f
+        }
+    }
+
     val artworkValidation = rememberArtworkValidation(debouncedSong.value?.artworkUri, context)
     val hasValidArtwork = artworkValidation == true
     val isBackdropEnabled = playerAmbientBackdropEnabled
-    val showCanvasArtBg = isBackdropEnabled && hasValidArtwork && !lyricsVisible
+    val runDynamicBackdrop = isBackdropEnabled &&
+        chromahub.rhythm.app.shared.presentation.components.player.FullPlayerRuntimePolicy.shouldRunAmbientEffects(
+            backdropEnabled = isBackdropEnabled,
+            isSheetVisible = isSheetFullyExtended,
+            swipeToDismissEnabled = swipeToDismissEnabled
+        )
+    val backdropBlurAlphaAnim = remember {
+        androidx.compose.animation.core.Animatable(if (swipeToDismissEnabled) 1f else 0f)
+    }
+    LaunchedEffect(runDynamicBackdrop) {
+        backdropBlurAlphaAnim.animateTo(
+            targetValue = if (runDynamicBackdrop) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = if (runDynamicBackdrop) 700 else 260,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
     val showDarkBg = isBackdropEnabled
     val showBg = true
     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    // Normal (non-ambient) mode palette: strict black & white, theme-aware
-    val monoBg = if (isDarkTheme) Color(0xFF000000) else Color(0xFFFFFFFF)
-    val monoSurface = if (isDarkTheme) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
-    val monoFg = if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF000000)
-    val monoVariant = monoFg.copy(alpha = 0.72f)
+    val isDoomTakeover = LocalRhythmDynamicTheme.current.isReactiveTakeoverActive()
+    val monoBg = if (isDoomTakeover) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else if (isDarkTheme) {
+        Color(0xFF000000)
+    } else {
+        Color(0xFFFFFFFF)
+    }
+    val monoFg = if (isDoomTakeover) {
+        MaterialTheme.colorScheme.onSurface
+    } else if (isDarkTheme) {
+        Color(0xFFFFFFFF)
+    } else {
+        Color(0xFF000000)
+    }
     val useAccentBackground = !isBackdropEnabled && playerAccentBackgroundEnabled
     val currentArtworkUri = song?.artworkUri
-    val accentArtScheme = produceState<Pair<Color, Color>?>(
-        initialValue = currentArtworkUri?.let { uri -> accentSchemeCache["${uri}_${isDarkTheme}_${themeIntensity}"] },
+    val accentArtTokens by produceState<chromahub.rhythm.app.shared.presentation.components.player.PlayerArtworkThemeTokens?>(
+        initialValue = null,
         currentArtworkUri,
         useAccentBackground,
+        isBackdropEnabled,
         isDarkTheme,
+        playerArtworkColorIgnoreTheme,
         themeIntensity
     ) {
-        if (!useAccentBackground || currentArtworkUri == null) return@produceState
-        val cacheKey = "${currentArtworkUri}_${isDarkTheme}_${themeIntensity}"
-        accentSchemeCache[cacheKey]?.let { cached ->
-            value = cached
+        if (!playerArtworkColorIgnoreTheme || (!useAccentBackground && !isBackdropEnabled) || currentArtworkUri == null) {
+            value = null
             return@produceState
         }
-        val scheme = withContext(Dispatchers.IO) {
-            try {
-                val bitmap = loadArtworkBitmap(context, currentArtworkUri, 128)
-                val extracted = if (bitmap != null) {
-                    ColorExtractor.extractColorsFromBitmap(bitmap)
-                } else null
-                val seedArgb = extracted?.seedColor?.takeIf { it != 0 }
-                    ?: if (isDarkTheme) extracted?.darkPrimary else extracted?.primary
-                if (seedArgb == null) null
-                else {
-                    val sourceHct = Hct.fromInt(seedArgb)
-                    val isMonochrome = extracted?.isMonochrome == true ||
-                        sourceHct.chroma <= 8.0 ||
-                        ColorExtractor.isArgbNearGrayscale(seedArgb)
-
-                    if (isMonochrome) {
-                        val bg = if (isDarkTheme) Color(0xFF1E1E1E) else Color(0xFFE5E5E5)
-                        val fg = if (isDarkTheme) Color.White else Color.Black
-                        bg to fg
-                    } else {
-                        val schemeType = if (sourceHct.chroma > 18.0) "VIBRANT" else "TONAL_SPOT"
-                        val (contrastLevel, chromaMultiplier) = chromahub.rhythm.app.ui.theme.resolveIntensity(themeIntensity)
-                        val dynamicScheme = ColorExtractor.createDynamicScheme(
-                            sourceHct,
-                            schemeType,
-                            isDarkTheme,
-                            contrastLevel = contrastLevel,
-                            chromaMultiplier = chromaMultiplier
-                        )
-                        dynamicScheme.primary to dynamicScheme.onPrimary
-                    }
-                }
-            } catch (e: Exception) {
-                null
-            }
-        }
-        if (scheme != null) {
-            accentSchemeCache[cacheKey] = scheme
-            value = scheme
-        }
+        value = chromahub.rhythm.app.shared.presentation.components.player.PlayerArtworkColorPolicy.resolveArtworkThemeTokens(
+            context = context,
+            artworkUri = currentArtworkUri,
+            chosenDarkTheme = isDarkTheme,
+            themeIntensity = themeIntensity
+        )
     }
-    val accentBg = accentArtScheme.value?.first ?: MaterialTheme.colorScheme.primary
-    val accentFg = accentArtScheme.value?.second ?: MaterialTheme.colorScheme.onPrimary
-    val accentGlass = accentFg.copy(alpha = 0.15f)
-    val accentGlassStrong = accentFg.copy(alpha = 0.28f)
+    val effectiveAccentArtTokens = if (isDoomTakeover) null else accentArtTokens
+    val accentBg = effectiveAccentArtTokens?.accentBg ?: MaterialTheme.colorScheme.primary
+    val accentFg = effectiveAccentArtTokens?.accentFg ?: MaterialTheme.colorScheme.onPrimary
+    val accentGlass = accentFg.copy(alpha = 0.22f)
+    val accentGlassStrong = accentFg.copy(alpha = 0.34f)
     val lyricsTextAlign = when (playerLyricsAlignment) {
         "START" -> TextAlign.Start; "END" -> TextAlign.End; else -> TextAlign.Center
     }
@@ -584,93 +600,54 @@ fun ExpressivePlayerScreen(
     }
     val showBottomButtons = showPlayerControls
 
-    // Slow, smooth staggered entrance: a long linear drive so the cascade is even, with
-    // per-element FastOutSlowIn motion so each piece decelerates gently into place.
+    // Slow, smooth staggered entrance: a long linear drive read exclusively inside graphicsLayer
+    // blocks so drag/expand animations move smoothly without full-tree Compose recomposition.
     val entranceSpec = remember { tween<Float>(durationMillis = 900, easing = LinearEasing) }
-    val localEntranceFraction = if (swipeToDismissEnabled) {
-        var animateEntrance by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { animateEntrance = true }
-        animateFloatAsState(targetValue = if (animateEntrance) 1f else 0f, animationSpec = entranceSpec, label = "localEntranceFraction").value
+    val entranceAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    if (swipeToDismissEnabled) {
+        LaunchedEffect(Unit) {
+            entranceAnim.animateTo(1f, animationSpec = entranceSpec)
+        }
     } else {
-        // Sheet path: the player stays in composition from app start (the sheet hosts it
-        // permanently), so an entrance keyed to composition time would play long before the
-        // sheet opens. Start the slide-up once the sheet is more than half open so there is
-        // only a brief beat before it begins, then let the slow motion play out over the
-        // fully-expanded sheet. The latch re-arms only after a full collapse (< 0.5) so
-        // lightly nudging the expanded sheet doesn't reset and replay the entrance.
-        var entranceStarted by remember { mutableStateOf(false) }
-        LaunchedEffect(expansionFraction >= 0.5f) {
-            if (expansionFraction >= 0.5f) {
+        LaunchedEffect(isSheetPastHalf) {
+            if (isSheetPastHalf) {
                 delay(120)
-                entranceStarted = true
+                entranceAnim.animateTo(1f, animationSpec = entranceSpec)
             } else {
-                entranceStarted = false
+                entranceAnim.animateTo(0f, animationSpec = entranceSpec)
             }
         }
-        val entranceValue by animateFloatAsState(
-            targetValue = if (entranceStarted) 1f else 0f,
-            animationSpec = entranceSpec,
-            label = "localEntranceFraction"
-        )
-        entranceValue
     }
 
-    val line3Raw = ((localEntranceFraction - 0.00f) / 0.45f).coerceIn(0f, 1f)
-    val line2Raw = ((localEntranceFraction - 0.08f) / 0.45f).coerceIn(0f, 1f)
-    val line4Raw = ((localEntranceFraction - 0.22f) / 0.48f).coerceIn(0f, 1f)
-    val line6Raw = ((localEntranceFraction - 0.46f) / 0.54f).coerceIn(0f, 1f)
-
-    val line2Fraction = androidx.compose.animation.core.FastOutSlowInEasing.transform(line2Raw)
-    val line3Fraction = androidx.compose.animation.core.FastOutSlowInEasing.transform(line3Raw)
-    val line4Fraction = androidx.compose.animation.core.FastOutSlowInEasing.transform(line4Raw)
-    val line6Fraction = androidx.compose.animation.core.FastOutSlowInEasing.transform(line6Raw)
-
-    val entrancePopEasing = androidx.compose.animation.core.CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
-    val popScale: (Float) -> Float = { eased ->
-        0.88f + 0.12f * eased.coerceIn(0f, 1f) + 0.45f * (eased - 1f).coerceAtLeast(0f)
+    val entrancePopEasing = remember { androidx.compose.animation.core.CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f) }
+    val layerTransform: (Float, Float, Float, Float) -> Triple<Float, Float, Float> = { startOffset, span, travelDp, _ ->
+        val raw = ((entranceAnim.value - startOffset) / span).coerceIn(0f, 1f)
+        val eased = androidx.compose.animation.core.FastOutSlowInEasing.transform(raw)
+        val popRaw = entrancePopEasing.transform(raw)
+        val popScale = 0.88f + 0.12f * popRaw.coerceIn(0f, 1f) + 0.45f * (popRaw - 1f).coerceAtLeast(0f)
+        Triple(eased, travelDp * (1f - eased), popScale)
     }
-    val line2Pop = popScale(entrancePopEasing.transform(line2Raw))
-    val line3Pop = popScale(entrancePopEasing.transform(line3Raw))
-    val line4Pop = popScale(entrancePopEasing.transform(line4Raw))
-    val line6Pop = popScale(entrancePopEasing.transform(line6Raw))
 
-    val line2Alpha = line2Fraction
-    val line2TranslationY = with(LocalDensity.current) { 32.dp.toPx() * (1f - line2Fraction) }
-    val line3Alpha = line3Fraction
-    val line3TranslationY = with(LocalDensity.current) { 44.dp.toPx() * (1f - line3Fraction) }
+    val line2Metrics: (Float) -> Triple<Float, Float, Float> = { densityPx -> layerTransform(0.08f, 0.45f, 32f * densityPx, 0f) }
+    val line3Metrics: (Float) -> Triple<Float, Float, Float> = { densityPx -> layerTransform(0.00f, 0.45f, 44f * densityPx, 0f) }
     val showAlbumArt = !(showDarkBg && hasValidArtwork)
-    val line4Alpha = line4Fraction
-    val line4TranslationY = with(LocalDensity.current) { 40.dp.toPx() * (1f - line4Fraction) }
-    val line6Alpha = line6Fraction
-    val line6TranslationY = with(LocalDensity.current) { 48.dp.toPx() * (1f - line6Fraction) }
+    val line4Metrics: (Float) -> Triple<Float, Float, Float> = { densityPx -> layerTransform(0.22f, 0.48f, 40f * densityPx, 0f) }
+    val line6Metrics: (Float) -> Triple<Float, Float, Float> = { densityPx -> layerTransform(0.46f, 0.54f, 48f * densityPx, 0f) }
 
     val artworkClipShape = playerArtworkShape
 
     val needsDarkSurfaces = showDarkBg
-    val darkScheme = remember { darkColorScheme() }
-    val darkSurfaceHigh = darkScheme.surfaceContainerHigh
-    val darkSurface = darkScheme.surfaceContainer
     val currentTrack = debouncedSong.value
     val artworkColor = produceState<Color?>(null, currentTrack?.artworkUri, isBackdropEnabled) {
         val artworkUri = currentTrack?.artworkUri ?: return@produceState
         if (!isBackdropEnabled) return@produceState
         value = withContext(Dispatchers.IO) {
-            try {
-                val bitmap = loadArtworkBitmap(context, artworkUri, 256)
-                if (bitmap != null) {
-                    var r = 0L; var g = 0L; var b = 0L
-                    val count = bitmap.width * bitmap.height
-                    for (x in 0 until bitmap.width) {
-                        for (y in 0 until bitmap.height) {
-                            val p = bitmap[x, y]
-                            r += android.graphics.Color.red(p)
-                            g += android.graphics.Color.green(p)
-                            b += android.graphics.Color.blue(p)
-                        }
-                    }
-                    Color(r.toFloat() / count / 255f, g.toFloat() / count / 255f, b.toFloat() / count / 255f)
-                } else null
-            } catch (_: Exception) { null }
+            runCatching {
+                val bitmap = loadArtworkBitmap(context, artworkUri, 48)
+                    ?: return@runCatching null
+                chromahub.rhythm.app.shared.presentation.components.player.PlayerArtworkColorPolicy
+                    .computeAverageColor(bitmap).first
+            }.getOrNull()
         }
     }
     val defaultSongColor = remember(currentTrack?.title, currentTrack?.artist) {
@@ -680,14 +657,16 @@ fun ExpressivePlayerScreen(
             Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.70f, 0.60f)))
         } else null
     }
-    val artColor = artworkColor.value ?: defaultSongColor
-    // Ambient contrast handling: maintain visibility against backdrop
-    val ambientTextColor = if ((artColor?.luminance() ?: 0f) > 0.65f) Color.Black else Color.White
+    val isLightArtwork = chromahub.rhythm.app.shared.presentation.components.player.PlayerArtworkColorPolicy
+        .resolveAmbientLightArtwork(chosenDarkTheme = isDarkTheme)
+    val ambientTextColor = if (isLightArtwork) Color.Black else Color.White
 
-    val isPlayerActive = if (swipeToDismissEnabled) true else expansionFraction > 0.5f
+    val isPlayerActive by remember(swipeToDismissEnabled, expansionFractionProvider) {
+        derivedStateOf { if (swipeToDismissEnabled) true else expansionFractionProvider() > 0.5f }
+    }
     val isStatusLight = when {
         useAccentBackground -> accentBg.luminance() > 0.5f
-        isBackdropEnabled -> (artColor?.luminance() ?: 0f) > 0.65f
+        isBackdropEnabled -> isLightArtwork
         else -> !isDarkTheme
     }
 
@@ -706,64 +685,99 @@ fun ExpressivePlayerScreen(
         }
     }
 
-    val ambientAlpha = if (isBackdropEnabled) playerAmbientBackdropIntensity else 1f
-    val ambientPlayContainer = Color.White
-    val ambientPlayContent = Color.Black
-    val ambientControlContainer = Color.White.copy(alpha = 0.18f)
-    val ambientControlContent = Color.White
+    val doomBackdropSurface = lerp(
+        MaterialTheme.colorScheme.surfaceContainerLow,
+        MaterialTheme.colorScheme.primaryContainer,
+        if (isDarkTheme) 0.20f else 0.14f
+    )
+    val playerThemeAnimMs = if (isDoomTakeover) 160 else 400
+    val ambientAccentScheme = effectiveAccentArtTokens?.colorScheme ?: MaterialTheme.colorScheme
+    val ambientPlayContainer = if (isLightArtwork) ambientAccentScheme.primary else ambientAccentScheme.primaryContainer
+    val ambientGlassBase = if (isLightArtwork) Color.White else Color.Black
+    val ambientGlassTint = lerp(
+        ambientGlassBase,
+        ambientPlayContainer,
+        if (isLightArtwork) 0.34f else 0.52f
+    )
+    val ambientControlContainer = ambientGlassTint.copy(alpha = 0.66f)
+    val ambientControlContent = ambientTextColor
+    val ambientAccentContainer = lerp(
+        ambientGlassBase,
+        ambientPlayContainer,
+        if (isLightArtwork) 0.58f else 0.86f
+    ).copy(alpha = 0.80f)
     val controlsContainerColor by animateColorAsState(
         targetValue = when {
             useAccentBackground -> accentGlass
-            needsDarkSurfaces && artColor != null -> Color(
-                red = artColor.red * 0.18f + 0.08f,
-                green = artColor.green * 0.18f + 0.08f,
-                blue = artColor.blue * 0.18f + 0.08f,
-                alpha = ambientAlpha
-            )
-            needsDarkSurfaces -> darkSurfaceHigh.copy(alpha = ambientAlpha)
+            needsDarkSurfaces -> ambientControlContainer
             else -> monoBg
         },
-        animationSpec = tween(400, easing = FastOutSlowInEasing), label = "controlsContainerColor"
+        animationSpec = tween(playerThemeAnimMs, easing = FastOutSlowInEasing), label = "controlsContainerColor"
     )
     val outerBoxBgColor by animateColorAsState(
         targetValue = when {
             useAccentBackground -> accentBg
-            showDarkBg && hasValidArtwork -> Color.Black
+            isDoomTakeover -> doomBackdropSurface
+            showDarkBg && hasValidArtwork -> if (isLightArtwork) Color.White else Color.Black
             showDarkBg && !hasValidArtwork -> Color.Transparent
             else -> MaterialTheme.colorScheme.surface
         },
-        animationSpec = tween(400, easing = FastOutSlowInEasing), label = "outerBoxBgColor"
-    )
-    val lyricsScrimColor by animateColorAsState(
-        targetValue = if (useAccentBackground) accentBg else MaterialTheme.colorScheme.surface,
-        animationSpec = tween(400, easing = FastOutSlowInEasing), label = "lyricsScrimColor"
+        animationSpec = tween(playerThemeAnimMs, easing = FastOutSlowInEasing), label = "outerBoxBgColor"
     )
     val onSurfaceColor by animateColorAsState(
         targetValue = if (useAccentBackground) accentFg else if (isBackdropEnabled) ambientTextColor else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(400), label = "onSurfaceColor"
+        animationSpec = tween(playerThemeAnimMs), label = "onSurfaceColor"
     )
     val onSurfaceVariantColor by animateColorAsState(
         targetValue = if (useAccentBackground) accentFg.copy(alpha = 0.8f) else if (isBackdropEnabled) ambientTextColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(400), label = "onSurfaceVariantColor"
+        animationSpec = tween(playerThemeAnimMs), label = "onSurfaceVariantColor"
     )
-    val surfaceContainerColor by animateColorAsState(
+    // mode instead of reusing a translucent container (which read as see-through): ambient glass is
+    // made solid, the accent canvas gets a chip blended towards its foreground, and mono follows the
+    // theme surface.
+    val topBarContainerColor by animateColorAsState(
         targetValue = when {
-            useAccentBackground -> accentGlass
-            needsDarkSurfaces && artColor != null -> Color(
-                red = artColor.red * 0.14f + 0.05f,
-                green = artColor.green * 0.14f + 0.05f,
-                blue = artColor.blue * 0.14f + 0.05f,
-                alpha = ambientAlpha
-            )
-            needsDarkSurfaces -> darkSurface.copy(alpha = ambientAlpha)
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
+            useAccentBackground -> lerp(accentBg, accentFg, 0.22f)
+            isBackdropEnabled -> controlsContainerColor.copy(alpha = 1f)
+            else -> monoBg
         },
-        animationSpec = tween(400), label = "surfaceContainerColor"
+        animationSpec = tween(playerThemeAnimMs), label = "topBarContainerColor"
+    )
+    val topBarContentColor by animateColorAsState(
+        targetValue = when {
+            useAccentBackground -> accentFg
+            isBackdropEnabled -> ambientTextColor
+            else -> MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(playerThemeAnimMs), label = "topBarContentColor"
     )
     val primaryColor by animateColorAsState(
-        targetValue = if (useAccentBackground) accentFg else if (isBackdropEnabled) Color.White else MaterialTheme.colorScheme.primary,
-        animationSpec = tween(400), label = "canvasPrimaryColor"
+        targetValue = if (useAccentBackground) accentFg else if (isBackdropEnabled) ambientAccentScheme.primary else MaterialTheme.colorScheme.primary,
+        animationSpec = tween(playerThemeAnimMs), label = "canvasPrimaryColor"
     )
+    // "On" state for toggles; the accent container has to flip with the artwork luminance too.
+    val accentActiveContainer = if (isBackdropEnabled) ambientAccentContainer else primaryColor.copy(alpha = 0.35f)
+    val accentActiveContent = if (isBackdropEnabled) ambientControlContent else primaryColor
+    val playButtonContainerColor = when {
+        isBackdropEnabled -> ambientAccentScheme.primary
+        useAccentBackground -> accentFg
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val playButtonContentColor = when {
+        isBackdropEnabled -> ambientAccentScheme.onPrimary
+        useAccentBackground -> accentBg
+        else -> MaterialTheme.colorScheme.onPrimary
+    }
+    val skipButtonContainerColor = when {
+        isBackdropEnabled -> ambientAccentScheme.secondary
+        useAccentBackground -> accentGlassStrong
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val skipButtonContentColor = when {
+        isBackdropEnabled -> ambientAccentScheme.onSecondary
+        useAccentBackground -> accentFg
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
     val isCompactWidth = windowScreenWidthDp() < 360
     val isCompactHeight = windowScreenHeightDp() < 640
     val isTablet = windowScreenWidthDp() >= 600
@@ -839,7 +853,7 @@ fun ExpressivePlayerScreen(
             }
     } else { modifier }
 
-    val autoFetchArtwork by appSettings.autoFetchArtwork.collectAsState()
+    val autoFetchArtwork by appSettings.isAutoFetchArtworkActive.collectAsState()
     var isAutoFetchingMissingArtwork by remember { mutableStateOf(false) }
     var fetchedAutoArtworkUriStr by remember { mutableStateOf<String?>(null) }
     var showAutoFetchEmbedDialog by remember { mutableStateOf(false) }
@@ -1031,87 +1045,161 @@ fun ExpressivePlayerScreen(
 
     val unifiedBackground = @Composable { modifier: Modifier ->
         val currentArtworkUri = debouncedSong.value?.artworkUri
-        val gc = Color.Black
-        // Crossfade the artwork↔gradient switch to prevent the gradient from flashing
+        val gc = if (isLightArtwork) Color.White else Color.Black
+        val useHorizontalBackdrop = isLandscapeTablet || isTabletImmersiveLyrics
+        val ambientBaseColor = if (isDoomTakeover) {
+            doomBackdropSurface
+        } else {
+            effectiveAccentArtTokens?.colorScheme?.surfaceContainerLow
+                ?: MaterialTheme.colorScheme.surfaceContainerLow
+        }
+        val ambientAccentColor = if (!isDoomTakeover && playerArtworkColorIgnoreTheme) {
+            artworkColor.value ?: MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
+        val useAgslFluid = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            agslFluidBackdropEnabled &&
+            !isDoomTakeover
+        val agslCoverBitmap = if (useAgslFluid && isBackdropEnabled && currentArtworkUri != null) {
+            produceState<android.graphics.Bitmap?>(null, currentArtworkUri) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching { loadArtworkBitmap(context, currentArtworkUri, 64) }.getOrNull()
+                }
+            }.value
+        } else null
+
         // momentarily when skipping to a song whose artwork is not yet validated.
         AnimatedContent(
             targetState = hasValidArtwork,
             transitionSpec = { fadeIn(tween(800)).togetherWith(fadeOut(tween(600))) },
             label = "artworkValidTransition"
         ) { validArtwork ->
-            if (!isBackdropEnabled) {
+            if (isDoomTakeover && !useAccentBackground) {
+                AmbientBackdrop(
+                    artworkUri = null,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    intensity = 0.85f,
+                    baseColor = doomBackdropSurface,
+                    blurAlpha = 1f,
+                    animateMotion = runDynamicBackdrop,
+                    modifier = modifier.fillMaxSize()
+                )
+            } else if (!isBackdropEnabled) {
                 // Normal (non-ambient) mode: themed surface or accent background
                 Box(modifier = modifier.fillMaxSize().background(outerBoxBgColor))
-            } else if (validArtwork) {
-                // Smooth crossfade when track artwork changes (1200ms motion canvas style)
-                AnimatedContent(
-                    targetState = currentArtworkUri,
-                    transitionSpec = { fadeIn(tween(1200)).togetherWith(fadeOut(tween(800))) },
-                    label = "canvasArtworkTransition"
-                ) { artworkUri ->
-                    Box(modifier = modifier.fillMaxSize()) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context).data(artworkUri).size(128, 128).build(),
-                            contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().blur(150.dp)
-                        )
-                        val useHorizontalBackdrop = isLandscapeTablet || isTabletImmersiveLyrics
+            } else {
+                Box(modifier = modifier.fillMaxSize()) {
+                    val rawBlendTop = (if (validArtwork) artworkColor.value else defaultSongColor)
+                        ?: MaterialTheme.colorScheme.primaryContainer
+                    val blendTop = when {
+                        isLightArtwork && rawBlendTop.luminance() < 0.55f ->
+                            lerp(rawBlendTop, gc, 0.45f)
+                        !isLightArtwork && rawBlendTop.luminance() > 0.50f ->
+                            lerp(rawBlendTop, gc, 0.45f)
+                        else -> rawBlendTop
+                    }
+                    val drawBlend = @Composable { m: Modifier ->
                         Box(
-                            modifier = (if (useHorizontalBackdrop) Modifier.fillMaxWidth(0.5f).fillMaxHeight()
-                                else Modifier.fillMaxWidth().fillMaxHeight(0.58f)).alpha(clearArtworkAlpha)
-                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                            .drawWithContent {
-                                drawContent()
-                                val brush = if (useHorizontalBackdrop) Brush.horizontalGradient(
-                                    0.00f to gc, 0.55f to gc, 0.70f to gc.copy(alpha = 0.65f),
-                                    0.85f to gc.copy(alpha = 0.25f), 1.00f to Color.Transparent
-                                ) else Brush.verticalGradient(
-                                    0.00f to gc, 0.65f to gc, 0.80f to gc.copy(alpha = 0.65f),
-                                    0.90f to gc.copy(alpha = 0.25f), 1.00f to Color.Transparent
-                                )
-                                drawRect(brush = brush, blendMode = BlendMode.DstIn)
-                            }
+                            modifier = m.background(
+                                Brush.verticalGradient(listOf(blendTop.copy(alpha = 0.55f), gc))
+                            )
+                        )
+                    }
+                    if (useAgslFluid && validArtwork && agslCoverBitmap != null) {
+                        drawBlend(Modifier.fillMaxSize())
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = backdropBlurAlphaAnim.value }
                         ) {
-                            AsyncImage(model = ImageRequest.Builder(context).data(artworkUri).crossfade(150)
-                                .memoryCacheKey(artworkUri.toString()).diskCacheKey(artworkUri.toString()).build(),
-                                contentDescription = null, contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize())
-                            if (canvasArtwork?.preferredAnimationUrl != null) {
-                                CanvasArtworkPlayer(primaryUrl = canvasArtwork.animated, fallbackUrl = canvasArtwork.videoUrl, isPlaying = isPlaying, alwaysPlay = true, modifier = Modifier.fillMaxSize())
+                            chromahub.rhythm.app.shared.presentation.components.player.BeatSyncFluidBackground(
+                                coverBitmap = agslCoverBitmap,
+                                isPlaying = isPlaying,
+                                isVisible = runDynamicBackdrop,
+                                dimAlpha = 0.72f,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    } else {
+                        AmbientBackdrop(
+                            artworkUri = if (validArtwork) currentArtworkUri else null,
+                            accentColor = ambientAccentColor,
+                            intensity = playerAmbientBackdropIntensity,
+                            baseColor = ambientBaseColor,
+                            blurAlpha = backdropBlurAlphaAnim.value,
+                            animateMotion = runDynamicBackdrop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        drawBlend(Modifier.fillMaxSize())
+                    }
+                    if (validArtwork) {
+                        AnimatedContent(
+                            targetState = currentArtworkUri,
+                            transitionSpec = { fadeIn(tween(1200)).togetherWith(fadeOut(tween(800))) },
+                            label = "canvasArtworkTransition"
+                        ) { artworkUri ->
+                            Box(
+                                modifier = (if (useHorizontalBackdrop) Modifier.fillMaxWidth(0.5f).fillMaxHeight()
+                                    else Modifier.fillMaxWidth().fillMaxHeight(0.58f)).alpha(clearArtworkAlpha)
+                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                    .drawWithContent {
+                                        drawContent()
+                                        val brush = if (useHorizontalBackdrop) Brush.horizontalGradient(
+                                            0.00f to gc, 0.55f to gc, 0.70f to gc.copy(alpha = 0.65f),
+                                            0.85f to gc.copy(alpha = 0.25f), 1.00f to Color.Transparent
+                                        ) else Brush.verticalGradient(
+                                            0.00f to gc, 0.65f to gc, 0.80f to gc.copy(alpha = 0.65f),
+                                            0.90f to gc.copy(alpha = 0.25f), 1.00f to Color.Transparent
+                                        )
+                                        drawRect(brush = brush, blendMode = BlendMode.DstIn)
+                                    }
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context).data(artworkUri).crossfade(150)
+                                        .memoryCacheKey(artworkUri.toString())
+                                        .diskCacheKey(artworkUri.toString()).build(),
+                                    contentDescription = null, contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (canvasArtwork?.preferredAnimationUrl != null) {
+                                    CanvasArtworkPlayer(
+                                        primaryUrl = canvasArtwork.animated,
+                                        fallbackUrl = canvasArtwork.videoUrl,
+                                        isPlaying = isPlaying,
+                                        alwaysPlay = true,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                         }
-                        Box(modifier = Modifier.fillMaxSize().background(
-                            if (useHorizontalBackdrop) Brush.horizontalGradient(listOf(gc.copy(alpha = 0.03f), gc.copy(alpha = 0.35f)))
-                            else Brush.verticalGradient(listOf(gc.copy(alpha = 0.05f), gc.copy(alpha = 0.4f)))))
-                        Box(modifier = Modifier.fillMaxSize().alpha(lyricsOverlayAlpha).background(
-                            if (useHorizontalBackdrop) Brush.horizontalGradient(
-                                colors = listOf(gc.copy(alpha = 0.65f), gc.copy(alpha = 0.50f), gc.copy(alpha = 0.72f)))
-                            else Brush.verticalGradient(
-                                colors = listOf(gc.copy(alpha = 0.72f), gc.copy(alpha = 0.52f), gc.copy(alpha = 0.78f)))))
                     }
-                }
-            } else {
-                val fallbackColor = defaultSongColor ?: MaterialTheme.colorScheme.primaryContainer
-                val c1 = fallbackColor
-                val c2 = Color(
-                    red = (c1.red * 0.60f + 0.12f).coerceIn(0f, 1f),
-                    green = (c1.green * 0.60f + 0.12f).coerceIn(0f, 1f),
-                    blue = (c1.blue * 0.60f + 0.12f).coerceIn(0f, 1f)
-                )
-                Box(
-                    modifier = modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(colors = listOf(c1, c2, Color(0xFF141416))))
-                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(
+                            if (useHorizontalBackdrop) Brush.horizontalGradient(
+                                listOf(gc.copy(alpha = 0.03f), gc.copy(alpha = 0.35f))
+                            ) else Brush.verticalGradient(
+                                listOf(gc.copy(alpha = 0.05f), gc.copy(alpha = 0.4f))
+                            )
+                        )
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .alpha(lyricsOverlayAlpha)
                             .background(
-                                if (isLandscapeTablet) Brush.horizontalGradient(
-                                    colors = listOf(gc.copy(alpha = 0.65f), gc.copy(alpha = 0.50f), gc.copy(alpha = 0.72f))
+                                if (useHorizontalBackdrop) Brush.horizontalGradient(
+                                    colors = listOf(
+                                        gc.copy(alpha = 0.65f),
+                                        gc.copy(alpha = 0.50f),
+                                        gc.copy(alpha = 0.72f)
+                                    )
                                 ) else Brush.verticalGradient(
-                                    colors = listOf(gc.copy(alpha = 0.72f), gc.copy(alpha = 0.52f), gc.copy(alpha = 0.78f))
+                                    colors = listOf(
+                                        gc.copy(alpha = 0.72f),
+                                        gc.copy(alpha = 0.52f),
+                                        gc.copy(alpha = 0.78f)
+                                    )
                                 )
                             )
                     )
@@ -1150,10 +1238,15 @@ fun ExpressivePlayerScreen(
             }
     ) {
         AnimatedVisibility(visible = showBg, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
-            val entranceZoom = 1f + 0.04f * (1f - localEntranceFraction)
             val continuousZoom = if (isBackdropEnabled && playerAmbientInfiniteZoom) ambientInfiniteScale else 1f
-            val bgZoom = entranceZoom * continuousZoom
-            unifiedBackground(Modifier.fillMaxSize().graphicsLayer { scaleX = bgZoom; scaleY = bgZoom })
+            unifiedBackground(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val entranceZoom = 1f + 0.04f * (1f - entranceAnim.value)
+                    val bgZoom = entranceZoom * continuousZoom
+                    scaleX = bgZoom
+                    scaleY = bgZoom
+                }
+            )
         }
 
         Column(
@@ -1183,7 +1276,7 @@ fun ExpressivePlayerScreen(
                         modifier = modifier,
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
+                        val gestureSurfaceModifier = if (showAlbumArt) {
                             Modifier
                                 .padding(horizontal = if (isCompactWidth) 12.dp else 24.dp)
                                 .fillMaxSize(if (isSmall) 0.75f else if (isTablet && !isLandscapeTablet) 0.55f else if (isCompactHeight) 0.78f else 0.88f)
@@ -1195,6 +1288,15 @@ fun ExpressivePlayerScreen(
                                     shape = artworkClipShape
                                     clip = true
                                 }
+                        } else {
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    translationX = artworkTranslationX
+                                }
+                        }
+                        Box(
+                            gestureSurfaceModifier
                                 .pointerInput(showLyrics, lyricsVisible, gestureArtworkDoubleTap, gestureArtworkSingleTap) {
                                     detectTapGestures(
                                         onDoubleTap = if (gestureArtworkDoubleTap) {
@@ -1234,63 +1336,65 @@ fun ExpressivePlayerScreen(
                                     }
                                 }
                         ) {
-                            val currentSongArt = debouncedSong.value?.artworkUri
+                            if (showAlbumArt) {
+                                val currentSongArt = debouncedSong.value?.artworkUri
 
-                            AnimatedContent(
-                                targetState = hasValidArtwork,
-                                transitionSpec = { fadeIn(tween(800)).togetherWith(fadeOut(tween(600))) },
-                                label = "artworkIconTransition",
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) { validArtwork ->
-                                if (validArtwork) {
-                                    M3ImageUtils.M3MediaImage(
-                                        data = currentSongArt,
-                                        contentDescription = stringResource(R.string.content_desc_album_artwork),
-                                        modifier = Modifier.fillMaxSize(),
-                                        shape = artworkClipShape,
-                                        type = M3PlaceholderType.TRACK,
-                                        name = debouncedSong.value?.title,
-                                        expressiveShape = playerArtworkShape
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = RhythmIcons.MusicNote,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(if (isSmall) 96.dp else 144.dp),
-                                            tint = when {
-                                                showDarkBg -> Color.White.copy(alpha = 0.85f)
-                                                useAccentBackground -> accentFg
-                                                else -> monoFg
-                                            }
+                                AnimatedContent(
+                                    targetState = hasValidArtwork,
+                                    transitionSpec = { fadeIn(tween(800)).togetherWith(fadeOut(tween(600))) },
+                                    label = "artworkIconTransition",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) { validArtwork ->
+                                    if (validArtwork) {
+                                        M3ImageUtils.M3MediaImage(
+                                            data = currentSongArt,
+                                            contentDescription = stringResource(R.string.content_desc_album_artwork),
+                                            modifier = Modifier.fillMaxSize(),
+                                            shape = artworkClipShape,
+                                            type = M3PlaceholderType.TRACK,
+                                            name = debouncedSong.value?.title,
+                                            expressiveShape = playerArtworkShape
                                         )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = RhythmIcons.MusicNote,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(if (isSmall) 96.dp else 144.dp),
+                                                tint = when {
+                                                    showDarkBg -> ambientTextColor.copy(alpha = 0.85f)
+                                                    useAccentBackground -> accentFg
+                                                    else -> monoFg
+                                                }
+                                            )
+                                        }
                                     }
                                 }
-                            }
 
-                            if (canvasArtwork?.preferredAnimationUrl != null) {
-                                CanvasArtworkPlayer(
-                                    primaryUrl = canvasArtwork.animated,
-                                    fallbackUrl = canvasArtwork.videoUrl,
-                                    isPlaying = isPlaying,
-                                    alwaysPlay = true,
-                                    modifier = Modifier.fillMaxSize().clip(artworkClipShape)
-                                )
-                            }
-                            if (canvasLoading && canvasArtwork == null) {
-                                Box(
-                                    Modifier.align(Alignment.TopEnd).padding(10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    M3CircularLoader(
-                                        modifier = Modifier.size(16.dp),
-                                        color = primaryColor,
-                                        strokeWidth = 2.5f
+                                if (canvasArtwork?.preferredAnimationUrl != null) {
+                                    CanvasArtworkPlayer(
+                                        primaryUrl = canvasArtwork.animated,
+                                        fallbackUrl = canvasArtwork.videoUrl,
+                                        isPlaying = isPlaying,
+                                        alwaysPlay = true,
+                                        modifier = Modifier.fillMaxSize().clip(artworkClipShape)
                                     )
+                                }
+                                if (canvasLoading && canvasArtwork == null) {
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd).padding(10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        M3CircularLoader(
+                                            modifier = Modifier.size(16.dp),
+                                            color = primaryColor,
+                                            strokeWidth = 2.5f
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1298,35 +1402,47 @@ fun ExpressivePlayerScreen(
                 }
 
                 val lyricsView = @Composable { modifier: Modifier ->
-                    RhythmPlayerLyricsPanel(
+                    chromahub.rhythm.app.shared.presentation.components.lyrics.RhythmPlayerLyricsPanel(
                         lyrics = lyrics,
                         isLoadingLyrics = isLoadingLyrics,
                         onlineOnlyLyrics = onlineOnlyLyrics,
                         currentTimeMs = currentTimeMs,
+                        isPlaying = isPlaying,
+                        positionProvider = {
+                            musicViewModel?.currentPositionSnapshot() ?: currentTimeMs
+                        },
                         onLyricsSeek = onLyricsSeek,
                         onTapLyricsView = onTapLyricsView,
                         textSizeMultiplier = playerLyricsTextSize,
                         onRetryLyrics = onRetryLyrics,
                         onShowLyricsEditor = onShowLyricsEditor,
-                        onPickLyricsFile = onPickLyricsFile,
                         showTranslation = showLyricsTranslation,
                         showRomanization = showLyricsRomanization,
                         textAlignment = lyricsTextAlign,
                         textColor = onSurfaceColor,
                         subtitleColor = onSurfaceVariantColor,
-                        activeColor = if (isBackdropEnabled) ambientTextColor else primaryColor,
-                        buttonContainerColor = if (useAccentBackground) accentFg else null,
-                        buttonContentColor = if (useAccentBackground) accentBg else null,
-                        fadeColor = if (isBackdropEnabled) null else lyricsScrimColor,
+                        activeColor = if (isDoomTakeover) MaterialTheme.colorScheme.primary else if (isBackdropEnabled) ambientTextColor else primaryColor,
+                        oppositeVoiceColor = if (useAccentBackground) ambientAccentScheme.secondaryContainer else null,
+                        chorusVoiceColor = if (useAccentBackground) ambientAccentScheme.tertiaryContainer else null,
+                        buttonContainerColor = when {
+                            useAccentBackground -> accentFg
+                            needsDarkSurfaces -> ambientControlContainer
+                            else -> null
+                        },
+                        buttonContentColor = when {
+                            useAccentBackground -> accentBg
+                            needsDarkSurfaces -> ambientControlContent
+                            else -> null
+                        },
                         onNavigateToLyricsSettings = onNavigateToLyricsSettings,
-                        modifier = modifier
+                        modifier = modifier.padding(top = ExpressiveTopBarHeight)
                     )
                 }
 
                 // Use fully qualified AnimatedVisibility to avoid ColumnScope receiver capture
                 val artworkContent = @Composable { modifier: Modifier ->
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = showAlbumArt || lyricsVisible,
+                        visible = ExpressivePlayerPolicy.shouldMountArtworkGestureSurface(lyricsVisible) || lyricsVisible,
                         enter = fadeIn() + slideInVertically { it / 2 },
                         exit = fadeOut() + slideOutVertically { it / 2 },
                         modifier = modifier
@@ -1335,10 +1451,11 @@ fun ExpressivePlayerScreen(
                             Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    alpha = line2Alpha
-                                    translationY = line2TranslationY
-                                    scaleX = line2Pop
-                                    scaleY = line2Pop
+                                    val (a, ty, pop) = line2Metrics(density)
+                                    alpha = a
+                                    translationY = ty
+                                    scaleX = pop
+                                    scaleY = pop
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1382,7 +1499,13 @@ fun ExpressivePlayerScreen(
                     androidx.compose.animation.AnimatedVisibility(visible = showPlayerControls, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
                         Column(Modifier.fillMaxWidth().padding(start = if (isCompactWidth) 12.dp else 24.dp, end = if (isCompactWidth) 12.dp else 24.dp, bottom = if (isCompactHeight) 8.dp else 16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(Modifier.fillMaxWidth().graphicsLayer { alpha = line3Alpha; translationY = line3TranslationY; scaleX = line3Pop; scaleY = line3Pop }.padding(bottom = if (isCompactHeight) 16.dp else 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().graphicsLayer {
+                                val (a, ty, pop) = line3Metrics(density)
+                                alpha = a
+                                translationY = ty
+                                scaleX = pop
+                                scaleY = pop
+                            }.padding(bottom = if (isCompactHeight) 16.dp else 28.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                                     // Track title & artist slide horizontally based on queue direction.
                                     // Driven by the debounced song so they stay stable during crossfade,
@@ -1404,11 +1527,10 @@ fun ExpressivePlayerScreen(
                                         val targetTitle = targetSong?.title ?: stringResource(R.string.unknown_track)
                                         val targetArtist = targetSong?.artist ?: stringResource(R.string.unknown_artist)
                                         val targetTitleLength = targetTitle.length
-                                        val targetLetterSpacing = when {
-                                            isCompactWidth || targetTitleLength > 32 -> (-0.6).sp
-                                            targetTitleLength > 24 -> (-1.0).sp
-                                            else -> (-1.5).sp
-                                        }
+                                        val targetLetterSpacing = ExpressivePlayerPolicy.resolveTitleLetterSpacingSp(
+                                            isCompactWidth = isCompactWidth,
+                                            titleLength = targetTitleLength
+                                        ).sp
                                         val targetTextStyle = when {
                                             isCompactWidth -> MaterialTheme.typography.headlineSmall
                                             isCompactHeight -> MaterialTheme.typography.headlineMedium
@@ -1419,11 +1541,17 @@ fun ExpressivePlayerScreen(
                                         Column(verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth(),
                                             horizontalAlignment = if (playerMergeControlsToBottom) Alignment.CenterHorizontally else Alignment.Start) {
                                             AutoScrollingTextOnDemand(text = targetTitle, style = targetTextStyle.copy(color = onSurfaceColor),
-                                                gradientEdgeColor = when { showDarkBg -> Color.Black; else -> outerBoxBgColor },
+                                                gradientEdgeColor = when {
+                                                    showDarkBg -> if (isLightArtwork) Color.White else Color.Black
+                                                    else -> outerBoxBgColor
+                                                },
                                                 modifier = Modifier.fillMaxWidth().clickable { HapticUtils.performHapticFeedback(context, haptic, HapticType.MEDIUM); onSongInfoClick() }, respectGlobalSetting = true,
                                                 textAlign = if (playerMergeControlsToBottom) TextAlign.Center else TextAlign.Start)
                                             AutoScrollingTextOnDemand(text = targetArtist, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium, color = onSurfaceVariantColor),
-                                                gradientEdgeColor = when { showDarkBg -> Color.Black; else -> outerBoxBgColor },
+                                                gradientEdgeColor = when {
+                                                    showDarkBg -> if (isLightArtwork) Color.White else Color.Black
+                                                    else -> outerBoxBgColor
+                                                },
                                                 modifier = Modifier.fillMaxWidth().clickable { HapticUtils.performHapticFeedback(context, haptic, HapticType.MEDIUM); onShowArtist() }, respectGlobalSetting = true,
                                                 textAlign = if (playerMergeControlsToBottom) TextAlign.Center else TextAlign.Start)
                                         }
@@ -1451,63 +1579,36 @@ fun ExpressivePlayerScreen(
                                             weight = 1f,
                                             isFirst = false,
                                             isLast = true,
-                                            containerColor = if (isFavorite) primaryColor.copy(alpha = 0.35f) else controlsContainerColor,
-                                            contentColor = if (isFavorite) primaryColor else when { needsDarkSurfaces -> ambientControlContent; useAccentBackground -> accentFg; else -> monoFg },
+                                            containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
+                                            contentColor = if (isFavorite) accentActiveContent else when { needsDarkSurfaces -> ambientControlContent; useAccentBackground -> accentFg; else -> monoFg },
                                             icon = if (isFavorite) MaterialSymbolIcon("thumb_up", filled = true) else MaterialSymbolIcon("thumb_up", filled = false)
                                         )
                                     }
                                 }
                             }
 
-                            // The whole controls card (play controls + progress) slides up as one unit.
-                            // In accent-color mode the card is dropped and the controls spread directly.
                             val controlsCardContent = @Composable {
-                                val controlsPadding = if (useAccentBackground) {
-                                    PaddingValues(start = if (isCompactWidth) 12.dp else 20.dp, end = if (isCompactWidth) 12.dp else 20.dp, top = 8.dp)
-                                } else {
-                                    PaddingValues(if (isCompactWidth) 12.dp else 20.dp)
-                                }
-                                Column(Modifier.padding(controlsPadding)) {
+                                Column(Modifier.padding(top = 8.dp)) {
                                     Row(Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 8.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                         RhythmPlayButton(
                                             isPlaying = isPlaying,
                                             showBuffering = showBuffering,
                                             onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY); onPlayPause() },
-                                            containerColor = when {
-                                                needsDarkSurfaces -> ambientPlayContainer
-                                                useAccentBackground -> accentFg
-                                                else -> MaterialTheme.colorScheme.primary
-                                            },
-                                            contentColor = when {
-                                                needsDarkSurfaces -> ambientPlayContent
-                                                useAccentBackground -> accentBg
-                                                else -> MaterialTheme.colorScheme.onPrimary
-                                            },
+                                            containerColor = playButtonContainerColor,
+                                            contentColor = playButtonContentColor,
                                             size = controlButtonSize,
                                             modifier = Modifier.weight(1f)
                                         )
                                         RhythmControlButton(
                                             onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.MEDIUM); onSkipNext() },
                                             shape = playerControlShape,
-                                            containerColor = when {
-                                                needsDarkSurfaces -> ambientControlContainer
-                                                useAccentBackground -> accentGlassStrong
-                                                else -> MaterialTheme.colorScheme.secondaryContainer
-                                            },
-                                            contentColor = when {
-                                                needsDarkSurfaces -> ambientControlContent
-                                                useAccentBackground -> accentFg
-                                                else -> MaterialTheme.colorScheme.onSecondaryContainer
-                                            },
+                                            containerColor = skipButtonContainerColor,
+                                            contentColor = skipButtonContentColor,
                                             size = controlButtonSize
                                         ) {
                                             Icon(RhythmIcons.Player.SkipNext, stringResource(R.string.cd_next_track), Modifier.size(controlButtonSize * 0.45f),
-                                                tint = when {
-                                                    needsDarkSurfaces -> ambientControlContent
-                                                    useAccentBackground -> accentFg
-                                                    else -> MaterialTheme.colorScheme.onSecondaryContainer
-                                                })
+                                                tint = skipButtonContentColor)
                                         }
                                     }
                                     Spacer(Modifier.height(if (isCompactHeight) 8.dp else 16.dp))
@@ -1516,42 +1617,51 @@ fun ExpressivePlayerScreen(
                                         RhythmControlButton(
                                             onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.MEDIUM); onSkipPrevious() },
                                             shape = playerControlShape,
-                                            containerColor = when {
-                                                needsDarkSurfaces -> ambientControlContainer
-                                                useAccentBackground -> accentGlassStrong
-                                                else -> MaterialTheme.colorScheme.secondaryContainer
-                                            },
-                                            contentColor = when {
-                                                needsDarkSurfaces -> ambientControlContent
-                                                useAccentBackground -> accentFg
-                                                else -> MaterialTheme.colorScheme.onSecondaryContainer
-                                            },
+                                            containerColor = skipButtonContainerColor,
+                                            contentColor = skipButtonContentColor,
                                             size = controlButtonSize
                                         ) {
                                             Icon(RhythmIcons.Player.SkipPrevious, stringResource(R.string.cd_previous_track), Modifier.size(controlButtonSize * 0.45f),
-                                                tint = when {
-                                                    needsDarkSurfaces -> ambientControlContent
-                                                    useAccentBackground -> accentFg
-                                                    else -> MaterialTheme.colorScheme.onSecondaryContainer
-                                                })
+                                                tint = skipButtonContentColor)
                                         }
                                         val canSeek = totalTimeMs > 0L
+                                        val progressStyle = try { ProgressStyle.valueOf(playerProgressStyle) } catch (e: IllegalArgumentException) { ProgressStyle.NORMAL }
+                                        val progressThumbStyle = ThumbStyle.fromStorage(playerProgressThumbStyle)
+                                        val progressTrackHeight = when (progressStyle) {
+                                            ProgressStyle.THIN -> 2.dp
+                                            ProgressStyle.THICK -> 12.dp
+                                            else -> 8.dp
+                                        }
+                                        val progressSlotHeight = styledProgressBarContainerHeight(
+                                            style = progressStyle,
+                                            height = progressTrackHeight,
+                                            showThumb = progressThumbStyle != ThumbStyle.NONE,
+                                            thumbStyle = progressThumbStyle,
+                                            thumbSize = 18.dp
+                                        )
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                                             if (showBuffering) {
-                                                M3LinearLoader(modifier = Modifier.fillMaxWidth().height(8.dp), color = primaryColor, trackColor = onSurfaceColor.copy(alpha = 0.18f))
+                                                Box(
+                                                    modifier = Modifier.fillMaxWidth().height(progressSlotHeight),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    M3LinearLoader(
+                                                        modifier = Modifier.fillMaxWidth().height(progressTrackHeight),
+                                                        color = primaryColor,
+                                                        trackColor = onSurfaceColor.copy(alpha = 0.18f)
+                                                    )
+                                                }
                                             } else {
-                                                val ps = try { ProgressStyle.valueOf(playerProgressStyle) } catch (e: IllegalArgumentException) { ProgressStyle.NORMAL }
-                                                val ts = ThumbStyle.fromStorage(playerProgressThumbStyle)
                                                 StyledProgressBar(
                                                     progress = if (isScrubbing && enhancedSeekingEnabled) scrubProgress else progressValue,
-                                                    style = ps,
+                                                    style = progressStyle,
                                                     modifier = Modifier.fillMaxWidth(),
                                                     progressColor = primaryColor,
                                                     trackColor = onSurfaceColor.copy(alpha = 0.2f),
-                                                    height = when (ps) { ProgressStyle.THIN -> 2.dp; ProgressStyle.THICK -> 12.dp; else -> 8.dp },
+                                                    height = progressTrackHeight,
                                                     isPlaying = isPlaying,
-                                                    showThumb = ts != ThumbStyle.NONE,
-                                                    thumbStyle = ts,
+                                                    showThumb = progressThumbStyle != ThumbStyle.NONE,
+                                                    thumbStyle = progressThumbStyle,
                                                     thumbSize = 18.dp,
                                                     rotateThumbWhenPlaying = playerProgressThumbRotate,
                                                     waveAmplitudeWhenPlaying = 3.dp,
@@ -1567,6 +1677,83 @@ fun ExpressivePlayerScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(currentTimeStr, style = MaterialTheme.typography.labelMedium, color = onSurfaceVariantColor)
+                                                if (playerShowSeekButtons) {
+                                                    val intervalSec = SeekIntervalPolicy.sanitizeIntervalSeconds(playerSeekIntervalSeconds)
+                                                    val quickSeekTint = when {
+                                                        needsDarkSurfaces -> ambientControlContent
+                                                        useAccentBackground -> accentFg
+                                                        else -> onSurfaceVariantColor
+                                                    }
+                                                    val quickSeekContainer = when {
+                                                        needsDarkSurfaces -> ambientControlContainer
+                                                        useAccentBackground -> accentGlassStrong
+                                                        else -> onSurfaceColor.copy(alpha = 0.08f)
+                                                    }
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        listOf(false, true).forEach { isForward ->
+                                                            val symbolName = if (isForward) {
+                                                                SeekIntervalPolicy.forwardSymbolName(intervalSec)
+                                                            } else {
+                                                                SeekIntervalPolicy.replaySymbolName(intervalSec)
+                                                            }
+                                                            val contentDesc = stringResource(
+                                                                if (isForward) R.string.expressivecomponents_seek_forward
+                                                                else R.string.expressivecomponents_seek_back
+                                                            )
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .clip(RoundedCornerShape(50))
+                                                                    .background(quickSeekContainer)
+                                                                    .alpha(if (canSeek) 1f else 0.5f)
+                                                                    .clickable(enabled = canSeek) {
+                                                                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                                                        val targetFraction = if (isForward) {
+                                                                            SeekIntervalPolicy.computeSeekForwardFraction(
+                                                                                currentFraction = progress(),
+                                                                                totalDurationMs = totalTimeMs,
+                                                                                intervalSeconds = intervalSec
+                                                                            )
+                                                                        } else {
+                                                                            SeekIntervalPolicy.computeSeekBackFraction(
+                                                                                currentFraction = progress(),
+                                                                                totalDurationMs = totalTimeMs,
+                                                                                intervalSeconds = intervalSec
+                                                                            )
+                                                                        }
+                                                                        onSeek(targetFraction)
+                                                                    }
+                                                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                            ) {
+                                                                if (!isForward) {
+                                                                    Icon(
+                                                                        imageVector = MaterialSymbolIcon(symbolName, defaultWeight = 500),
+                                                                        contentDescription = contentDesc,
+                                                                        tint = quickSeekTint,
+                                                                        modifier = Modifier.size(14.dp)
+                                                                    )
+                                                                }
+                                                                Text(
+                                                                    text = if (isForward) "+${intervalSec}s" else "-${intervalSec}s",
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                                    color = quickSeekTint
+                                                                )
+                                                                if (isForward) {
+                                                                    Icon(
+                                                                        imageVector = MaterialSymbolIcon(symbolName, defaultWeight = 500),
+                                                                        contentDescription = contentDesc,
+                                                                        tint = quickSeekTint,
+                                                                        modifier = Modifier.size(14.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                                 Text(
                                                     text = totalTimeStr,
                                                     style = MaterialTheme.typography.labelMedium,
@@ -1581,15 +1768,14 @@ fun ExpressivePlayerScreen(
                                 }
                             }
 
-                            if (useAccentBackground) {
-                                Box(Modifier.fillMaxWidth().graphicsLayer { alpha = line4Alpha; translationY = line4TranslationY; scaleX = line4Pop; scaleY = line4Pop }) {
-                                    controlsCardContent()
-                                }
-                            } else {
-                                Surface(shape = RoundedCornerShape(32.dp), color = controlsContainerColor,
-                                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = line4Alpha; translationY = line4TranslationY; scaleX = line4Pop; scaleY = line4Pop }) {
-                                    controlsCardContent()
-                                }
+                            Box(Modifier.fillMaxWidth().graphicsLayer {
+                                val (a, ty, pop) = line4Metrics(density)
+                                alpha = a
+                                translationY = ty
+                                scaleX = pop
+                                scaleY = pop
+                            }) {
+                                controlsCardContent()
                             }
                         }
                     }
@@ -1597,7 +1783,13 @@ fun ExpressivePlayerScreen(
 
                 val bottomButtonsContent = @Composable {
                     androidx.compose.animation.AnimatedVisibility(visible = showBottomButtons, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
-                        Column(Modifier.fillMaxWidth().graphicsLayer { alpha = line6Alpha; translationY = line6TranslationY; scaleX = line6Pop; scaleY = line6Pop }
+                        Column(Modifier.fillMaxWidth().graphicsLayer {
+                            val (a, ty, pop) = line6Metrics(density)
+                            alpha = a
+                            translationY = ty
+                            scaleX = pop
+                            scaleY = pop
+                        }
                             .padding(start = if (isCompactWidth) 12.dp else 24.dp, end = if (isCompactWidth) 12.dp else 24.dp, bottom = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Spacer(Modifier.height(if (isCompactHeight) 12.dp else 16.dp))
@@ -1644,6 +1836,16 @@ fun ExpressivePlayerScreen(
                                 }
                             }
 
+                            LaunchedEffect(activeButtons, playerMergeControlsToBottom) {
+                                onVisibleBottomButtonsChange(
+                                    if (playerMergeControlsToBottom) {
+                                        activeButtons.toSet()
+                                    } else {
+                                        activeButtons.toSet() + setOf("LYRICS", "FAVORITE")
+                                    }
+                                )
+                            }
+
                             val isCompactButtons = playerMergeControlsToBottom || activeButtons.size > 3
                             val onButtonLongClick = {
                                 HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
@@ -1674,8 +1876,8 @@ fun ExpressivePlayerScreen(
                                                     iconSize = 20.dp,
                                                     text = null,
                                                     contentDescription = stringResource(R.string.expressiveplayerscreen_lyrics),
-                                                    containerColor = if (showLyricsView) primaryColor.copy(alpha = 0.35f) else controlsContainerColor,
-                                                    contentColor = if (showLyricsView) primaryColor else defaultContentColor
+                                                    containerColor = if (showLyricsView) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (showLyricsView) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "FAVORITE" -> {
@@ -1691,8 +1893,25 @@ fun ExpressivePlayerScreen(
                                                     iconSize = 20.dp,
                                                     text = null,
                                                     contentDescription = stringResource(R.string.expressiveplayerscreen_favorite),
-                                                    containerColor = if (isFavorite) primaryColor.copy(alpha = 0.35f) else controlsContainerColor,
-                                                    contentColor = if (isFavorite) primaryColor else defaultContentColor
+                                                    containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (isFavorite) accentActiveContent else defaultContentColor
+                                                )
+                                            }
+                                            "BOOKMARK" -> {
+                                                RhythmDetailActionButton(
+                                                    onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onShowBookmarks() },
+                                                    onLongClick = onButtonLongClick,
+                                                    weight = 1f,
+                                                    height = 44.dp,
+                                                    isFirst = isFirst,
+                                                    isLast = isLast,
+                                                    type = RhythmButtonType.Tonal,
+                                                    icon = MaterialSymbolIcon("bookmark", filled = true),
+                                                    iconSize = 20.dp,
+                                                    text = null,
+                                                    contentDescription = stringResource(R.string.audio_bookmarks_title),
+                                                    containerColor = controlsContainerColor,
+                                                    contentColor = defaultContentColor
                                                 )
                                             }
                                             "DEVICE" -> {
@@ -1727,14 +1946,17 @@ fun ExpressivePlayerScreen(
                                                     textContent = if (!playerMergeControlsToBottom && queueTotal > 1) {
                                                         {
                                                             Box(
-                                                                modifier = Modifier.size(18.dp).clip(CircleShape).background(primaryColor.copy(alpha = 0.22f)),
+                                                                modifier = Modifier.size(18.dp).clip(CircleShape).background(
+                                                                    if (needsDarkSurfaces) ambientControlContent.copy(alpha = 0.18f)
+                                                                    else primaryColor.copy(alpha = 0.22f)
+                                                                ),
                                                                 contentAlignment = Alignment.Center
                                                             ) {
                                                                 Text(
                                                                     text = debouncedQueuePosition.coerceIn(1, queueTotal).toString(),
                                                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                                     fontSize = 9.sp,
-                                                                    color = primaryColor
+                                                                    color = if (needsDarkSurfaces) ambientControlContent else primaryColor
                                                                 )
                                                             }
                                                         }
@@ -1774,8 +1996,8 @@ fun ExpressivePlayerScreen(
                                                     iconSize = 20.dp,
                                                     text = null,
                                                     contentDescription = stringResource(R.string.action_shuffle),
-                                                    containerColor = if (isShuffleEnabled) primaryColor.copy(alpha = 0.35f) else controlsContainerColor,
-                                                    contentColor = if (isShuffleEnabled) primaryColor else defaultContentColor
+                                                    containerColor = if (isShuffleEnabled) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (isShuffleEnabled) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "REPEAT" -> {
@@ -1796,8 +2018,8 @@ fun ExpressivePlayerScreen(
                                                     iconSize = 20.dp,
                                                     text = null,
                                                     contentDescription = stringResource(R.string.player_chip_repeat),
-                                                    containerColor = if (repeatMode != 0) primaryColor.copy(alpha = 0.35f) else controlsContainerColor,
-                                                    contentColor = if (repeatMode != 0) primaryColor else defaultContentColor
+                                                    containerColor = if (repeatMode != 0) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (repeatMode != 0) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "EQUALIZER" -> {
@@ -1931,7 +2153,7 @@ fun ExpressivePlayerScreen(
                                                     icon = RhythmIcons.Share,
                                                     iconSize = 20.dp,
                                                     text = null,
-                                                    contentDescription = stringResource(R.string.extrasheet_share_file),
+                                                    contentDescription = stringResource(R.string.action_share),
                                                     containerColor = controlsContainerColor,
                                                     contentColor = defaultContentColor
                                                 )
@@ -1954,6 +2176,23 @@ fun ExpressivePlayerScreen(
                                         val isFirst = index == 0
                                         val isLast = index == activeButtons.size - 1
                                         when (buttonId) {
+                                            "BOOKMARK" -> {
+                                                RhythmDetailActionButton(
+                                                    onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT); onShowBookmarks() },
+                                                    onLongClick = onButtonLongClick,
+                                                    weight = 1f,
+                                                    height = 44.dp,
+                                                    isFirst = isFirst,
+                                                    isLast = isLast,
+                                                    type = RhythmButtonType.Tonal,
+                                                    icon = MaterialSymbolIcon("bookmark", filled = true),
+                                                    iconSize = 20.dp,
+                                                    text = null,
+                                                    contentDescription = stringResource(R.string.audio_bookmarks_title),
+                                                    containerColor = controlsContainerColor,
+                                                    contentColor = defaultContentColor
+                                                )
+                                            }
                                             "DEVICE" -> {
                                                 RhythmDetailActionButton(
                                                     onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.MEDIUM); onDeviceClick() },
@@ -1967,7 +2206,12 @@ fun ExpressivePlayerScreen(
                                                     iconSize = 20.dp,
                                                     text = deviceName,
                                                     textStyle = deviceTextStyle,
-                                                    gradientEdgeColor = when { needsDarkSurfaces -> Color.Black; useAccentBackground -> accentFg; else -> monoBg },
+                                                    gradientEdgeColor = when {
+                                                        isDoomTakeover -> controlsContainerColor
+                                                        needsDarkSurfaces -> if (isLightArtwork) Color.White else Color.Black
+                                                        useAccentBackground -> accentFg
+                                                        else -> monoBg
+                                                    },
                                                     respectMarqueeGlobalSetting = false,
                                                     contentDescription = stringResource(R.string.expressiveplayerscreen_device),
                                                     containerColor = controlsContainerColor,
@@ -2029,8 +2273,8 @@ fun ExpressivePlayerScreen(
                                                     icon = RhythmIcons.Player.Lyrics,
                                                     iconSize = 20.dp,
                                                     contentDescription = stringResource(R.string.expressiveplayerscreen_lyrics),
-                                                    containerColor = if (showLyricsView) primaryColor.copy(alpha = 0.35f) else controlsContainerColor,
-                                                    contentColor = if (showLyricsView) primaryColor else defaultContentColor
+                                                    containerColor = if (showLyricsView) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (showLyricsView) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "FAVORITE" -> {
@@ -2045,8 +2289,8 @@ fun ExpressivePlayerScreen(
                                                     icon = if (isFavorite) MaterialSymbolIcon("thumb_up", filled = true) else MaterialSymbolIcon("thumb_up", filled = false),
                                                     iconSize = 20.dp,
                                                     contentDescription = stringResource(R.string.expressiveplayerscreen_favorite),
-                                                    containerColor = if (isFavorite) primaryColor.copy(alpha = 0.35f) else controlsContainerColor,
-                                                    contentColor = if (isFavorite) primaryColor else defaultContentColor
+                                                    containerColor = if (isFavorite) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (isFavorite) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "SHUFFLE" -> {
@@ -2061,8 +2305,8 @@ fun ExpressivePlayerScreen(
                                                     icon = RhythmIcons.Player.Shuffle,
                                                     iconSize = 20.dp,
                                                     contentDescription = stringResource(R.string.action_shuffle),
-                                                    containerColor = if (isShuffleEnabled) primaryColor.copy(alpha = 0.35f) else controlsContainerColor,
-                                                    contentColor = if (isShuffleEnabled) primaryColor else defaultContentColor
+                                                    containerColor = if (isShuffleEnabled) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (isShuffleEnabled) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "REPEAT" -> {
@@ -2082,8 +2326,8 @@ fun ExpressivePlayerScreen(
                                                     icon = repeatIcon,
                                                     iconSize = 20.dp,
                                                     contentDescription = stringResource(R.string.player_chip_repeat),
-                                                    containerColor = if (repeatMode != 0) primaryColor.copy(alpha = 0.35f) else controlsContainerColor,
-                                                    contentColor = if (repeatMode != 0) primaryColor else defaultContentColor
+                                                    containerColor = if (repeatMode != 0) accentActiveContainer else controlsContainerColor,
+                                                    contentColor = if (repeatMode != 0) accentActiveContent else defaultContentColor
                                                 )
                                             }
                                             "EQUALIZER" -> {
@@ -2209,7 +2453,7 @@ fun ExpressivePlayerScreen(
                                                     type = RhythmButtonType.Tonal,
                                                     icon = RhythmIcons.Share,
                                                     iconSize = 20.dp,
-                                                    contentDescription = stringResource(R.string.extrasheet_share_file),
+                                                    contentDescription = stringResource(R.string.action_share),
                                                     containerColor = controlsContainerColor,
                                                     contentColor = defaultContentColor
                                                 )
@@ -2284,7 +2528,7 @@ fun ExpressivePlayerScreen(
                             ) { showLyricsOnLeft ->
                                 if (showLyricsOnLeft) {
                                     lyricsView(Modifier.fillMaxSize().padding(horizontal = 24.dp))
-                                } else if (showAlbumArt) {
+                                } else {
                                     Box(Modifier.fillMaxSize()) {
                                         artworkView(Modifier.fillMaxSize(), false)
                                     }
@@ -2387,7 +2631,7 @@ fun ExpressivePlayerScreen(
                                     ) { isLyrics ->
                                         if (isLyrics) {
                                             lyricsView(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 16.dp))
-                                        } else if (showAlbumArt) {
+                                        } else {
                                             artworkView(Modifier.fillMaxSize().padding(bottom = 32.dp), false)
                                         }
                                     }
@@ -2441,7 +2685,7 @@ fun ExpressivePlayerScreen(
                             autoHideAfterMs = if (expressiveQualityBadgeAlwaysVisible) 0L else 5000L,
                             revealTrigger = qualityBadgeRevealToken,
                             tint = when {
-                                showDarkBg -> Color.White
+                                showDarkBg -> ambientTextColor
                                 useAccentBackground -> accentFg
                                 else -> null
                             },
@@ -2451,6 +2695,24 @@ fun ExpressivePlayerScreen(
                 }
             }
         }
+
+        ExpressiveTopBar(
+            onBack = {
+                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                onBack()
+            },
+            containerColor = topBarContainerColor,
+            contentColor = topBarContentColor,
+            // Accent and mono canvases are flat, so the bar only blends into the artwork backdrop.
+            showScrim = isBackdropEnabled,
+            // Collapses away with the sheet instead of floating over a half-expanded player.
+            collapseFraction = if (swipeToDismissEnabled) 1f
+                else ((expansionFractionProvider() - 0.55f) / 0.45f).coerceIn(0f, 1f),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(2f)
+                .then(swipeMinimizeModifier)
+        )
     }
 
     if (showAutoEQSuggestion && detectedDevice != null && musicViewModel != null) {
@@ -2524,172 +2786,74 @@ fun ExpressivePlayerScreen(
     }
 }
 
+private val ExpressiveTopBarHeight = 64.dp
+
 @Composable
-private fun RhythmPlayerLyricsPanel(
-    lyrics: LyricsData?,
-    isLoadingLyrics: Boolean,
-    onlineOnlyLyrics: Boolean,
-    currentTimeMs: Long,
-    onLyricsSeek: ((Long) -> Unit)?,
-    textSizeMultiplier: Float,
-    onRetryLyrics: () -> Unit,
-    onShowLyricsEditor: () -> Unit,
-    onPickLyricsFile: () -> Unit,
-    showTranslation: Boolean,
-    showRomanization: Boolean,
-    textAlignment: TextAlign,
+private fun ExpressiveTopBar(
+    onBack: () -> Unit,
+    containerColor: Color,
+    contentColor: Color,
     modifier: Modifier = Modifier,
-    onTapLyricsView: (() -> Unit)? = null,
-    onNavigateToLyricsSettings: (() -> Unit)? = null,
-    textColor: Color = MaterialTheme.colorScheme.onSurface,
-    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    activeColor: Color = MaterialTheme.colorScheme.primary,
-    buttonContainerColor: Color? = null,
-    buttonContentColor: Color? = null,
-    fadeColor: Color? = null
+    collapseFraction: Float = 1f,
+    showScrim: Boolean = true
 ) {
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
-    val hasLyrics = lyrics?.hasLyrics() == true && lyrics.isErrorMessage().not()
-
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        when {
-            isLoadingLyrics -> {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)) {
-                    M3CircularLoader(modifier = Modifier.size(48.dp), color = activeColor, trackColor = activeColor.copy(alpha = 0.15f), strokeWidth = 4f)
-                    Spacer(Modifier.height(16.dp))
-                    Text(context.getString(R.string.player_loading_lyrics), style = MaterialTheme.typography.bodyMedium, color = textColor.copy(alpha = 0.7f), textAlign = TextAlign.Center)
-                }
+    val density = LocalDensity.current
+    val topInset = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val barHeight = topInset + ExpressiveTopBarHeight
+    val collapse = collapseFraction.coerceIn(0f, 1f)
+    // Fade the bar into whatever is behind it: a light scrim over bright artwork, dark otherwise.
+    // Only the artwork backdrop needs this - the accent and mono canvases are already flat, so a
+    // blend there just looked like a dirty band behind the status bar.
+    val scrimColor = if (contentColor.luminance() < 0.5f) Color.White else Color.Black
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(barHeight)
+            .graphicsLayer {
+                alpha = collapse
+                translationY = -(1f - collapse) * barHeight.toPx()
             }
-            !hasLyrics -> {
-                val message = if (onlineOnlyLyrics) stringResource(R.string.lyrics_currently_no_lyrics) else stringResource(R.string.lyrics_no_lyrics)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(RhythmIcons.MusicNote, null, Modifier.size(48.dp), tint = textColor.copy(alpha = 0.8f))
-                    Spacer(Modifier.height(16.dp))
-                    Text(message, style = MaterialTheme.typography.bodyLarge, color = textColor.copy(alpha = 0.8f), textAlign = textAlignment)
-                    if (!isLoadingLyrics) {
-                        Spacer(Modifier.height(16.dp))
-                        RhythmGroupedButton(
-                            size = RhythmButtonSize.Small
-                        ) {
-                            RhythmButtonWeighted(
-                                onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.MEDIUM); onRetryLyrics() },
-                                weight = 1f,
-                                isFirst = true,
-                                isLast = false,
-                                icon = RhythmIcons.Refresh,
-                                text = stringResource(R.string.updates_retry),
-                                containerColor = buttonContainerColor,
-                                contentColor = buttonContentColor
-                            )
-                            RhythmButtonWeighted(
-                                onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.MEDIUM); onShowLyricsEditor() },
-                                weight = 1f,
-                                isFirst = false,
-                                isLast = false,
-                                icon = RhythmIcons.Player.Lyrics,
-                                text = stringResource(R.string.lyrics_editor_short),
-                                containerColor = buttonContainerColor,
-                                contentColor = buttonContentColor
-                            )
-                            RhythmButtonWeighted(
-                                onClick = { HapticUtils.performHapticFeedback(context, haptic, HapticType.MEDIUM); onNavigateToLyricsSettings?.invoke() },
-                                weight = 1f,
-                                isFirst = false,
-                                isLast = true,
-                                icon = MaterialSymbolIcon("settings", filled = true),
-                                text = stringResource(R.string.lyrics_settings_short),
-                                containerColor = buttonContainerColor,
-                                contentColor = buttonContentColor
-                            )
-                        }
-                    }
-                }
-            }
-            else -> {
-                val localAppSettings = remember { chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(context) }
-                val translationAutoWord by localAppSettings.translationAutoWord.collectAsState()
-                val wordByWordLyrics = remember(lyrics, translationAutoWord) {
-                    lyrics.getWordByWordLyricsOrNull() ?: run {
-                        if (translationAutoWord && lyrics.syncedLyrics != null) try {
-                            val o = LrcUtils.LrcParserOptions(true, true, null, true)
-                            val p = LrcUtils.parseLyrics(lyrics.syncedLyrics, null, o, LrcUtils.LyricFormat.LRC)
-                            if (p is SemanticLyrics.SyncedLyrics) LrcUtils.convertSemanticLyricsToWordByWord(p) else null
-                        } catch (e: Exception) { null } else null
-                    }
-                }
-
-                if (wordByWordLyrics != null) {
-                    WordByWordLyricsView(wordByWordLyrics, currentTimeMs, Modifier.fillMaxSize(), onSeek = onLyricsSeek,
-                        onTapLyricsView = onTapLyricsView, lyricsSource = lyrics.source, textSizeMultiplier = textSizeMultiplier,
-                        textAlignment = textAlignment, showTranslation = showTranslation, showRomanization = showRomanization,
-                        textColor = textColor, activeColor = activeColor, subtitleColor = subtitleColor)
-                } else {
-                    val lyricsText = remember(lyrics) { lyrics.getBestLyrics() ?: "" }
-                    val filteredText = remember(lyricsText, showTranslation, showRomanization) { filterPlainLyricsByPreference(lyricsText, showTranslation, showRomanization) }
-                    val likelySynced = remember(lyricsText) { Regex("\\[\\d{1,3}:\\d{2}(?:[.:]\\d{0,3})?]").containsMatchIn(lyricsText) }
-                    val parsedLyrics by produceState<List<chromahub.rhythm.app.util.LyricLine>?>(if (likelySynced) null else emptyList(), lyricsText, likelySynced) {
-                        value = if (likelySynced) null else emptyList()
-                        value = if (!likelySynced) emptyList() else withContext(Dispatchers.Default) { chromahub.rhythm.app.util.LyricsParser.parseLyrics(lyricsText) }
-                    }
-                    if (parsedLyrics == null) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            M3CircularLoader(modifier = Modifier.size(28.dp), color = activeColor, trackColor = activeColor.copy(alpha = 0.2f), strokeWidth = 2f)
-                        }
-                    } else if (parsedLyrics?.isNotEmpty() == true) {
-                        SyncedLyricsView(lyricsText, currentTimeMs, Modifier.fillMaxSize(), parsedLyricsInput = parsedLyrics,
-                            onSeek = onLyricsSeek, onTapLyricsView = onTapLyricsView, showTranslation = showTranslation,
-                            showRomanization = showRomanization, lyricsSource = lyrics.source, textSizeMultiplier = textSizeMultiplier, textAlignment = textAlignment,
-                            textColor = textColor, activeColor = activeColor, subtitleColor = subtitleColor)
-                    } else {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-                            horizontalAlignment = when (textAlignment) { TextAlign.Start -> Alignment.Start; TextAlign.End -> Alignment.End; else -> Alignment.CenterHorizontally }) {
-                            Text(filteredText, style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize * textSizeMultiplier,
-                                lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.6f * textSizeMultiplier, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp),
-                                color = textColor, textAlign = textAlignment, modifier = Modifier.fillMaxWidth())
-                            if (!lyrics.source.isNullOrBlank()) {
-                                Spacer(Modifier.height(24.dp))
-                                Text(stringResource(R.string.lyrics_source_attribution, lyrics.source), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal, letterSpacing = 0.5.sp),
-                                    color = subtitleColor.copy(alpha = 0.6f), textAlign = textAlignment, modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp))
-                            }
-                        }
-                    }
+    ) {
+        if (showScrim && collapse > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to scrimColor.copy(alpha = 0.6f * collapse),
+                            0.55f to scrimColor.copy(alpha = 0.28f * collapse),
+                            1f to Color.Transparent
+                        )
+                    )
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(ExpressiveTopBarHeight)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.padding(start = 12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(containerColor.copy(alpha = 1f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = RhythmIcons.Back,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = contentColor.copy(alpha = 1f),
+                        modifier = Modifier.size(25.dp)
+                    )
                 }
             }
         }
-        if (fadeColor != null) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.14f)
-                    .align(Alignment.TopCenter)
-                    .background(Brush.verticalGradient(listOf(fadeColor, fadeColor.copy(alpha = 0f))))
-            )
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.14f)
-                    .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(fadeColor.copy(alpha = 0f), fadeColor)))
-            )
-        }
     }
-}
-
-private fun filterPlainLyricsByPreference(rawLyrics: String, showTranslation: Boolean, showRomanization: Boolean): String {
-    if (rawLyrics.isBlank() || (showTranslation && showRomanization)) return rawLyrics
-    val filteredLines = mutableListOf<String>()
-    var prevNonLatin = false
-    rawLyrics.lineSequence().forEach { line ->
-        val t = line.trim()
-        if (t.isEmpty()) { filteredLines += line; return@forEach }
-        val isBracketTrans = t.startsWith("(") && t.endsWith(")") && t.length > 2
-        val isBracketRoman = t.startsWith("[") && t.endsWith("]") && t.length > 2
-        val hasLetters = t.any { it.isLetter() }
-        val isLatin = chromahub.rhythm.app.util.LyricsParser.isLatinBased(t)
-        if ((!showTranslation && isBracketTrans) || (!showRomanization && (isBracketRoman || (hasLetters && isLatin && prevNonLatin)))) return@forEach
-        filteredLines += line
-        if (!isBracketTrans && !isBracketRoman) prevNonLatin = chromahub.rhythm.app.util.LyricsParser.hasNonLatinScript(t)
-    }
-    return filteredLines.joinToString("\n")
 }

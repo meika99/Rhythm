@@ -6,6 +6,7 @@
 package chromahub.rhythm.app.shared.data.repository
 
 import android.content.Context
+import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.reflect.TypeToken
@@ -69,12 +70,14 @@ enum class StatsTimeRange(val displayName: String, val daysBack: Int) {
  * Provides comprehensive stats tracking for songs and listening habits
  */
 class PlaybackStatsRepository internal constructor(
-    private val context: Context,
+    context: Context,
     historyFileOverride: File? = null,
     coroutineScopeOverride: CoroutineScope? = null
 ) {
+    private val appContext = context.applicationContext
     private val gson = Gson()
-    private val historyFile = historyFileOverride ?: File(context.applicationContext.filesDir, "playback_history.json")
+    private val historyFile = historyFileOverride ?: File(appContext.filesDir, "playback_history.json")
+    private val mirrorToRoom = historyFileOverride == null
     private val memoryLock = Any()
     private val eventsType = object : TypeToken<MutableList<PlaybackEvent>>() {}.type
     
@@ -88,6 +91,11 @@ class PlaybackStatsRepository internal constructor(
     init {
         ioScope.launch {
             ensureLoadedFromDisk()
+            if (mirrorToRoom) {
+                PlaybackStatsRoomBridge.backfillIfNeeded(appContext) {
+                    synchronized(memoryLock) { inMemoryEvents.toList() }
+                }
+            }
             for (eventsToSave in saveChannel) {
                 writeEventsToDiskAtomic(eventsToSave)
             }
@@ -344,6 +352,21 @@ class PlaybackStatsRepository internal constructor(
             inMemoryEvents.toList()
         }
         saveChannel.trySend(snapshot)
+        if (mirrorToRoom) {
+            ioScope.launch {
+                PlaybackStatsRoomBridge.recordEvent(
+                    context = appContext,
+                    songId = songId,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    genre = genre,
+                    startedAtMs = start,
+                    endedAtMs = coercedTimestamp,
+                    durationMs = coercedDuration
+                )
+            }
+        }
     }
     
     /**
@@ -460,7 +483,7 @@ class PlaybackStatsRepository internal constructor(
         }.sortedByDescending { it.totalDurationMs }.take(5)
         
         // Top artists (supports multi-artist tags like "Kendrick Lamar; SZA")
-        val appSettings = chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(context)
+        val appSettings = chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(appContext)
         val artistSeparatorEnabled = appSettings.artistSeparatorEnabled.value
         val delimiters = if (artistSeparatorEnabled) appSettings.artistSeparatorDelimiters.value else ""
         val artistDurations = mutableMapOf<String, Long>()
@@ -763,7 +786,7 @@ class PlaybackStatsRepository internal constructor(
         }
         _statsSummary.value = null
         ioScope.launch {
-            runCatching {
+            try {
                 if (historyFile.exists()) {
                     historyFile.delete()
                 }
@@ -771,6 +794,8 @@ class PlaybackStatsRepository internal constructor(
                 if (tempFile.exists()) {
                     tempFile.delete()
                 }
+            } catch (e: Exception) {
+                Log.w("PlaybackStatsRepository", "Failed to clear playback history files", e)
             }
         }
     }
@@ -788,6 +813,20 @@ class PlaybackStatsRepository internal constructor(
         }
     }
     
+    suspend fun loadReRhythm(
+        year: Int = LocalDate.now().year,
+        songs: List<Song> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): ReRhythm? = withContext(Dispatchers.IO) {
+        ReRhythmMath.buildReRhythm(
+            year = year,
+            events = readEvents(),
+            songs = songs,
+            zoneId = ZoneId.systemDefault(),
+            nowMillis = nowMillis
+        )
+    }
+
     private fun readEvents(): List<PlaybackEvent> {
         ensureLoadedFromDisk()
         return synchronized(memoryLock) {
@@ -822,8 +861,8 @@ class PlaybackStatsRepository internal constructor(
     }
     
     private fun writeEventsToDiskAtomic(events: List<PlaybackEvent>) {
-        runCatching {
-            val parent = historyFile.parentFile ?: return@runCatching
+        try {
+            val parent = historyFile.parentFile ?: return
             if (!parent.exists()) {
                 parent.mkdirs()
             }
@@ -833,6 +872,8 @@ class PlaybackStatsRepository internal constructor(
                 tempFile.copyTo(historyFile, overwrite = true)
                 tempFile.delete()
             }
+        } catch (e: Exception) {
+            Log.w("PlaybackStatsRepository", "Failed to persist playback history events", e)
         }
     }
     

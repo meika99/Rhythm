@@ -6,6 +6,7 @@
 package chromahub.rhythm.app.features.streaming.presentation.screens
 
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.AdaptiveSheetScrollContainer
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.RhythmAdaptiveModalSheet
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SheetAdaptiveType
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.StandardBottomSheetHeader
@@ -69,13 +70,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberStreamingMusicViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoSettingsScreen(
     onBackClick: () -> Unit,
     onConfigureCurrentProvider: (String) -> Unit = {},
-    viewModel: StreamingMusicViewModel = viewModel()
+    viewModel: StreamingMusicViewModel = rememberStreamingMusicViewModel()
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -140,7 +142,7 @@ fun GoSettingsScreen(
                     else
                         MaterialTheme.colorScheme.surfaceContainer
                 ),
-                shape = RoundedCornerShape(28.dp),
+                shape = ActiveItemShape,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)
@@ -500,7 +502,7 @@ private fun ServiceSelectionBottomSheet(
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = groupedBottomSheetItemShape(index, StreamingServiceOptions.defaults.size),
+                        shape = if (isSelected) ActiveItemShape else groupedBottomSheetItemShape(index, StreamingServiceOptions.defaults.size),
                         colors = CardDefaults.cardColors(
                             containerColor = if (isSelected) {
                                 MaterialTheme.colorScheme.primaryContainer
@@ -628,7 +630,7 @@ private fun QualitySelectionBottomSheet(
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = groupedBottomSheetItemShape(index, streamingQualityOptions.size),
+                        shape = if (isSelected) ActiveItemShape else groupedBottomSheetItemShape(index, streamingQualityOptions.size),
                         colors = CardDefaults.cardColors(
                             containerColor = if (isSelected) {
                                 MaterialTheme.colorScheme.primaryContainer

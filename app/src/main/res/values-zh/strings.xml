@@ -35,7 +35,6 @@
     <string name="settings_rhythm_pulse_notifications">特别功能 &amp; 小贴士</string>
     <string name="settings_rhythm_pulse_notifications_desc">定制化收听数据和播放功能</string>
     <string name="settings_rhythm_pulse_interval">提示频率</string>
-    <string name="settings_rhythm_pulse_interval_dialog_title">选择提示频率</string>
     <!-- Settings - Queue & Playback -->
     <!-- Settings - Queue -->
     <string name="settings_queue">队列</string>
@@ -458,24 +457,14 @@
     <string name="onboarding_rhythm_guard_age_hint">年龄档案有助于 Rhythm Guard 建议更安全的听力限制。</string>
     <string name="onboarding_rhythm_guard_tip_1">自动模式通过最少的设置应用更安全的默认值。</string>
     <string name="onboarding_rhythm_guard_tip_3">手动模式使您可以完全控制警告和阈值。</string>
-    <string name="onboarding_full_tour_prompt_title">继续完整设置之旅吗？</string>
-    <string name="onboarding_full_tour_prompt_desc">核心设置已完成。继续进行高级自定义，或立即完成并稍后从“设置”中探索其余部分。</string>
-    <string name="onboarding_full_tour_prompt_tip_1">完整教程包括播放、主题、手势和媒体扫描选项。</string>
-    <string name="onboarding_full_tour_prompt_tip_3">这里没有什么是永久的。所有选择都可以稍后更改。</string>
-    <string name="onboarding_continue_full_tour">继续完整教程</string>
-    <string name="onboarding_finish_now">立即完成设置</string>
     <string name="onboarding_step_progress">%1$d / %2$d</string>
     <string name="onboarding_media_scan_title">过滤您的音乐库</string>
-    <string name="onboarding_media_scan_desc">控制哪些音频文件出现在您的媒体库中。使用黑名单模式隐藏不需要的文件（铃声、通知），或使用白名单模式仅显示特定的音乐文件夹。</string>
+    <string name="onboarding_media_scan_desc">选择要在媒体库中显示的音频文件。</string>
     <string name="onboarding_media_scan_current_mode">选择黑名单或白名单模式</string>
     <string name="onboarding_media_scan_blacklist">黑名单模式：隐藏特定歌曲和文件夹（铃声、通知）</string>
     <string name="onboarding_media_scan_whitelist">白名单模式：仅显示选定文件夹中的歌曲</string>
     <string name="onboarding_complete_title">一切就绪！</string>
     <string name="onboarding_complete_desc">Rhythm 准备好播放了！正在后台扫描您的音乐库。配置如下：</string>
-    <string name="onboarding_whats_next">下一步是什么？</string>
-    <string name="onboarding_next_browse">浏览您的歌曲、专辑和艺术家</string>
-    <string name="onboarding_next_create">创建您的第一个播放列表</string>
-    <string name="onboarding_next_finetune">使用均衡器微调音频</string>
     <string name="onboarding_settings_change">所有设置均可随时在“设置”中更改</string>
     <!-- Onboarding Navigation -->
     <string name="onboarding_back">返回</string>
@@ -493,7 +482,7 @@
     <string name="onboarding_permissions_granted_desc">所有必要的权限均已授予。您已准备好继续！</string>
     <string name="onboarding_redirect_settings_desc">要授予所需的权限，请导航至您设备上的应用程序设置。</string>
     <string name="onboarding_rationale_desc">Rhythm 需要某些权限才能正常运行。请提供这些权限以继续。</string>
-    <string name="onboarding_permissions_required_desc">为了充分利用Rhythm的功能，我们需要您的许可才能访问某些设备功能。</string>
+    <string name="onboarding_permissions_required_desc">Rhythm 需要访问您的音乐和通知。</string>
     <string name="onboarding_permission_music_title">音乐库访问权限</string>
     <string name="onboarding_permission_music_desc">读取本地音乐文件并在应用中显示</string>
     <string name="onboarding_permission_bluetooth_title">蓝牙连接权限</string>
@@ -505,7 +494,7 @@
     <string name="onboarding_permission_tip_1">授予所有权限以获得最佳体验</string>
     <string name="onboarding_permission_tip_2">您可以稍后在“设置”中更改权限</string>
     <!-- Onboarding Audio &amp; Playback -->
-    <string name="onboarding_default_screen_title">默认登陆屏幕</string>
+    <string name="onboarding_default_screen_title">默认启动页面</string>
     <string name="onboarding_default_screen_desc">选择启动 Rhythm 时打开的屏幕</string>
     <string name="onboarding_system_volume_title">系统音量控制</string>
     <string name="onboarding_system_volume_desc">允许设备的物理音量按钮控制Rhythm的播放音量。</string>
@@ -545,13 +534,6 @@
     <string name="option_library">音乐库</string>
     <!-- Onboarding Media Scan -->
     <string name="onboarding_how_it_works">它是如何运作的</string>
-    <!-- Onboarding Setup Complete -->
-    <string name="onboarding_library_configured">音乐库配置完毕</string>
-    <string name="onboarding_library_configured_desc">您的音乐库组织首选项已设置</string>
-    <string name="onboarding_theme_applied">主题应用完毕</string>
-    <string name="onboarding_theme_applied_desc">您的自定义主题和外观设置已准备就绪</string>
-    <string name="onboarding_backup_options">备份选项</string>
-    <string name="onboarding_backup_options_desc">已配置自动备份和恢复设置</string>
     <!-- Onboarding Update Status UI -->
     <string name="onboarding_in_progress">进行中</string>
     <string name="onboarding_dismiss">放弃</string>
@@ -604,16 +586,7 @@
     <string name="miniplayer_swipe_right_hint">← 上一页</string>
     <string name="miniplayer_no_song">没有播放歌曲</string>
     <string name="badge_live">LIVE</string>
-    <!-- Festive Greetings -->
     <!-- Settings -->
-    <string name="settings_tip_theme">使用颜色、字体和节日效果自定义您的主题</string>
-    <string name="settings_tip_gestures">通过直观的滑动和点击更快地控制播放，无需额外的菜单。</string>
-    <string name="settings_tip_gestures_swipe">向上滑动迷你播放器以打开完整播放器，然后向下滑动以在完成后关闭。</string>
-    <string name="settings_tip_gestures_artwork">滑动插图可切换曲目，双击专辑插图可快速播放或暂停。</string>
-    <string name="settings_tip_media_scan">使用媒体扫描隐藏库中不需要的文件</string>
-    <string name="settings_tip_rhythm_guard_off">启用 Rhythm Guard 保护您的听力</string>
-    <string name="settings_tip_rhythm_guard_auto">Rhythm Guard 自动管理安全收听限制</string>
-    <string name="settings_tip_rhythm_guard_manual">您正在手动控制 Rhythm Guard 限制</string>
     <string name="settings_default_screen">默认登陆屏幕</string>
     <string name="settings_default_screen_desc">选择您的起始屏幕</string>
     <string name="settings_home_desc">发现新音乐和推荐</string>
@@ -625,8 +598,8 @@
     <string name="cache_max_size_desc">设置缓存数据的最大大小</string>
     <string name="cache_about">关于缓存</string>
     <string name="cache_size_limit">缓存大小限制</string>
-    <string name="cache_auto_trim">达到 90% 时自动清理</string>
-    <string name="cache_auto_trim_desc">当使用量达到限制的90%%时自动修剪缓存</string>
+    <string name="cache_auto_trim" formatted="false">达到 90% 时自动清理</string>
+    <string name="cache_auto_trim_desc" formatted="false">当使用量达到限制的90%时自动修剪缓存</string>
     <!-- Lyrics -->
     <string name="lyrics_source_priority">歌词来源优先</string>
     <string name="lyrics_choose_source">选择查找歌词的位置</string>
@@ -667,12 +640,8 @@
     <!-- Components: Licenses -->
     <string name="licenses_title">开源许可证</string>
     <string name="licenses_desc">使用令人惊叹的开源项目构建</string>
-    <string name="licenses_apache">开源许可证</string>
     <string name="licenses_attribution">此应用程序根据 GPL-3.0 获得许可。库根据 Apache 2.0 或兼容许可证获得许可</string>
     <!-- Components: Player Chip Order -->
-    <string name="player_chip_order_title">播放器组件顺序</string>
-    <string name="player_chip_order_desc">自定义播放器组件</string>
-    <string name="player_chip_order_saved">播放器组件顺序 / 可见性已保存</string>
     <!-- Components: Library Tab Order -->
     <string name="library_tab_order_title">库选项卡顺序</string>
     <string name="library_tab_order_desc">重新排序 &amp; 切换组件可见性</string>
@@ -798,7 +767,7 @@
     <string name="settings_library_tab_order_desc">选项卡排列</string>
     <string name="settings_section_user_interface">导航和控制</string>
     <string name="settings_language">语言</string>
-    <string name="settings_language_desc">英语、西班牙语</string>
+    <string name="settings_language_desc">切换应用语言</string>
     <string name="settings_haptic_feedback">触觉反馈</string>
     <string name="settings_haptic_feedback_desc">点击反馈</string>
     <string name="settings_section_queue_playback">队列与播放</string>
@@ -898,11 +867,6 @@
     <string name="cd_create_playlist">创建播放列表</string>
     <string name="cd_song_info">歌曲信息</string>
     <string name="cd_no_song_playing">未在播放歌曲</string>
-    <string name="cd_show_actions">显示操作</string>
-    <string name="cd_toggle_favorite">切换收藏夹</string>
-    <string name="cd_show_album">展示专辑</string>
-    <string name="cd_show_artist">显示艺术家</string>
-    <string name="cd_reorder_chips">重新排列小组件</string>
     <string name="cd_search">搜索</string>
     <string name="cd_view_all">查看全部</string>
     <string name="cd_rhythm_splash">Rhythm</string>
@@ -1021,10 +985,10 @@
     <string name="settings_artist_parsing_desc">分隔符，显示</string>
     <string name="settings_rhythm_stats">Rhythm 统计</string>
     <string name="settings_rhythm_stats_desc">收听时间、热门曲目和趋势</string>
-    <string name="settings_rhythm_guard">Rhythm 守卫</string>
+    <string name="settings_rhythm_guard">Rhythm Guard</string>
     <string name="settings_rhythm_guard_list_desc">由 Rhythm 统计数据提供支持的听力健康护栏</string>
     <string name="settings_rhythm_guard_mode_title">保护模式</string>
-    <string name="settings_rhythm_guard_mode_desc">选择 Rhythm Guard 如何管理听力健康状况</string>
+    <string name="settings_rhythm_guard_mode_desc">选择 Rhythm Guard 管理听力健康的方式</string>
     <string name="settings_rhythm_guard_mode_auto">自动</string>
     <string name="settings_rhythm_guard_mode_manual">手册</string>
     <string name="settings_rhythm_guard_age_label">年龄概况：%1$d</string>
@@ -1215,8 +1179,6 @@
     <string name="player_chip_equalizer">均衡器</string>
     <string name="player_chip_album">专辑</string>
     <string name="player_chip_artist">艺术家</string>
-    <string name="player_chip_one_visible">至少有一个组件必须可见</string>
-    <string name="player_chip_order_reset">重置为默认顺序和可见性</string>
     <!-- AutoEQ & Device Configuration -->
     <string name="autoeq_manage">管理 AutoEQ</string>
     <string name="autoeq_configure_desc">使用优化的 AutoEQ 配置文件配置您的音频设备，以获得最佳聆听体验。</string>
@@ -1288,32 +1250,21 @@
     <!-- Additional PlaceholderScreens UI Strings -->
     <string name="settings_about_lyrics_sources">关于歌词来源</string>
     <string name="settings_about_multi_artist">关于多艺术家解析</string>
-    <string name="settings_adjust_snowflake_size">调整雪花大小（较小的尺寸=更多的雪花）</string>
-    <string name="settings_adjust_festive_decorations">调整节日装饰品的显示数量</string>
     <string name="settings_adjust_artwork_corners">调整专辑封面角的圆度</string>
     <string name="settings_always_start_collapsed">开始时总是折叠</string>
     <string name="settings_artwork">封面</string>
     <string name="settings_bass_boost">低音增强</string>
     <string name="settings_carousel_style">轮播风格</string>
-    <string name="settings_choose_festive_theme">选择节日主题</string>
     <string name="settings_choose_header_content">选择标题中显示的内容</string>
     <string name="settings_configure_delimiters">配置分隔符</string>
     <string name="settings_customize_home_layout">自定义主屏幕布局</string>
     <string name="settings_customize_miniplayer">自定义出现在屏幕底部的紧凑型播放器。</string>
-    <string name="settings_decoration_elements">装饰元素</string>
-    <string name="settings_decoration_intensity">装饰强度</string>
     <string name="settings_disable_unused_gestures">禁用未使用的手势以获得更快的响应</string>
     <string name="settings_disable_unused_sections">禁用未使用的部分以加快加载速度</string>
     <string name="settings_discover_carousel">探索轮播</string>
     <string name="settings_discover_carousel_info">发现轮播展示精选专辑</string>
     <string name="settings_display_options">显示选项</string>
     <string name="settings_examples">例子</string>
-    <string name="settings_intensity">强度</string>
-    <string name="settings_more_festivals">更多节日将在未来的更新中添加</string>
-    <string name="settings_select_festival">选择节日</string>
-    <string name="settings_snowflake_display_area">雪花展示区</string>
-    <string name="settings_snowflake_size">雪花尺寸</string>
-    <string name="settings_toggle_decoration_elements">按位置切换各个装饰元素</string>
     <string name="settings_multi_artist_parsing_info">启用后，Rhythm将自动分割包含多个艺术家的艺术家标签。这对于使用 yt-dlp 或其他使用“/”等分隔符来分隔艺术家的工具下载的歌曲非常有用。\n\n反斜杠 (\\) 可用于转义分隔符。</string>
     <!-- Format Strings with Placeholders -->
     <string name="settings_cache_size_2gb">2GB</string>
@@ -1510,12 +1461,6 @@
     <string name="settings_tablet_layout">手机上的平板电脑布局</string>
     <string name="settings_tablet_layout_desc">在手机上使用平板电脑式迷你播放器</string>
     <!-- Player Customization -->
-    <string name="settings_chip_order">小组件顺序和可见性</string>
-    <string name="settings_chip_order_desc">自定义和重新排序播放器操作组件</string>
-    <string name="settings_artwork_overlay">封面叠加层</string>
-    <string name="settings_artwork_overlay_desc">在专辑插图上显示叠加层</string>
-    <string name="settings_song_info_artwork">封面上的歌曲信息</string>
-    <string name="settings_song_info_artwork_desc">在专辑封面上显示标题和艺术家叠加层</string>
     <string name="settings_audio_quality_badges">音频质量徽章</string>
     <string name="settings_audio_quality_badges_desc">显示编解码器和码率信息</string>
     <string name="settings_show_lyrics_player">显示歌词</string>
@@ -1554,26 +1499,9 @@
     <string name="settings_import_custom_font">导入自定义字体</string>
     <string name="settings_font_imported_name">导入：%1$s</string>
     <string name="settings_import_font_desc">导入自己的字体文件（.ttf、.otf）</string>
-    <string name="settings_festive_themes">节日主题</string>
-    <string name="settings_enable_festive">启用节日主题</string>
-    <string name="settings_enable_festive_desc">在应用程序中显示节日装饰</string>
-    <string name="settings_auto_detect_holidays">自动检测假期</string>
-    <string name="settings_auto_detect_holidays_desc">自动显示节日装饰</string>
     <string name="settings_theme_system">系统</string>
     <string name="settings_theme_light">亮色</string>
     <string name="settings_theme_dark">暗色</string>
-    <string name="settings_festival_christmas">圣诞节</string>
-    <string name="settings_festival_new_year">新年</string>
-    <string name="settings_area_full">完整</string>
-    <string name="settings_area_top_third">前⅓</string>
-    <string name="settings_snowfall">降雪</string>
-    <string name="settings_snowfall_desc">动画飘落的雪花</string>
-    <string name="settings_top_lights">顶灯</string>
-    <string name="settings_top_lights_desc">顶部的圣诞彩灯</string>
-    <string name="settings_side_garland">侧花环</string>
-    <string name="settings_side_garland_desc">侧面饰物</string>
-    <string name="settings_snow_pile">雪堆</string>
-    <string name="settings_snow_pile_desc">下雪了</string>
     <!-- Crash Log History -->
     <string name="settings_crash_log_details">崩溃日志详细信息</string>
     <string name="settings_log_copied">日志复制到剪贴板</string>
@@ -1590,7 +1518,6 @@
     <!-- Expressive Shapes -->
     <string name="settings_shapes_album_art">专辑封面</string>
     <string name="settings_shapes_player_controls">播放器控制</string>
-    <string name="settings_shapes_mini_player">迷你播放器</string>
     <!-- Lyrics Source -->
 
     <!-- API Management / Integrations -->
@@ -1624,10 +1551,6 @@
     <string name="settings_queue_hours_format">使用时间格式的小时</string>
     <string name="settings_queue_hours_format_desc">时间格式的小时</string>
     <!-- Experimental Features Search Strings -->
-    <string name="settings_exp_festive_theme">节日主题</string>
-    <string name="settings_exp_festive_theme_desc">节日装饰品</string>
-    <string name="settings_exp_auto_detect_holidays">自动检测假期</string>
-    <string name="settings_exp_auto_detect_holidays_desc">自动展示节日主题</string>
     <string name="settings_exp_ignore_mediastore">显示歌曲封面替代专辑封面</string>
     <string name="settings_exp_ignore_mediastore_desc">优先选择每首歌的嵌入式封面</string>
     <string name="settings_exp_codec_monitoring">编解码器监控</string>
@@ -1705,8 +1628,6 @@
     <string name="settings_theme_import_font">导入自定义字体</string>
     <string name="settings_theme_import_font_desc">导入自己的字体文件（.ttf、.otf）</string>
     <!-- Player Customization Search Strings -->
-    <string name="settings_player_chip_order">小组件顺序和可见性</string>
-    <string name="settings_player_chip_order_desc">自定义和重新排序播放器小组件</string>
     <string name="settings_lyrics_show_translation">显示翻译</string>
     <string name="settings_lyrics_show_translation_desc">显示可用的翻译歌词</string>
     <string name="settings_lyrics_show_romanization">显示罗马化</string>
@@ -1754,7 +1675,6 @@
     <string name="exp_cellular_streaming">允许蜂窝流媒体</string>
     <string name="exp_codec_monitoring">编解码器监控</string>
     <string name="exp_codec_monitoring_desc">记录音频编解码器和格式信息以进行调试</string>
-    <string name="exp_developer_debugging">开发与调试</string>
     <string name="exp_test_crash">测试崩溃</string>
     <string name="exp_test_crash_desc">强制崩溃应用程序以测试崩溃处理和报告</string>
     <string name="exp_force_player_compact_mode">强制播放器紧凑模式</string>
@@ -1776,9 +1696,6 @@
     <string name="settings_home_screen">首页</string>
     <string name="settings_lyrics_source">歌词</string>
     <string name="settings_theme">主题</string>
-    <string name="theme_auto_detect">自动检测假期</string>
-    <string name="theme_enable_festive">启用节日主题</string>
-    <string name="theme_festive_settings">节日主题设置</string>
     <string name="theme_font_import_failed">导入字体文件失败</string>
     <string name="theme_font_imported">字体导入成功</string>
     <string name="theme_font_invalid">无效的字体文件格式</string>
@@ -1790,7 +1707,6 @@
     <string name="externalplaybackactivity_unable_to_open_audio">无法打开音频文件</string>
     <string name="externalplaybackactivity_unsupported_or_unreadable_audio">不支持或无法读取的音频文件</string>
     <string name="externalplaybackactivity_failed_to_play_audio">音频文件播放失败</string>
-    <string name="externalplaybackactivity_open_rhythm">打开Rhythm</string>
     <string name="mainactivity_error_opening_file">打开文件时出错</string>
     <string name="mainactivity_unsupported_file_format">不支持的文件格式</string>
     <string name="mainactivity_failed_to_initialize_media">初始化媒体播放器失败</string>
@@ -1818,11 +1734,10 @@
     <string name="deviceconfigurationbottomsheet_brand_optional">品牌（可选）</string>
     <string name="deviceconfigurationbottomsheet_eg_sony">例如，索尼</string>
     <string name="deviceconfigurationbottomsheet_select_autoeq_profile">选择 AutoEQ 配置文件</string>
-    <string name="multiselectionbottomsheet_go_to_album">前往相册</string>
+    <string name="multiselectionbottomsheet_go_to_album">前往专辑</string>
     <string name="multiselectionbottomsheet_go_to_artist">前往艺术家</string>
     <string name="multiselectionbottomsheet_edit_tags">编辑标签</string>
     <string name="multiselectionbottomsheet_multiselection">多选</string>
-    <string name="playlistsongoptionsbottomsheet_song_options">歌曲选项</string>
     <string name="animatedplaybackcontrols_previous">上一页</string>
     <string name="homesectionorderbottomsheet_fixed_position">固定位置</string>
     <string name="homesectionorderbottomsheet_section_order_and_visibility">部分顺序和可见性重置为默认值</string>
@@ -1862,7 +1777,6 @@
     <string name="onboardingscreen_enter_server_password">输入服务器密码</string>
     <string name="onboardingscreen_successfully_connected">连接成功！</string>
     <string name="onboardingscreen_connecting">正在连接…</string>
-    <string name="onboardingscreen_connect_verify">连接并验证</string>
     <string name="splashscreen_go">Go</string>
     <string name="musicviewmodel_failed_to_add_to">添加到队列失败：播放器未初始化</string>
     <string name="musicviewmodel_failed_to_play_next">无法播放下一个：播放器未初始化</string>
@@ -1973,9 +1887,6 @@
     <string name="expressiveshapessettingsscreen_choose_a_preset">选择预设</string>
     <string name="expressiveshapessettingsscreen_select_a_theme_for">为所有组件选择一个主题</string>
     <string name="expressiveshapessettingsscreen_choose_an_expressive_shape">选择一个富有表现力的形状</string>
-    <string name="festivesettingsscreen_festive_theme_type">节日主题型</string>
-    <string name="festivesettingsscreen_about_festive_themes">关于节日主题</string>
-    <string name="festivesettingsscreen_festive_decorations_add_a">节日装饰为您的音乐体验增添一丝庆祝色彩。启用自动检测后，装饰品会在圣诞节（12 月 15 日至 31 日）等假期期间自动出现。</string>
     <string name="homescreencustomizationsettingsscreen_immersive_mode_is_active">沉浸式模式已激活。仅显示支持的发现控件。</string>
     <string name="homescreencustomizationsettingsscreen_album_count">专辑数量</string>
     <string name="librarysettingsscreen_autofetch_artwork">自动获取封面</string>
@@ -2004,10 +1915,7 @@
     <string name="rhythmguardsettingsscreen_library_data">音乐库数据</string>
     <string name="rhythmguardsettingsscreen_stats_rhythm_guard">统计数据与 Rhythm Guard</string>
     <string name="settingsscreen_audio_offload">音频卸载</string>
-    <string name="settingsscreen_personalization">个性化</string>
-    <string name="settingsscreen_library_focus">音乐库焦点</string>
     <string name="settingsscreen_audio_equalizer">音频均衡器</string>
-    <string name="settingsscreen_library_settings">库设置</string>
     <string name="settingssearch_settings_suggestions">设置建议</string>
     <string name="updatessettingsscreen_simulating_update_installation_success">模拟更新安装（成功！）</string>
     <string name="updatessettingsscreen_unable_to_open_release">无法打开发布页面</string>
@@ -2017,24 +1925,6 @@
     <string name="widgetsettingsscreen_widget_theme">小部件主题</string>
     <string name="widgetsettingsscreen_applies_to_glance_widgets">仅适用于 Glance 小部件</string>
     <string name="widgetsettingsscreen_personalize_home_screen_widgets">个性化主屏幕小部件</string>
-    <string name="festivesplashgreeting_merry_christmas">圣诞快乐！</string>
-    <string name="festivesplashgreeting_seasons_greetings">🎅 节日的问候🎁</string>
-    <string name="festivesplashgreeting_happy_new_year">新年快乐！</string>
-    <string name="festivesplashgreeting_happy_halloween">万圣节快乐！</string>
-    <string name="festivesplashgreeting_spooky_season">👻 幽灵季节 🦇</string>
-    <string name="festivesplashgreeting_happy_valentines">情人节快乐！</string>
-    <string name="festivesplashgreeting_love_is_in_the">💖 爱在空气中💗</string>
-    <string name="festivethemeexamples_custom_festive_theme">定制节日主题</string>
-    <string name="festivethemeexamples_autodetected_theme">自动检测主题</string>
-    <string name="festivethemeexamples_adjust_snowfall">调整降雪量</string>
-    <string name="festivethemeexamples_medium">中等</string>
-    <string name="festivethemeexamples_heavy">重</string>
-    <string name="festivethemeexamples_performance_mode">⚡ 性能模式</string>
-    <string name="festivethemeexamples_optimized_for_lowerend_devices">针对低端设备进行了优化</string>
-    <string name="festivethemeexamples_select_theme">选择主题</string>
-    <string name="festivethemeexamples_christmas">🎄 圣诞节</string>
-    <string name="festivethemeexamples_new_year">🎉 新年</string>
-    <string name="festivethemeexamples_using_app_settings">使用应用程序设置</string>
     <string name="playback_paused_zero_volume">由于音量达到零，播放暂停。提高音量以继续收听。</string>
     <string name="zero_volume_raise_volume">提高音量</string>
     <!-- New UI strings for translation -->
@@ -2087,43 +1977,6 @@
     <string name="settings_suggestions">设置建议</string>
     <string name="settings_suggestions_desc">在顶部显示上下文建议</string>
     <string name="settings_performance_desc_optimized">优化触觉、解码、选取框和封面获取以减少延迟</string>
-    <string name="moment_morning">今天早上</string>
-    <string name="moment_afternoon">今天下午</string>
-    <string name="moment_evening">今天晚上</string>
-    <string name="moment_night">今晚</string>
-    <string name="pulse_fresh">新鲜的曲目</string>
-    <string name="pulse_steady">稳定听听</string>
-    <string name="pulse_heavy">重度依赖听歌</string>
-    <string name="pulse_marathon">马拉松模式</string>
-    <!-- Settings Tips Details -->
-    <string name="settings_tip_theme_desc_1">用活泼的 AMOLED 黑色和美丽柔和的色彩刷新您的音乐播放器。</string>
-    <string name="settings_tip_theme_desc_2">通过将应用程序的风格与您的系统相匹配，让 Rhythm 真正属于您。</string>
-    <string name="settings_tip_media_scan_desc_1">避免不需要的音频剪辑。明确定义我们应该扫描哪些文件夹来查找音乐。</string>
-    <string name="settings_tip_media_scan_desc_2">使用焦点文件夹使语音注释和铃声远离播放列表。</string>
-    <string name="settings_tip_sleep_timer_desc_1">一边听音乐一边入睡。我们会自动暂停它。</string>
-    <string name="settings_tip_sleep_timer_desc_2">在睡觉前设置自动睡眠定时器，以便播放完美停止。</string>
-    <string name="settings_tip_equalizer_desc_1">提升您的体验。使用均衡器增强低音并调整频率。</string>
-    <string name="settings_tip_equalizer_desc_2">使用我们先进的音频效果安全地调节耳机的声音。</string>
-    <string name="settings_tip_backup_active_desc_1">自动备份已激活。验证您的备份部分，以便恢复保持干净。</string>
-    <string name="settings_tip_backup_active_desc_2">保护已启用：时间表看起来不错。在进行大编辑之前运行手动备份。</string>
-    <string name="settings_tip_backup_inactive_desc_1">自动备份已关闭。启用它来保护播放列表和 Rhythm Guard 统计数据。</string>
-    <string name="settings_tip_backup_inactive_desc_2">还没有安全网。打开备份以避免丢失设置。</string>
-    <string name="settings_tip_updates_active_desc_1">已启用更新。保持它们打开以进行修复和性能改进。</string>
-    <string name="settings_tip_updates_active_desc_2">您已准备好接收更新。检查渠道偏好的稳定性与新鲜度。</string>
-    <string name="settings_tip_updates_inactive_desc_1">更新被禁用。重新使它们保持受保护和最新状态。</string>
-    <string name="settings_tip_updates_inactive_desc_2">您被固定到当前版本。准备好后重新打开更新。</string>
-    <string name="settings_tip_queue_active_desc_1">播放器滑动跳过功能已激活。调整队列规则以实现更平滑的转换。</string>
-    <string name="settings_tip_queue_active_desc_2">手势跳过已开启。将队列行为与您的监听流程相匹配。</string>
-    <string name="settings_tip_queue_inactive_desc_1">滑动跳过已关闭。队列控制有助于保持播放效率。</string>
-    <string name="settings_tip_queue_inactive_desc_2">更喜欢显式控制？微调队列行为以实现可预测的播放。</string>
-    <string name="settings_tip_controls_active_desc_1">搜索按钮可见。自定义播放器控件以减少混乱。</string>
-    <string name="settings_tip_controls_active_desc_2">启用控制丰富的播放器。调整拇指可触及的布局。</string>
-    <string name="settings_tip_controls_inactive_desc_1">启用最小播放器控件。如果您错过了精确跳转，请添加搜索按钮。</string>
-    <string name="settings_tip_controls_inactive_desc_2">干净的布局处于活动状态。重新启用搜索控件以实现更精细的播放处理。</string>
-    <string name="settings_tip_miniplayer_active_desc_1">迷你播放器进度条可见。选择与您的主题相匹配的风格。</string>
-    <string name="settings_tip_miniplayer_active_desc_2">进度条在迷你播放器上处于活动状态。接下来尝试调整形状和角。</string>
-    <string name="settings_tip_miniplayer_inactive_desc_1">迷你播放器进度条已隐藏。启用它以快速了解进度。</string>
-    <string name="settings_tip_miniplayer_inactive_desc_2">紧凑模式现在是极简的。打开进度以获得更好的一目了然。</string>
     <!-- Lyrics Source Dialog -->
     <string name="lyrics_source_embedded_first">嵌入式优先</string>
     <string name="lyrics_source_embedded_first_desc">尝试音频文件元数据 → 在线 API → .lrc 文件</string>
@@ -2471,7 +2324,6 @@
     <string name="nearby_server_discovery_scanning">扫描附近的服务器…</string>
     <string name="nearby_server_discovery_empty">未找到附近的服务器。确保您的服务器正在运行并连接到同一 Wi-Fi 网络。</string>
     <string name="nearby_server_discovery_rescan">重新扫描</string>
-    <string name="settings_metadata_editing">元数据编辑</string>
     <string name="settings_enable_album_editing">启用相册编辑</string>
     <string name="settings_enable_album_editing_desc">允许批量编辑整个专辑的元数据和插图。</string>
     <!-- F-Droid Update Warning -->
@@ -2574,28 +2426,25 @@
     <string name="settings_show_remaining_time_desc">在播放器页面显示剩余播放时长</string>
     <string name="settings_keep_shuffle_on_selection">选择歌曲时保持开启随机</string>
     <string name="settings_library_operations_notifications_desc">为媒体索引和播放列表操作显示进度通知</string>
-    <string name="settings_audio_formats">音频格式</string>
     <string name="settings_allowed_formats">允许的格式</string>
     <string name="settings_allowed_formats_open_desc">选择要扫描入库的音频文件类型，这项更改会在下次启动时启动完整重扫描。</string>
-    <string name="settings_formats_at_least_one">必须启用至少一个格式</string>
-    <string name="settings_formats_video_note">默认情况下 MP4 和 MKV 格式不被检测，启用其对应选项将包括视频文件中的音频。</string>
-    <string name="settings_formats_group_common">常用</string>
-    <string name="settings_formats_group_lossless">无损 &amp; Hi-Res</string>
-    <string name="settings_formats_group_surround">环绕声 &amp; 高清音频</string>
-    <string name="settings_formats_group_containers">容器格式</string>
-    <string name="settings_formats_group_legacy">遗留老格式</string>
     <string name="settings_min_duration">最小音频时长</string>
     <string name="settings_min_duration_desc">过滤掉时长短于某特定值的音频文件</string>
     <string name="settings_min_duration_none">无过滤（全部文件）</string>
-    <string name="settings_min_duration_seconds">%1$d秒</string>
-    <string name="settings_min_duration_minutes">%1$d分%2$d秒</string>
-    <string name="settings_min_duration_minutes_only">%1$d分</string>
+    <plurals name="settings_min_duration_seconds">
+        <item quantity="other">%1$d秒</item>
+    </plurals>
+    <plurals name="settings_min_duration_minutes">
+        <item quantity="other">%1$d分%2$d秒</item>
+    </plurals>
+    <plurals name="settings_min_duration_minutes_only">
+        <item quantity="other">%1$d分</item>
+    </plurals>
     <string name="settings_min_duration_tip">设为0秒，即可包含歌剧片段、音效、间奏等短曲目；调大该值，可过滤掉铃声与语音备忘录。</string>
     <string name="default_playback_speed">默认播放速度</string>
     <string name="default_playback_speed_desc">自定义速度将自动应用于新曲目</string>
     <string name="use_default_playback_speed">为新歌使用默认速度</string>
     <string name="use_default_playback_speed_desc">总是以默认速度播放新歌，而不会记忆上次播放速度</string>
-    <string name="onboarding_streaming_setup_later">稍后在设置中配置服务器选项</string>
     <string name="onboardingscreen_choose_streaming_provider">选择流媒体服务</string>
     <string name="onboardingscreen_choose_streaming_provider_desc">选择你的流媒体提供者，流式传输你的远程音乐库</string>
     <string name="onboardingscreen_configure_provider">配置%1$s</string>
@@ -2624,14 +2473,73 @@
     <string name="settings_smart_playlist_recently_played">最近播放</string>
     <string name="settings_smart_playlist_recently_played_desc">顺序排列的近期播放歌曲</string>
     <string name="settings_smart_playlists">只能播放列表</string>
-    <string name="settings_active_smart_playlists">使用中的播放列表</string>
     <string name="settings_default_playlists_summary">配置管理自动维护的智能播放列表</string>
     <string name="settings_save_top_songs_as_playlist">保存为播放列表</string>
-    <string name="settings_saved_top_songs_playlist">创建包含%2$d首歌曲的播放列表“%1$s”</string>
-    <string name="playlist_on_repeat">循环播放</string>
-    <string name="playlist_forgotten_favorites">旧爱</string>
-    <string name="playlist_recently_played">最近播放</string>
+    <plurals name="settings_saved_top_songs_playlist">
+        <item quantity="other">创建包含%2$d首歌曲的播放列表“%1$s”</item>
+    </plurals>
     <string name="folder_blocked_success">屏蔽的文件夹：%1$s</string>
     <string name="folder_whitelisted_success">白名单文件夹：%1$s</string>
     <string name="error_folder_add_failed">无法解析文件夹路径。请选择有效的文件夹。</string>
+    <string name="player_chip_repeat">循环</string>
+    <string name="rhythm_pulse_greeting_morning">早安。从一首最喜欢的歌曲开始吧。</string>
+    <string name="rhythm_pulse_greeting_afternoon">下午好。专注歌单能帮助你保持状态。</string>
+    <string name="rhythm_pulse_greeting_evening">晚上好。舒缓一些的歌单有助于放松。</string>
+    <string name="rhythm_pulse_greeting_night">深夜提醒：请将音量保持在舒适的水平。</string>
+    <string name="rhythm_pulse_tip_full_song">小贴士：在跳过之前先完整听完一首歌吧。</string>
+    <string name="rhythm_pulse_tip_lower_volume">小贴士：长时间聆听时请适当调低音量。</string>
+    <string name="rhythm_pulse_tip_breaks">小贴士：短暂休息有助于减轻听力疲劳。</string>
+    <string name="rhythm_pulse_tip_album_play">小贴士：按专辑播放可以带来更连贯的听歌体验。</string>
+    <string name="rhythm_pulse_tip_shuffle">小贴士：无需手动切歌，使用随机播放即可享受丰富变化。</string>
+    <string name="rhythm_pulse_tip_queue">小贴士：整理好播放队列，让控制更轻松。</string>
+    <string name="lyrics_settings_word_display_style">逐词高亮样式</string>
+    <string name="lyrics_settings_word_display_style_desc">选择播放时逐词歌词的高亮显示方式</string>
+    <string name="lyrics_word_style_sweep">渐变扫过</string>
+    <string name="lyrics_word_style_current">仅当前词</string>
+    <string name="lyrics_word_style_step">逐词切换</string>
+    <string name="settings_seek_buttons_interval_desc">显示 %1$d 秒快进/快退按钮</string>
+    <string name="settings_seek_interval">快进/快退间隔</string>
+    <plurals name="settings_seek_interval_desc">
+        <item quantity="other">使用快进/快退按钮跳转 %1$d 秒</item>
+    </plurals>
+    <string name="settings_seek_interval_option">%1$d秒</string>
+    <string name="settings_default_library_tab">默认音乐库标签页</string>
+    <string name="settings_default_library_tab_desc">选择打开音乐库时默认显示的标签页（%1$s）</string>
+    <string name="settings_default_library_tab_auto">自动（首个可见标签页）</string>
+    <string name="settings_default_library_tab_auto_desc">跟随已设置的标签页顺序</string>
+    <string name="settings_show_library_filter_chips">显示音质筛选标签</string>
+    <string name="settings_show_library_filter_chips_desc">在“歌曲”标签页下方显示格式与时长筛选标签</string>
+    <string name="settings_bottom_nav_icon_only">仅图标导航栏</string>
+    <string name="settings_bottom_nav_icon_only_desc">隐藏底部导航栏和侧边导航栏中的文字标签</string>
+    <string name="settings_library_group_song_menu">歌曲操作菜单</string>
+    <string name="settings_song_menu_hide_delete">隐藏删除选项</string>
+    <string name="settings_song_menu_hide_delete_desc">从歌曲三点菜单中隐藏“删除歌曲”操作</string>
+    <string name="settings_song_menu_hide_blacklist">隐藏黑名单选项</string>
+    <string name="settings_song_menu_hide_blacklist_desc">从歌曲三点菜单中隐藏“加入黑名单”操作</string>
+    <string name="library_sort_filename">文件名</string>
+    <string name="content_desc_sort_explorer">排序文件浏览器项目</string>
+    <string name="library_view_list">列表</string>
+    <string name="library_view_grid_1x1">1 × 1 网格</string>
+    <string name="library_view_grid_2x2">2 × 2 网格</string>
+    <string name="library_view_grid_3x3">3 × 3 网格</string>
+    <string name="library_sort_artist_year">艺术家和年份</string>
+    <string name="artist_albums_sort_newest">最新优先</string>
+    <string name="artist_albums_sort_oldest">最早优先</string>
+    <string name="settings_manual_library_scan">仅手动扫描音乐库</string>
+    <string name="settings_manual_library_scan_desc">禁用启动时的自动后台扫描，改为下拉刷新或手动扫描</string>
+    <string name="settings_scan_library_now">立即扫描音乐库</string>
+    <string name="settings_scan_library_now_desc">重新扫描设备存储并更新歌曲、专辑与艺术家</string>
+    <string name="library_manual_scan_started">正在扫描音乐库…</string>
+    <string name="settings_auto_play_on_launch">启动时自动播放</string>
+    <string name="settings_auto_play_on_launch_desc">打开 Rhythm 时自动恢复队列播放</string>
+    <string name="settings_infinite_shuffle">无限随机播放</string>
+    <string name="settings_infinite_shuffle_desc">随机播放到达队列末尾时，持续从音乐库追加随机歌曲</string>
+    <string name="onboardingscreen_mode_local_desc">播放存储在您设备上的音频文件</string>
+    <string name="onboarding_path_title">我们应该设置多少内容？</string>
+    <string name="onboarding_path_express">快速设置</string>
+    <string name="onboarding_path_express_desc">仅设置必要项，随后畅享音乐。</string>
+    <string name="onboarding_path_guided">引导式设置</string>
+    <string name="onboarding_path_guided_desc">仅设置尚未完成的部分。</string>
+    <string name="onboarding_path_complete">完整设置</string>
+    <string name="onboarding_path_complete_desc">设置所有项目及更多选项。</string>
 </resources>

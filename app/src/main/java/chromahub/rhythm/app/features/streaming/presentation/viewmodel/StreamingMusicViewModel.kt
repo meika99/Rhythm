@@ -6,12 +6,16 @@
 package chromahub.rhythm.app.features.streaming.presentation.viewmodel
 
 import android.app.Application
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
+import chromahub.rhythm.app.infrastructure.network.LocalNetworkAccessPolicy
 import androidx.lifecycle.viewModelScope
 import chromahub.rhythm.app.core.domain.model.SourceType
 import chromahub.rhythm.app.core.domain.model.StreamingConfig
 import chromahub.rhythm.app.core.domain.model.StreamingQuality
 import chromahub.rhythm.app.core.utils.NetworkUtils
+import chromahub.rhythm.app.features.streaming.data.offline.CloudOfflineRepository
+import chromahub.rhythm.app.features.streaming.data.offline.OfflineDownloadStatus
 import chromahub.rhythm.app.features.streaming.data.repository.StreamingMusicRepositoryImpl
 import chromahub.rhythm.app.features.streaming.data.repository.StreamingServiceSession
 import chromahub.rhythm.app.features.streaming.data.repository.StreamingServiceSessionRepository
@@ -29,7 +33,10 @@ import chromahub.rhythm.app.features.streaming.domain.repository.StreamingMusicR
 import chromahub.rhythm.app.features.streaming.infrastructure.notification.StreamingNotificationManager
 import chromahub.rhythm.app.features.streaming.infrastructure.notification.SyncProgressThrottle
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeEffectTrigger
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeGlitchAction
 import chromahub.rhythm.app.util.ArtistSeparator
+import chromahub.rhythm.app.util.safeGetQuantityString
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -194,7 +201,6 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
     }
 
     override fun onCleared() {
-        super.onCleared()
         try {
             networkCallback?.let {
                 val connectivityManager = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -236,6 +242,9 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
     
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+
+    private val _requiresLocalNetworkPermission = MutableStateFlow(false)
+    val requiresLocalNetworkPermission: StateFlow<Boolean> = _requiresLocalNetworkPermission.asStateFlow()
     
     // Home content
     private val _recommendations = MutableStateFlow<List<StreamingSong>>(emptyList())
@@ -348,6 +357,19 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
                 _downloadedArtists.value = deriveArtistsFromSongs(downloaded, limit = 500)
             }
         }
+        viewModelScope.launch {
+            var prevWorkActive = emptySet<String>()
+            CloudOfflineRepository.getInstance(getApplication()).observeAll().collect { offlineEntities ->
+                val workActive = offlineEntities
+                    .filter { it.status == OfflineDownloadStatus.QUEUED || it.status == OfflineDownloadStatus.DOWNLOADING }
+                    .mapTo(HashSet()) { it.songId }
+                val finishedWorkIds = prevWorkActive - workActive
+                prevWorkActive = workActive
+                if (finishedWorkIds.isNotEmpty() || workActive.isNotEmpty()) {
+                    _downloadingSongIds.value = (_downloadingSongIds.value - finishedWorkIds) + workActive
+                }
+            }
+        }
         // React immediately to offline mode toggles
         viewModelScope.launch {
             appSettings.offlineMode.drop(1).collect { isOffline ->
@@ -389,6 +411,22 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
                     }
                 } else {
                     notificationManager.cancelSyncNotification()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            appSettings.unifiedLibraryEnabled.collect { unified ->
+                if (unified && appSettings.appMode.value != "STREAMING" &&
+                    NetworkUtils.isNetworkAvailable(getApplication()) && !appSettings.offlineMode.value
+                ) {
+                    val serviceId = appSettings.streamingService.value
+                    if (serviceSessionRepository.isConnected(serviceId)) {
+                        val connected = checkAndSyncAuthentication(serviceId, forceCheck = false)
+                        if (connected && _allSongs.value.isEmpty()) {
+                            loadLibrary()
+                        }
+                    }
                 }
             }
         }
@@ -491,10 +529,22 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             _isLoading.value = true
             _error.value = null
+            _requiresLocalNetworkPermission.value = false
 
             try {
                 val normalizedServiceId = normalizeServiceId(serviceId)
                 validateCredentials(normalizedServiceId, serverUrl, username, password)
+
+                if (LocalNetworkAccessPolicy.needsLocalNetworkPermission(getApplication(), serverUrl)) {
+                    _requiresLocalNetworkPermission.value = true
+                    _error.value = getApplication<Application>().getString(
+                        R.string.streaming_local_network_permission_required
+                    )
+                    notificationManager.notifyAuthenticationFailed(
+                        getSourceTypeName(sourceTypeFromServiceId(normalizedServiceId))
+                    )
+                    return@launch
+                }
 
                 val connection = providerRepository?.connect(
                     serviceId = normalizedServiceId,
@@ -504,6 +554,7 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
                     saveCredentials = appSettings.rememberStreamingPasswords.value
                 ) ?: throw IllegalStateException("Streaming repository is not initialized")
 
+                _requiresLocalNetworkPermission.value = false
                 serviceSessionRepository.connect(
                     serviceId = normalizedServiceId,
                     serverUrl = connection.serverUrl.trim(),
@@ -519,7 +570,15 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
                 // Show success notification
                 notificationManager.notifyAuthenticationSuccess(getSourceTypeName(sourceTypeFromServiceId(normalizedServiceId)))
             } catch (e: Exception) {
+                val missingLanPermission = LocalNetworkAccessPolicy.isFailureDueToMissingLocalNetworkPermission(
+                    sdkInt = Build.VERSION.SDK_INT,
+                    hasPermission = LocalNetworkAccessPolicy.hasLocalNetworkPermission(getApplication()),
+                    throwable = e
+                )
+                _requiresLocalNetworkPermission.value = missingLanPermission
                 val userMessage = when {
+                    missingLanPermission ->
+                        getApplication<Application>().getString(R.string.streaming_local_network_permission_required)
                     e is java.net.ConnectException ||
                     e is java.net.SocketTimeoutException ||
                     (e is java.io.IOException && (e.message?.contains("connect", ignoreCase = true) == true ||
@@ -552,6 +611,7 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             _isLoading.value = true
             _error.value = null
+            _requiresLocalNetworkPermission.value = false
 
             try {
                 val normalizedServiceId = normalizeServiceId(serviceId)
@@ -600,6 +660,31 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
         _error.value = message
     }
     
+    /**
+     * Report that Android's local-network runtime permission is required to reach the server.
+     */
+    fun reportLocalNetworkPermissionRequired() {
+        _requiresLocalNetworkPermission.value = true
+        _error.value = getApplication<Application>().getString(
+            R.string.streaming_local_network_permission_required
+        )
+    }
+
+    /**
+     * Clear any local-network permission warning once permission has been granted.
+     */
+    fun clearLocalNetworkPermissionError() {
+        if (_requiresLocalNetworkPermission.value) {
+            _requiresLocalNetworkPermission.value = false
+            val permError = getApplication<Application>().getString(
+                R.string.streaming_local_network_permission_required
+            )
+            if (_error.value == permError) {
+                _error.value = null
+            }
+        }
+    }
+
     /**
      * Refresh the current service session connection status.
      */
@@ -1433,6 +1518,7 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
      */
     fun togglePlayPause() {
         _isPlaying.value = !_isPlaying.value
+        RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.PLAY_PAUSE)
         // TODO: Connect to MediaPlaybackService
     }
 
@@ -1449,6 +1535,7 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
 
         val currentIndex = _queue.value.indexOf(_currentSong.value)
         if (currentIndex >= 0 && currentIndex < _queue.value.size - 1) {
+            RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.SKIP_NEXT)
             playSong(_queue.value[currentIndex + 1])
         }
     }
@@ -1463,6 +1550,7 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
 
         val currentIndex = _queue.value.indexOf(_currentSong.value)
         if (currentIndex > 0) {
+            RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.SKIP_PREVIOUS)
             playSong(_queue.value[currentIndex - 1])
         }
     }
@@ -1536,7 +1624,13 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
             return
         }
         viewModelScope.launch {
-            downloadSongInternal(song, quiet = false)
+            if (_downloadingSongIds.value.contains(song.id)) return@launch
+            val scheduled = CloudOfflineRepository.getInstance(getApplication()).enqueueDownload(song)
+            if (scheduled) {
+                showToast("Downloading ${song.title}...")
+            } else {
+                downloadSongInternal(song, quiet = false)
+            }
         }
     }
 
@@ -1598,6 +1692,12 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
         } else {
             viewModelScope.launch {
                 if (_downloadingSongIds.value.contains(songId)) return@launch
+                val scheduled = CloudOfflineRepository.getInstance(getApplication())
+                    .enqueueById(songId, currentService.value.name)
+                if (scheduled) {
+                    showToast("Downloading track...")
+                    return@launch
+                }
                 _downloadingSongIds.value = _downloadingSongIds.value + songId
                 showToast("Downloading track...")
                 try {
@@ -1674,7 +1774,7 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
             return
         }
         val app = getApplication<Application>()
-        showToast(app.getString(R.string.streaming_download_all_started, pending.size, label))
+        showToast(app.resources.safeGetQuantityString(R.plurals.streaming_download_all_started, pending.size, pending.size, label))
         _bulkDownload.value = BulkDownloadProgress(targetId = targetId, label = label, total = pending.size)
         bulkDownloadJob = viewModelScope.launch {
             var completed = 0
@@ -1685,11 +1785,11 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
                     _bulkDownload.value = _bulkDownload.value?.copy(completed = completed, failed = failed)
                 }
                 showToast(
-                    app.getString(R.string.streaming_download_all_done, completed, pending.size, label),
+                    app.resources.safeGetQuantityString(R.plurals.streaming_download_all_done, pending.size, completed, pending.size, label),
                     Toast.LENGTH_LONG
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
-                showToast(app.getString(R.string.streaming_download_all_cancelled, completed, pending.size))
+                showToast(app.resources.safeGetQuantityString(R.plurals.streaming_download_all_cancelled, pending.size, completed, pending.size))
                 throw e
             } finally {
                 _bulkDownload.value = null
@@ -2203,6 +2303,7 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
         if (connected) {
             lastSuccessfulAuthTimestamp = System.currentTimeMillis()
             _isAuthenticated.value = true
+            _requiresLocalNetworkPermission.value = false
             _streamingConfig.value = _streamingConfig.value.copy(
                 activeService = sourceTypeFromServiceId(normalizedServiceId),
                 isAuthenticated = true
@@ -2219,16 +2320,26 @@ class StreamingMusicViewModel(application: Application) : AndroidViewModel(appli
             return@withLock true
         }
 
+        val sessionUrl = serviceSessionRepository.getSession(normalizedServiceId).serverUrl
+        val needsLanPermission = LocalNetworkAccessPolicy.needsLocalNetworkPermission(
+            getApplication(),
+            sessionUrl
+        )
+        _requiresLocalNetworkPermission.value = needsLanPermission
         _isAuthenticated.value = false
         _streamingConfig.value = _streamingConfig.value.copy(
             activeService = sourceTypeFromServiceId(normalizedServiceId),
             isAuthenticated = false
         )
         updateOnlineStatus(false)
-        _error.value = getApplication<Application>().getString(
-            R.string.streaming_home_connect_selected_service,
-            getSourceTypeName(sourceTypeFromServiceId(normalizedServiceId))
-        )
+        _error.value = if (needsLanPermission) {
+            getApplication<Application>().getString(R.string.streaming_local_network_permission_required)
+        } else {
+            getApplication<Application>().getString(
+                R.string.streaming_home_connect_selected_service,
+                getSourceTypeName(sourceTypeFromServiceId(normalizedServiceId))
+            )
+        }
         switchToDownloadedMode()
         return@withLock false
     }

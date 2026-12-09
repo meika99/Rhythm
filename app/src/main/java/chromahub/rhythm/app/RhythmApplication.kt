@@ -5,9 +5,13 @@
 
 package chromahub.rhythm.app
 
+import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.os.Build
+import android.os.Bundle
+import android.os.StatFs
 import android.util.Log
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
@@ -17,6 +21,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import okhttp3.Dispatcher
+import chromahub.rhythm.app.infrastructure.service.player.CacheStoragePolicy
 import chromahub.rhythm.app.infrastructure.widget.glance.GlanceShapeBitmaps
 import chromahub.rhythm.app.infrastructure.widget.glance.RhythmCookieWidget
 import chromahub.rhythm.app.infrastructure.widget.glance.RhythmMusicWidget
@@ -27,6 +32,9 @@ import chromahub.rhythm.app.util.CrashReporter
 import chromahub.rhythm.app.util.MediaUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -48,14 +56,32 @@ class RhythmApplication : Application(), ImageLoaderFactory {
         // Using a static reference is safe for Application class
         lateinit var instance: RhythmApplication
             private set
+
+        private val _isUiForeground = MutableStateFlow(false)
+        val isUiForeground: StateFlow<Boolean> = _isUiForeground.asStateFlow()
+
+        @Volatile
+        var isForegroundTrackingActive: Boolean = false
+            private set
     }
     
+    private var startedActivityCount = 0
     private var anrWatchdog: ANRWatchdog? = null
+    private var previousLaunchSession: chromahub.rhythm.app.util.diagnostics.SessionMarker.PreviousSession? = null
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        previousLaunchSession = chromahub.rhythm.app.util.diagnostics.SessionMarker.markLaunch(
+            context = base,
+            versionName = BuildConfig.VERSION_NAME
+        )
+    }
     
     override fun onCreate() {
         super.onCreate()
         
         instance = this
+        registerActivityForegroundTracker()
         
         Log.d(TAG, "═══════════════════════════════════════════════════")
         Log.d(TAG, "RhythmApplication onCreate")
@@ -90,11 +116,19 @@ class RhythmApplication : Application(), ImageLoaderFactory {
         )
         Log.d(TAG, "✓ NetworkClient initialized")
         
-        // Configure LeakCanary for debug builds
+        val previousSession = previousLaunchSession
+        CoroutineScope(Dispatchers.IO).launch {
+            chromahub.rhythm.app.util.diagnostics.ExitReasonReader.recordPendingExitReasons(
+                context = applicationContext,
+                appSettings = settings,
+                previousSession = previousSession
+            )
+        }
+
         if (BuildConfig.DEBUG) {
             configureLeakCanary()
-            startANRWatchdog()
         }
+        setStallMonitorEnabled(BuildConfig.DEBUG || settings.mainThreadStallMonitorEnabled.value)
         
         Log.d(TAG, "RhythmApplication initialization complete")
         
@@ -157,9 +191,16 @@ class RhythmApplication : Application(), ImageLoaderFactory {
                     .build()
             }
             .diskCache {
+                val imageCacheDir = cacheDir.resolve("image_cache")
+                val usableBytes = runCatching { StatFs(cacheDir.absolutePath).availableBytes }
+                    .getOrDefault(CacheStoragePolicy.LOW_STORAGE_THRESHOLD_BYTES)
+                val maxDiskBytes = CacheStoragePolicy.computeMaxCacheBytes(
+                    usableSpaceBytes = usableBytes,
+                    configuredMaxBytes = 128L * 1024L * 1024L
+                )
                 DiskCache.Builder()
-                    .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(128L * 1024 * 1024) // 128 MB (default is ~2% of disk)
+                    .directory(imageCacheDir)
+                    .maxSizeBytes(maxDiskBytes)
                     .build()
             }
             .crossfade(true)
@@ -188,10 +229,37 @@ class RhythmApplication : Application(), ImageLoaderFactory {
     /**
      * Start ANR watchdog to monitor UI thread responsiveness
      */
+    fun setStallMonitorEnabled(enabled: Boolean) {
+        if (enabled) {
+            if (anrWatchdog?.isAlive != true) {
+                startANRWatchdog()
+            }
+        } else if (!BuildConfig.DEBUG) {
+            anrWatchdog?.stopWatching()
+            anrWatchdog = null
+        }
+    }
+
+    /**
+     * Start ANR/stall watchdog to monitor UI thread responsiveness and record stalls.
+     */
     private fun startANRWatchdog() {
         try {
-            // Start with 5 second timeout (standard ANR threshold)
-            anrWatchdog = ANRWatchdog(timeoutMs = 5000).apply {
+            val settings = AppSettings.getInstance(applicationContext)
+            var lastRecordedStallAt = 0L
+            anrWatchdog = ANRWatchdog(timeoutMs = 5000) { blockedMs, stackTrace ->
+                val now = System.currentTimeMillis()
+                if (now - lastRecordedStallAt < 30_000L) return@ANRWatchdog
+                lastRecordedStallAt = now
+                val detail = buildString {
+                    appendLine("=== Main-Thread Stall Watchdog ===")
+                    appendLine("Blocked for ${blockedMs}ms (threshold 5000ms)")
+                    stackTrace.take(24).forEach { element ->
+                        appendLine("    at $element")
+                    }
+                }.trim()
+                settings.addCrashLogEntryWithTimestamp(now, detail)
+            }.apply {
                 start()
             }
             Log.d(TAG, "✓ ANR Watchdog started")
@@ -200,6 +268,42 @@ class RhythmApplication : Application(), ImageLoaderFactory {
         }
     }
     
+    private fun registerActivityForegroundTracker() {
+        isForegroundTrackingActive = true
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+
+            override fun onActivityStarted(activity: Activity) {
+                val wasForeground = startedActivityCount > 0
+                startedActivityCount++
+                if (!wasForeground) {
+                    _isUiForeground.value = true
+                    chromahub.rhythm.app.util.diagnostics.SessionMarker.updateBreadcrumb(
+                        applicationContext,
+                        "ui_foreground"
+                    )
+                }
+            }
+
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+
+            override fun onActivityStopped(activity: Activity) {
+                startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                if (startedActivityCount == 0 && _isUiForeground.value) {
+                    _isUiForeground.value = false
+                    chromahub.rhythm.app.util.diagnostics.SessionMarker.updateBreadcrumb(
+                        applicationContext,
+                        "ui_background"
+                    )
+                }
+            }
+
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
+    }
+
     override fun onTerminate() {
         Log.d(TAG, "RhythmApplication onTerminate")
         

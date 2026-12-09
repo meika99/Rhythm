@@ -10,6 +10,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - 
 
+## [5.7.521.1434] - 2026-12-09
+
+### What's New
+- **Lyrics polish**: line-synced lyrics now highlight as whole lines unless Auto Word Sync is on, and long instrumental breaks show the wavy break indicator instead of keeping the last line highlighted.
+- **Correct translations**: embedded enhanced-LRC songs, including Korean tracks with English translations, now show the original lyric as the main line with the translation underneath, while keeping the real word timings.
+- **Auto Word Sync**: now off by default, so plain synced lyrics no longer mimic word-by-word karaoke; enable it from Lyrics settings when you want synthetic per-word timing.
+- **Translations**: updated community translations.
+
+## [5.7.520.1430] - 2026-12-08
+
+### What's New
+- **Rhythm Themes**: seasonal Doom and Winter packs that restyle the app, chosen automatically or manually from Settings → Theme → Display Mode.
+- **Redesigned players**: refreshed Rhythm and Expressive controls, cleaner queue dialogs, artwork-aware colors, a beat-reactive backdrop, and your choice of artwork swipe.
+- **Seek intervals**: pick your own skip duration and use quick seek in the Expressive player ([#470](https://github.com/cromaguy/Rhythm/pull/470)).
+- **ReRhythm recap**: a shareable story of your listening stats, plus a new song share sheet ([#611](https://github.com/cromaguy/Rhythm/issues/611)).
+- **Guided tour**: onboarding now adapts to the settings you choose.
+- **Library layout**: default landing tab, per-tab grid sizes, Explorer and album sorting, and icon-only navigation ([#609](https://github.com/cromaguy/Rhythm/pull/609), [#721](https://github.com/cromaguy/Rhythm/pull/721), [#682](https://github.com/cromaguy/Rhythm/pull/682), [#702](https://github.com/cromaguy/Rhythm/pull/702)).
+- **Library scan**: start a full scan on demand, or use the new quick scan ([#709](https://github.com/cromaguy/Rhythm/pull/709)).
+- **Opt-in playback**: infinite shuffle and auto-play on launch ([#680](https://github.com/cromaguy/Rhythm/pull/680), [#716](https://github.com/cromaguy/Rhythm/pull/716)).
+- **Audio bookmarks**: save and jump back to any point in a track.
+- **Settings search**: find a setting and toggle it without opening the screen.
+- **Queue widget**: queue music from the home screen, with drag-select and swipe-to-queue.
+- **External playback**: choose isolated previews or direct queue playback.
+- **Native audio**: bit-perfect USB output, ALAC/AIFF, DSD up to DSD512, and USB DAC detection.
+- **DSP**: 20-band AutoEQ, FFT convolution, a PostAmp limiter, and live signal path.
+- **AutoMix and haptics**: smoother transitions that avoid vocal clashes, plus music-synced vibration.
+- **Discord Rich Presence**: opt-in now-playing status.
+- **Backups**: verified modular backups, multi-format playlists, and two-way M3U8 sync.
+- **Unified library**: fast search, background server downloads, a duplicate finder, and listening stats.
+- **Lyrics**: TTML and embedded lyrics, karaoke view, background harmonies, more highlight styles, and share cards.
+- **Android 17**: local network permission is requested automatically for streaming servers.
+- **Fixes**: steadier crossfades and lyric timing, USB DAC and equalizer fixes, fewer service leaks, and encrypted server credentials.
+- **Performance**: faster library scans and smoother player sheets.
+- **Translations**: updated community translations.
+
 ## [5.6.506.1360] - 2026-11-24
 
 ### Added

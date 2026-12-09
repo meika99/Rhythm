@@ -10,8 +10,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,10 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -59,13 +53,64 @@ import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import chromahub.rhythm.app.ui.theme.PlayerProgressColor
-import chromahub.rhythm.app.util.HapticUtils
-import chromahub.rhythm.app.util.HapticType
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun WaveSlider(
     value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    onValueChangeFinished: (() -> Unit)? = null,
+    onValueCommit: ((Float) -> Unit)? = null,
+    activeTrackColor: Color = PlayerProgressColor,
+    inactiveTrackColor: Color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant,
+    thumbColor: Color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+    isPlaying: Boolean = true,
+    strokeWidth: Dp = 5.dp,
+    thumbRadius: Dp = 8.dp,
+    trackEdgePadding: Dp = thumbRadius,
+    wavelength: Dp = WavyProgressIndicatorDefaults.LinearDeterminateWavelength,
+    waveSpeed: Dp = WavyProgressIndicatorDefaults.LinearDeterminateWavelength / 2f,
+    waveAmplitudeWhenPlaying: Dp = 4.dp,
+    thumbLineHeightWhenInteracting: Dp = 24.dp,
+    semanticsLabel: String? = null,
+    semanticsProgressStep: Float = 0.01f
+) {
+    WaveSlider(
+        valueProvider = { value },
+        onValueChange = onValueChange,
+        modifier = modifier,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        valueRange = valueRange,
+        onValueChangeFinished = onValueChangeFinished,
+        onValueCommit = onValueCommit,
+        activeTrackColor = activeTrackColor,
+        inactiveTrackColor = inactiveTrackColor,
+        thumbColor = thumbColor,
+        isPlaying = isPlaying,
+        strokeWidth = strokeWidth,
+        thumbRadius = thumbRadius,
+        trackEdgePadding = trackEdgePadding,
+        wavelength = wavelength,
+        waveSpeed = waveSpeed,
+        waveAmplitudeWhenPlaying = waveAmplitudeWhenPlaying,
+        thumbLineHeightWhenInteracting = thumbLineHeightWhenInteracting,
+        semanticsLabel = semanticsLabel,
+        semanticsProgressStep = semanticsProgressStep
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun WaveSlider(
+    valueProvider: () -> Float,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -90,8 +135,6 @@ fun WaveSlider(
     semanticsProgressStep: Float = 0.01f
 ) {
     val density = LocalDensity.current
-    val context = LocalContext.current
-    val hapticFeedback = LocalHapticFeedback.current
     val strokeWidthPx = with(density) { strokeWidth.toPx() }
     val thumbRadiusPx = with(density) { thumbRadius.toPx() }
     val trackEdgePaddingPx = with(density) { trackEdgePadding.coerceAtLeast(0.dp).toPx() }
@@ -99,21 +142,24 @@ fun WaveSlider(
 
     val stroke = remember(strokeWidthPx) { Stroke(width = strokeWidthPx, cap = StrokeCap.Round) }
 
-    val normalizedValue = if (valueRange.endInclusive == valueRange.start) 0f
-    else ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
+    val latestValueProvider by rememberUpdatedState(valueProvider)
+    fun normalize(raw: Float): Float =
+        if (valueRange.endInclusive == valueRange.start) 0f
+        else ((raw - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
 
     val safeSemanticsStep = semanticsProgressStep.coerceIn(0.005f, 0.25f)
-    val semanticNormalizedValue = remember(normalizedValue, safeSemanticsStep) {
-        ((normalizedValue / safeSemanticsStep).roundToInt() * safeSemanticsStep).coerceIn(0f, 1f)
-    }
-    val semanticSliderValue = remember(semanticNormalizedValue, valueRange) {
-        valueRange.start + semanticNormalizedValue * (valueRange.endInclusive - valueRange.start)
+    val semanticSliderValue by remember(safeSemanticsStep, valueRange) {
+        derivedStateOf {
+            val normalized = normalize(latestValueProvider())
+            val quantized = ((normalized / safeSemanticsStep).roundToInt() * safeSemanticsStep).coerceIn(0f, 1f)
+            valueRange.start + quantized * (valueRange.endInclusive - valueRange.start)
+        }
     }
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
     val latestOnValueCommit by rememberUpdatedState(onValueCommit)
     var isPointerSeeking by remember { mutableStateOf(false) }
-    var lastHapticValue by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    var latestGestureValue by remember { mutableFloatStateOf(latestValueProvider()) }
     val isInteracting = isPointerSeeking
 
     val thumbInteractionFraction by animateFloatAsState(
@@ -127,38 +173,42 @@ fun WaveSlider(
         label = "amplitude"
     )
 
-    val renderedNormalizedProgress = remember { mutableFloatStateOf(normalizedValue) }
+    val renderedNormalizedProgress = remember { mutableFloatStateOf(normalize(latestValueProvider())) }
     var lastProgressUpdateNanos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(normalizedValue, isInteracting, enabled) {
-        val target = normalizedValue.coerceIn(0f, 1f)
-        if (!enabled || isInteracting) {
+    LaunchedEffect(isInteracting, enabled, valueRange) {
+        snapshotFlow { normalize(latestValueProvider()) }.collectLatest { target ->
+            if (isPointerSeeking) {
+                return@collectLatest
+            }
+            if (!enabled || isInteracting) {
+                renderedNormalizedProgress.floatValue = target
+                lastProgressUpdateNanos = System.nanoTime()
+                return@collectLatest
+            }
+
+            val nowNanos = System.nanoTime()
+            val intervalMs = if (lastProgressUpdateNanos == 0L) 180L
+            else ((nowNanos - lastProgressUpdateNanos) / 1_000_000L).coerceAtLeast(1L)
+            lastProgressUpdateNanos = nowNanos
+
+            val start = renderedNormalizedProgress.floatValue
+            if (abs(start - target) <= 0.0001f) {
+                renderedNormalizedProgress.floatValue = target
+                return@collectLatest
+            }
+
+            val durationNanos = (intervalMs * 900_000L).coerceAtLeast(1_000_000L)
+            var startFrameNanos = 0L
+            while (isActive) {
+                val frameNanos = withFrameNanos { it }
+                if (startFrameNanos == 0L) startFrameNanos = frameNanos
+                val elapsedNanos = (frameNanos - startFrameNanos).coerceAtLeast(0L)
+                val fraction = (elapsedNanos.toDouble() / durationNanos.toDouble()).toFloat().coerceIn(0f, 1f)
+                renderedNormalizedProgress.floatValue = start + (target - start) * fraction
+                if (fraction >= 1f) break
+            }
             renderedNormalizedProgress.floatValue = target
-            lastProgressUpdateNanos = System.nanoTime()
-            return@LaunchedEffect
         }
-
-        val nowNanos = System.nanoTime()
-        val intervalMs = if (lastProgressUpdateNanos == 0L) 180L
-        else ((nowNanos - lastProgressUpdateNanos) / 1_000_000L).coerceAtLeast(1L)
-        lastProgressUpdateNanos = nowNanos
-
-        val start = renderedNormalizedProgress.floatValue
-        if (abs(start - target) <= 0.0001f) {
-            renderedNormalizedProgress.floatValue = target
-            return@LaunchedEffect
-        }
-
-        val durationNanos = (intervalMs * 900_000L).coerceAtLeast(1_000_000L)
-        var startFrameNanos = 0L
-        while (isActive) {
-            val frameNanos = withFrameNanos { it }
-            if (startFrameNanos == 0L) startFrameNanos = frameNanos
-            val elapsedNanos = (frameNanos - startFrameNanos).coerceAtLeast(0L)
-            val fraction = (elapsedNanos.toDouble() / durationNanos.toDouble()).toFloat().coerceIn(0f, 1f)
-            renderedNormalizedProgress.floatValue = start + (target - start) * fraction
-            if (fraction >= 1f) break
-        }
-        renderedNormalizedProgress.floatValue = target
     }
 
     val containerHeight = max(WavyProgressIndicatorDefaults.LinearContainerHeight, max(thumbRadius * 2, thumbLineHeightWhenInteracting))
@@ -228,59 +278,20 @@ fun WaveSlider(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(enabled, valueRange, trackEdgePaddingPx) {
-                    if (!enabled) return@pointerInput
-
-                    fun valueForX(rawX: Float): Float {
-                        val edgePadding = trackEdgePaddingPx.coerceIn(0f, size.width / 2f)
-                        val trackStart = edgePadding
-                        val trackEnd = size.width - edgePadding
-                        val trackWidth = (trackEnd - trackStart).coerceAtLeast(1f)
-                        val normalized = ((rawX - trackStart) / trackWidth).coerceIn(0f, 1f)
-                        return valueRange.start + normalized * (valueRange.endInclusive - valueRange.start)
+                .horizontalSliderScrubbing(
+                    enabled = enabled,
+                    edgePaddingPx = trackEdgePaddingPx,
+                    valueRange = valueRange,
+                    onPointerSeekingChange = { isPointerSeeking = it },
+                    onNormalizedProgress = { renderedNormalizedProgress.floatValue = it },
+                    onValueChange = { mapped ->
+                        latestGestureValue = mapped
+                        latestOnValueChange(mapped)
+                    },
+                    onValueChangeFinished = {
+                        latestOnValueCommit?.invoke(latestGestureValue) ?: latestOnValueChangeFinished?.invoke()
                     }
-
-                    awaitEachGesture {
-                        try {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            isPointerSeeking = true
-                            down.consume()
-                            var latestGestureValue = valueForX(down.position.x)
-                            latestOnValueChange(latestGestureValue)
-                            lastHapticValue = latestGestureValue.roundToInt()
-                            HapticUtils.performHapticFeedback(context, hapticFeedback, HapticType.LIGHT)
-
-                            var pointerId = down.id
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == pointerId }
-                                    ?: event.changes.firstOrNull { it.pressed }
-                                    ?: break
-
-                                pointerId = change.id
-                                if (!change.pressed) {
-                                    change.consume()
-                                    break
-                                }
-
-                                if (change.position != change.previousPosition) {
-                                    change.consume()
-                                    latestGestureValue = valueForX(change.position.x)
-                                    latestOnValueChange(latestGestureValue)
-                                    val newTick = latestGestureValue.roundToInt()
-                                    if (newTick != lastHapticValue) {
-                                        HapticUtils.performHapticFeedback(context, hapticFeedback, HapticType.LIGHT)
-                                        lastHapticValue = newTick
-                                    }
-                                }
-                            }
-
-                            latestOnValueCommit?.invoke(latestGestureValue) ?: latestOnValueChangeFinished?.invoke()
-                        } finally {
-                            isPointerSeeking = false
-                        }
-                    }
-                }
+                )
         )
     }
 }

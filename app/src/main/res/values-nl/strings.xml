@@ -35,7 +35,6 @@
     <string name="settings_rhythm_pulse_notifications">Rhythm Tipsmeldingen</string>
     <string name="settings_rhythm_pulse_notifications_desc">Ontvang vriendelijke herinneringen en luistertips.</string>
     <string name="settings_rhythm_pulse_interval">Tips-interval</string>
-    <string name="settings_rhythm_pulse_interval_dialog_title">Rhythm Fooi-interval</string>
     <!-- Settings - Queue & Playback -->
     <!-- Settings - Queue -->
     <string name="settings_queue">Wachtrij</string>
@@ -393,7 +392,7 @@
     <string name="player_loading_lyrics">Songtekst laden…</string>
     <string name="player_queue">Wachtrij</string>
     <string name="player_speed_label">Snelheid</string>
-    <string name="player_pitch_label">Hoogte</string>
+    <string name="player_pitch_label">Toonhoogte</string>
     <string name="sync_with_speed">Synchroniseren met snelheid</string>
     <!-- SearchScreen -->
     <string name="search_view_all_songs">Bekijk alle nummers</string>
@@ -469,12 +468,6 @@
     <string name="onboarding_rhythm_guard_age_hint">Leeftijdsprofiel helpt Rhythm Guard om veiligere luisterlimieten aan te bevelen.</string>
     <string name="onboarding_rhythm_guard_tip_1">De automatische modus past veiligere standaardinstellingen toe met minimale instellingen.</string>
     <string name="onboarding_rhythm_guard_tip_3">De handmatige modus geeft u volledige controle over waarschuwingen en drempels.</string>
-    <string name="onboarding_full_tour_prompt_title">Volledige installatierondleiding voortzetten?</string>
-    <string name="onboarding_full_tour_prompt_desc">De kerninstallatie is voltooid. Ga door voor geavanceerde aanpassingen, of rond het nu af en verken de rest later via Instellingen.</string>
-    <string name="onboarding_full_tour_prompt_tip_1">De volledige rondleiding omvat opties voor afspelen, thema\'s, gebaren en mediascans.</string>
-    <string name="onboarding_full_tour_prompt_tip_3">Niets hier is permanent. Alle keuzes kunnen later worden gewijzigd.</string>
-    <string name="onboarding_continue_full_tour">Ga door met de volledige rondleiding</string>
-    <string name="onboarding_finish_now">Voltooi de installatie nu</string>
     <string name="onboarding_step_progress">%1$d van %2$d</string>
     <string name="onboarding_media_scan_title">Filter uw muziekbibliotheek</string>
     <string name="onboarding_media_scan_desc">Bepaal welke audiobestanden in uw bibliotheek verschijnen. Gebruik de Blacklist-modus om ongewenste bestanden (beltonen, meldingen) te verbergen, of de Whitelist-modus om alleen specifieke muziekmappen weer te geven.</string>
@@ -483,10 +476,6 @@
     <string name="onboarding_media_scan_whitelist">Witte lijstmodus: toon alleen nummers uit geselecteerde mappen</string>
     <string name="onboarding_complete_title">Je bent helemaal klaar!</string>
     <string name="onboarding_complete_desc">Rhythm is klaar om te spelen! Uw muziekbibliotheek wordt op de achtergrond gescand. Dit is wat er is geconfigureerd:</string>
-    <string name="onboarding_whats_next">Wat is het volgende?</string>
-    <string name="onboarding_next_browse">Blader door je nummers, albums en artiesten</string>
-    <string name="onboarding_next_create">Maak je eerste afspeellijst</string>
-    <string name="onboarding_next_finetune">Stem het geluid nauwkeurig af met de equalizer</string>
     <string name="onboarding_settings_change">Alle instellingen kunnen op elk moment worden gewijzigd in Instellingen</string>
     <!-- Onboarding Navigation -->
     <string name="onboarding_back">Terug</string>
@@ -556,13 +545,6 @@
     <string name="option_library">Bibliotheek</string>
     <!-- Onboarding Media Scan -->
     <string name="onboarding_how_it_works">Hoe het werkt</string>
-    <!-- Onboarding Setup Complete -->
-    <string name="onboarding_library_configured">Bibliotheek geconfigureerd</string>
-    <string name="onboarding_library_configured_desc">De organisatievoorkeuren voor uw muziekbibliotheek zijn ingesteld</string>
-    <string name="onboarding_theme_applied">Thema toegepast</string>
-    <string name="onboarding_theme_applied_desc">Je aangepaste thema- en uiterlijkinstellingen zijn klaar</string>
-    <string name="onboarding_backup_options">Back-upopties</string>
-    <string name="onboarding_backup_options_desc">Instellingen voor automatische back-up en herstel geconfigureerd</string>
     <!-- Onboarding Update Status UI -->
     <string name="onboarding_in_progress">In uitvoering</string>
     <string name="onboarding_dismiss">Ontslaan</string>
@@ -615,16 +597,7 @@
     <string name="miniplayer_swipe_right_hint">← Vorige</string>
     <string name="miniplayer_no_song">Er wordt geen nummer afgespeeld</string>
     <string name="badge_live">LIVE</string>
-    <!-- Festive Greetings -->
     <!-- Settings -->
-    <string name="settings_tip_theme">Pas je thema aan met kleuren, lettertypen en feestelijke effecten</string>
-    <string name="settings_tip_gestures">Bedien het afspelen sneller met intuïtieve swipes en tikken, geen extra menu\'s nodig.</string>
-    <string name="settings_tip_gestures_swipe">Veeg omhoog over de minispeler om de volledige speler te openen en veeg vervolgens omlaag om te sluiten als je klaar bent.</string>
-    <string name="settings_tip_gestures_artwork">Veeg over de illustraties om van nummer te wisselen en dubbeltik op albumhoezen om snel af te spelen of te pauzeren.</string>
-    <string name="settings_tip_media_scan">Gebruik mediascan om ongewenste bestanden uit uw bibliotheek te verbergen</string>
-    <string name="settings_tip_rhythm_guard_off">Bescherm uw gehoor door Rhythm Guard in te schakelen</string>
-    <string name="settings_tip_rhythm_guard_auto">Rhythm Guard beheert automatisch de veilige luisterlimieten</string>
-    <string name="settings_tip_rhythm_guard_manual">Je beheert handmatig Rhythm Guard-limieten</string>
     <string name="settings_default_screen">Standaard landingsscherm</string>
     <string name="settings_default_screen_desc">Kies je startscherm</string>
     <string name="settings_home_desc">Ontdek nieuwe muziek en aanbevelingen</string>
@@ -636,8 +609,8 @@
     <string name="cache_max_size_desc">Stel de maximale grootte in voor gegevens in de cache</string>
     <string name="cache_about">Over cache</string>
     <string name="cache_size_limit">Limiet cachegrootte</string>
-    <string name="cache_auto_trim">Automatisch trimmen op 90%</string>
-    <string name="cache_auto_trim_desc">De cache wordt automatisch bijgesneden wanneer het gebruik 90%% van de limiet bereikt</string>
+    <string name="cache_auto_trim" formatted="false">Automatisch trimmen op 90%</string>
+    <string name="cache_auto_trim_desc" formatted="false">De cache wordt automatisch bijgesneden wanneer het gebruik 90% van de limiet bereikt</string>
     <!-- Lyrics -->
     <string name="lyrics_source_priority">Prioriteit van de songtekstbron</string>
     <string name="lyrics_choose_source">Kies waar je naar songteksten wilt zoeken</string>
@@ -678,12 +651,8 @@
     <!-- Components: Licenses -->
     <string name="licenses_title">Open Source-licenties</string>
     <string name="licenses_desc">Gebouwd met geweldige open source-projecten</string>
-    <string name="licenses_apache">Open Source-licenties</string>
     <string name="licenses_attribution">Deze app heeft een licentie onder GPL-3.0. Bibliotheken zijn gelicentieerd onder Apache 2.0 of compatibele licenties</string>
     <!-- Components: Player Chip Order -->
-    <string name="player_chip_order_title">Spelerchipvolgorde</string>
-    <string name="player_chip_order_desc">Spelerchips aanpassen</string>
-    <string name="player_chip_order_saved">Spelerchipvolgorde en zichtbaarheid opgeslagen</string>
     <!-- Components: Library Tab Order -->
     <string name="library_tab_order_title">Volgorde van bibliotheektabbladen</string>
     <string name="library_tab_order_desc">Herschik en schakel de zichtbaarheid in</string>
@@ -909,11 +878,6 @@
     <string name="cd_create_playlist">Maak een afspeellijst</string>
     <string name="cd_song_info">Nummerinformatie</string>
     <string name="cd_no_song_playing">Er wordt geen nummer afgespeeld</string>
-    <string name="cd_show_actions">Acties weergeven</string>
-    <string name="cd_toggle_favorite">Schakel favoriet in</string>
-    <string name="cd_show_album">Album weergeven</string>
-    <string name="cd_show_artist">Toon artiest</string>
-    <string name="cd_reorder_chips">Chips opnieuw ordenen</string>
     <string name="cd_search">Zoeken</string>
     <string name="cd_view_all">Bekijk alles</string>
     <string name="cd_rhythm_splash">Rhythm</string>
@@ -1227,8 +1191,6 @@
     <string name="player_chip_equalizer">Equalizer</string>
     <string name="player_chip_album">Album</string>
     <string name="player_chip_artist">Artiest</string>
-    <string name="player_chip_one_visible">Er moet minimaal één chip zichtbaar zijn</string>
-    <string name="player_chip_order_reset">Terugzetten naar standaardvolgorde en zichtbaarheid</string>
     <!-- AutoEQ & Device Configuration -->
     <string name="autoeq_manage">Beheer AutoEQ</string>
     <string name="autoeq_configure_desc">Configureer uw audioapparaten met geoptimaliseerde AutoEQ-profielen voor de beste luisterervaring.</string>
@@ -1300,32 +1262,21 @@
     <!-- Additional PlaceholderScreens UI Strings -->
     <string name="settings_about_lyrics_sources">Over songtekstbronnen</string>
     <string name="settings_about_multi_artist">Over parseren door meerdere artiesten</string>
-    <string name="settings_adjust_snowflake_size">Pas de sneeuwvlokgrootte aan (kleiner formaat = meer sneeuwvlokken)</string>
-    <string name="settings_adjust_festive_decorations">Pas het aantal weergegeven feestelijke decoraties aan</string>
     <string name="settings_adjust_artwork_corners">Past de ronding van de hoeken van albumhoezen aan</string>
     <string name="settings_always_start_collapsed">Begin altijd samengevouwen</string>
     <string name="settings_artwork">Kunstwerken</string>
     <string name="settings_bass_boost">Basversterking</string>
     <string name="settings_carousel_style">Carrouselstijl</string>
-    <string name="settings_choose_festive_theme">Kies een feestelijk thema</string>
     <string name="settings_choose_header_content">Kies wat je in de koptekst wilt weergeven</string>
     <string name="settings_configure_delimiters">Scheidingstekens configureren</string>
     <string name="settings_customize_home_layout">Pas de indeling van het startscherm aan</string>
     <string name="settings_customize_miniplayer">Pas de compacte speler aan die onderaan je scherm verschijnt.</string>
-    <string name="settings_decoration_elements">Decoratie-elementen</string>
-    <string name="settings_decoration_intensity">Decoratie-intensiteit</string>
     <string name="settings_disable_unused_gestures">Schakel ongebruikte gebaren uit voor een snellere reactie</string>
     <string name="settings_disable_unused_sections">Schakel ongebruikte secties uit voor sneller laden</string>
     <string name="settings_discover_carousel">Ontdek Carrousel</string>
     <string name="settings_discover_carousel_info">Ontdek carrouselshowcases met aanbevolen albums</string>
     <string name="settings_display_options">Weergaveopties</string>
     <string name="settings_examples">Voorbeelden</string>
-    <string name="settings_intensity">Intensiteit</string>
-    <string name="settings_more_festivals">In toekomstige updates zullen meer festivals worden toegevoegd</string>
-    <string name="settings_select_festival">Selecteer Festival</string>
-    <string name="settings_snowflake_display_area">Sneeuwvlokweergavegebied</string>
-    <string name="settings_snowflake_size">Sneeuwvlokgrootte</string>
-    <string name="settings_toggle_decoration_elements">Schakel individuele decoratie-elementen op positie in</string>
     <string name="settings_multi_artist_parsing_info">Indien ingeschakeld, splitst Rhythm automatisch artiestentags die meerdere artiesten bevatten. Dit is handig voor nummers die zijn gedownload met yt-dlp of andere tools die scheidingstekens zoals \'/\' gebruiken om artiesten te scheiden.\n\nBackslash (\\) kan worden gebruikt om scheidingstekens te ontwijken.</string>
     <!-- Format Strings with Placeholders -->
     <string name="settings_cache_size_2gb">2 GB</string>
@@ -1525,12 +1476,6 @@
     <string name="settings_tablet_layout">Tabletindeling op telefoon</string>
     <string name="settings_tablet_layout_desc">Gebruik een minispeler in tabletstijl op telefoons</string>
     <!-- Player Customization -->
-    <string name="settings_chip_order">Chipvolgorde en zichtbaarheid</string>
-    <string name="settings_chip_order_desc">Pas de actiefiches van spelers aan en herschik ze</string>
-    <string name="settings_artwork_overlay">Illustratie-overlay</string>
-    <string name="settings_artwork_overlay_desc">Overlay op albumillustraties weergeven</string>
-    <string name="settings_song_info_artwork">Liedinformatie over artwork</string>
-    <string name="settings_song_info_artwork_desc">Toon titel en artiest-overlay op albumhoezen</string>
     <string name="settings_audio_quality_badges">Badges voor audiokwaliteit</string>
     <string name="settings_audio_quality_badges_desc">Codec- en bitrate-informatie weergeven</string>
     <string name="settings_show_lyrics_player">Songteksten weergeven</string>
@@ -1569,26 +1514,9 @@
     <string name="settings_import_custom_font">Aangepast lettertype importeren</string>
     <string name="settings_font_imported_name">Geïmporteerd: %1$s</string>
     <string name="settings_import_font_desc">Importeer uw eigen lettertypebestand (.ttf, .otf)</string>
-    <string name="settings_festive_themes">Feestelijke thema\'s</string>
-    <string name="settings_enable_festive">Feestelijk thema inschakelen</string>
-    <string name="settings_enable_festive_desc">Toon feestelijke decoraties in de hele app</string>
-    <string name="settings_auto_detect_holidays">Vakanties automatisch detecteren</string>
-    <string name="settings_auto_detect_holidays_desc">Laat decoraties voor feestdagen automatisch zien</string>
     <string name="settings_theme_system">Systeem</string>
     <string name="settings_theme_light">Licht</string>
     <string name="settings_theme_dark">Donker</string>
-    <string name="settings_festival_christmas">Kerstmis</string>
-    <string name="settings_festival_new_year">Nieuwjaar</string>
-    <string name="settings_area_full">Vol</string>
-    <string name="settings_area_top_third">Bovenste ⅓</string>
-    <string name="settings_snowfall">Sneeuwval</string>
-    <string name="settings_snowfall_desc">Geanimeerde vallende sneeuwvlokken</string>
-    <string name="settings_top_lights">Bovenlichten</string>
-    <string name="settings_top_lights_desc">Kerstverlichting bovenaan</string>
-    <string name="settings_side_garland">Zijslinger</string>
-    <string name="settings_side_garland_desc">Versieringen aan de zijkanten</string>
-    <string name="settings_snow_pile">Sneeuwstapel</string>
-    <string name="settings_snow_pile_desc">Sneeuw op de bodem</string>
     <!-- Crash Log History -->
     <string name="settings_crash_log_details">Details crashlogboek</string>
     <string name="settings_log_copied">Logboek gekopieerd naar klembord</string>
@@ -1605,7 +1533,6 @@
     <!-- Expressive Shapes -->
     <string name="settings_shapes_album_art">Albumhoezen</string>
     <string name="settings_shapes_player_controls">Spelerbediening</string>
-    <string name="settings_shapes_mini_player">Minispeler</string>
     <!-- Lyrics Source -->
 
     <!-- API Management / Integrations -->
@@ -1639,10 +1566,6 @@
     <string name="settings_queue_hours_format">Gebruik uren in tijdnotatie</string>
     <string name="settings_queue_hours_format_desc">Uren in tijdformaat</string>
     <!-- Experimental Features Search Strings -->
-    <string name="settings_exp_festive_theme">Feestelijk thema</string>
-    <string name="settings_exp_festive_theme_desc">Feestelijke versieringen</string>
-    <string name="settings_exp_auto_detect_holidays">Vakanties automatisch detecteren</string>
-    <string name="settings_exp_auto_detect_holidays_desc">Vakantiethema\'s automatisch weergeven</string>
     <string name="settings_exp_ignore_mediastore">Songhoezen weergeven in plaats van albumhoezen</string>
     <string name="settings_exp_ignore_mediastore_desc">Geef de voorkeur aan ingebedde illustraties van elk nummer</string>
     <string name="settings_exp_codec_monitoring">Codec-bewaking</string>
@@ -1720,8 +1643,6 @@
     <string name="settings_theme_import_font">Aangepast lettertype importeren</string>
     <string name="settings_theme_import_font_desc">Importeer uw eigen lettertypebestand (.ttf, .otf)</string>
     <!-- Player Customization Search Strings -->
-    <string name="settings_player_chip_order">Chipvolgorde en zichtbaarheid</string>
-    <string name="settings_player_chip_order_desc">Pas de actiefiches van spelers aan en herschik ze</string>
     <string name="settings_lyrics_show_translation">Vertaling tonen</string>
     <string name="settings_lyrics_show_translation_desc">Geef vertaalde songteksten weer, indien beschikbaar</string>
     <string name="settings_lyrics_show_romanization">Toon romanisering</string>
@@ -1769,7 +1690,6 @@
     <string name="exp_cellular_streaming">Mobiele streaming toestaan</string>
     <string name="exp_codec_monitoring">Codec-bewaking</string>
     <string name="exp_codec_monitoring_desc">Audiocodec- en formaatinformatie registreren voor foutopsporing</string>
-    <string name="exp_developer_debugging">Ontwikkelaar en foutopsporing</string>
     <string name="exp_test_crash">Testcrash</string>
     <string name="exp_test_crash_desc">Crash de app met geweld om de afhandeling en rapportage van crashes te testen</string>
     <string name="exp_force_player_compact_mode">Forceer speler-compactmodus</string>
@@ -1791,9 +1711,6 @@
     <string name="settings_home_screen">Thuis</string>
     <string name="settings_lyrics_source">Teksten</string>
     <string name="settings_theme">Thema</string>
-    <string name="theme_auto_detect">Vakanties automatisch detecteren</string>
-    <string name="theme_enable_festive">Feestelijk thema inschakelen</string>
-    <string name="theme_festive_settings">Feestelijke thema-instellingen</string>
     <string name="theme_font_import_failed">Kan lettertypebestand niet importeren</string>
     <string name="theme_font_imported">Lettertype succesvol geïmporteerd</string>
     <string name="theme_font_invalid">Ongeldig lettertypebestandsformaat</string>
@@ -1805,7 +1722,6 @@
     <string name="externalplaybackactivity_unable_to_open_audio">Kan het audiobestand niet openen</string>
     <string name="externalplaybackactivity_unsupported_or_unreadable_audio">Niet-ondersteund of onleesbaar audiobestand</string>
     <string name="externalplaybackactivity_failed_to_play_audio">Kan audiobestand niet afspelen</string>
-    <string name="externalplaybackactivity_open_rhythm">OpenenRhythm</string>
     <string name="mainactivity_error_opening_file">Fout bij openen van bestand</string>
     <string name="mainactivity_unsupported_file_format">Niet-ondersteund bestandsformaat</string>
     <string name="mainactivity_failed_to_initialize_media">Kan de mediaspeler niet initialiseren</string>
@@ -1837,7 +1753,6 @@
     <string name="multiselectionbottomsheet_go_to_artist">Ga naar artiest</string>
     <string name="multiselectionbottomsheet_edit_tags">Tags bewerken</string>
     <string name="multiselectionbottomsheet_multiselection">Multiselectie</string>
-    <string name="playlistsongoptionsbottomsheet_song_options">Nummeropties</string>
     <string name="animatedplaybackcontrols_previous">Vorige</string>
     <string name="homesectionorderbottomsheet_fixed_position">Vaste positie</string>
     <string name="homesectionorderbottomsheet_section_order_and_visibility">Sectievolgorde en zichtbaarheid worden teruggezet naar de standaardwaarde</string>
@@ -1877,7 +1792,6 @@
     <string name="onboardingscreen_enter_server_password">Voer het serverwachtwoord in</string>
     <string name="onboardingscreen_successfully_connected">Succesvol verbonden!</string>
     <string name="onboardingscreen_connecting">Verbinden…</string>
-    <string name="onboardingscreen_connect_verify">Verbinden en verifiëren</string>
     <string name="splashscreen_go">Go</string>
     <string name="musicviewmodel_failed_to_add_to">Kan niet aan wachtrij worden toegevoegd: speler is niet geïnitialiseerd</string>
     <string name="musicviewmodel_failed_to_play_next">Kan niet verder spelen: Speler is niet geïnitialiseerd</string>
@@ -1988,9 +1902,6 @@
     <string name="expressiveshapessettingsscreen_choose_a_preset">Kies een voorinstelling</string>
     <string name="expressiveshapessettingsscreen_select_a_theme_for">Selecteer een thema voor alle componenten</string>
     <string name="expressiveshapessettingsscreen_choose_an_expressive_shape">Kies een expressieve vorm</string>
-    <string name="festivesettingsscreen_festive_theme_type">Feestelijk thematype</string>
-    <string name="festivesettingsscreen_about_festive_themes">Over feestelijke thema\'s</string>
-    <string name="festivesettingsscreen_festive_decorations_add_a">Feestelijke decoraties voegen een feestelijk tintje toe aan je muziekervaring. Wanneer automatische detectie is ingeschakeld, verschijnen decoraties automatisch tijdens feestdagen zoals Kerstmis (15–31 december).</string>
     <string name="homescreencustomizationsettingsscreen_immersive_mode_is_active">Immersieve modus is actief. Alleen ondersteunde ontdekkingsbesturingselementen worden weergegeven.</string>
     <string name="homescreencustomizationsettingsscreen_album_count">Albumtelling</string>
     <string name="librarysettingsscreen_autofetch_artwork">Kunstwerk automatisch ophalen</string>
@@ -2019,10 +1930,7 @@
     <string name="rhythmguardsettingsscreen_library_data">Bibliotheekgegevens</string>
     <string name="rhythmguardsettingsscreen_stats_rhythm_guard">Statistieken en Rhythm bewaker</string>
     <string name="settingsscreen_audio_offload">Audio-offload</string>
-    <string name="settingsscreen_personalization">Personalisatie</string>
-    <string name="settingsscreen_library_focus">Bibliotheekfocus</string>
     <string name="settingsscreen_audio_equalizer">Audio-equalizer</string>
-    <string name="settingsscreen_library_settings">Bibliotheekinstellingen</string>
     <string name="settingssearch_settings_suggestions">Suggesties voor instellingen</string>
     <string name="updatessettingsscreen_simulating_update_installation_success">Update-installatie simuleren (succes!)</string>
     <string name="updatessettingsscreen_unable_to_open_release">Kan releasepagina niet openen</string>
@@ -2032,24 +1940,6 @@
     <string name="widgetsettingsscreen_widget_theme">Widgetthema</string>
     <string name="widgetsettingsscreen_applies_to_glance_widgets">Geldt alleen voor Glance widgets</string>
     <string name="widgetsettingsscreen_personalize_home_screen_widgets">Personaliseer startschermwidgets</string>
-    <string name="festivesplashgreeting_merry_christmas">Vrolijk kerstfeest!</string>
-    <string name="festivesplashgreeting_seasons_greetings">🎅 Seizoensgroeten 🎁</string>
-    <string name="festivesplashgreeting_happy_new_year">Gelukkig nieuwjaar!</string>
-    <string name="festivesplashgreeting_happy_halloween">Fijne Halloween!</string>
-    <string name="festivesplashgreeting_spooky_season">👻 Spookachtig seizoen 🦇</string>
-    <string name="festivesplashgreeting_happy_valentines">Fijne Valentijnsdag!</string>
-    <string name="festivesplashgreeting_love_is_in_the">💖 Er hangt liefde in de lucht 💗</string>
-    <string name="festivethemeexamples_custom_festive_theme">Aangepast feestelijk thema</string>
-    <string name="festivethemeexamples_autodetected_theme">Automatisch gedetecteerd thema</string>
-    <string name="festivethemeexamples_adjust_snowfall">Sneeuwval aanpassen</string>
-    <string name="festivethemeexamples_medium">Gemiddeld</string>
-    <string name="festivethemeexamples_heavy">Zwaar</string>
-    <string name="festivethemeexamples_performance_mode">⚡ Prestatiemodus</string>
-    <string name="festivethemeexamples_optimized_for_lowerend_devices">Geoptimaliseerd voor apparaten uit het lagere segment</string>
-    <string name="festivethemeexamples_select_theme">Selecteer Thema</string>
-    <string name="festivethemeexamples_christmas">🎄Kerstmis</string>
-    <string name="festivethemeexamples_new_year">🎉 Nieuwjaar</string>
-    <string name="festivethemeexamples_using_app_settings">App-instellingen gebruiken</string>
     <string name="playback_paused_zero_volume">Het afspelen is gepauzeerd omdat het volume nul bereikte. Verhoog het volume om het luisteren te hervatten.</string>
     <string name="zero_volume_raise_volume">Verhoog het volume</string>
     <!-- New UI strings for translation -->
@@ -2104,43 +1994,6 @@
     <string name="settings_suggestions">Suggesties voor instellingen</string>
     <string name="settings_suggestions_desc">Toon contextuele suggesties bovenaan</string>
     <string name="settings_performance_desc_optimized">Optimaliseer haptiek, decodering, selectiekader en het ophalen van illustraties om vertraging te verminderen</string>
-    <string name="moment_morning">vanmorgen</string>
-    <string name="moment_afternoon">vanmiddag</string>
-    <string name="moment_evening">vanavond</string>
-    <string name="moment_night">vanavond</string>
-    <string name="pulse_fresh">Frisse sessie-energie</string>
-    <string name="pulse_steady">Stabiele groef</string>
-    <string name="pulse_heavy">Zwaar luisteren</string>
-    <string name="pulse_marathon">Marathonmodus</string>
-    <!-- Settings Tips Details -->
-    <string name="settings_tip_theme_desc_1">Verfris je muziekspeler met levendig AMOLED-zwart en prachtige pastelkleuren.</string>
-    <string name="settings_tip_theme_desc_2">Maak Rhythm echt van u door het accent van de app af te stemmen op uw systeem.</string>
-    <string name="settings_tip_media_scan_desc_1">Vermijd ongewenste audiofragmenten. Definieer expliciet welke mappen we moeten scannen op muziek.</string>
-    <string name="settings_tip_media_scan_desc_2">Houd spraaknotities en beltonen uit uw afspeellijsten met behulp van focusmappen.</string>
-    <string name="settings_tip_sleep_timer_desc_1">Val in slaap terwijl je muziek speelt. Wij pauzeren het automatisch.</string>
-    <string name="settings_tip_sleep_timer_desc_2">Stel een automatische slaaptimer in voordat je naar bed gaat, zodat het afspelen perfect stopt.</string>
-    <string name="settings_tip_equalizer_desc_1">Verbeter uw ervaring. Versterk de bas en pas de frequenties aan met de Equalizer.</string>
-    <string name="settings_tip_equalizer_desc_2">Stem het geluid veilig af op je hoofdtelefoon met onze geavanceerde audio-effecten.</string>
-    <string name="settings_tip_backup_active_desc_1">Automatische back-up is actief. Controleer uw back-upsecties, zodat herstelprocessen schoon blijven.</string>
-    <string name="settings_tip_backup_active_desc_2">Beveiliging ingeschakeld: schema ziet er goed uit. Voer een handmatige back-up uit vóór grote bewerkingen.</string>
-    <string name="settings_tip_backup_inactive_desc_1">Automatische back-up is uitgeschakeld. Schakel het in om afspeellijsten en Rhythm Guard-statistieken te beschermen.</string>
-    <string name="settings_tip_backup_inactive_desc_2">Nog geen vangnet. Schakel back-ups in om te voorkomen dat u uw instellingen kwijtraakt.</string>
-    <string name="settings_tip_updates_active_desc_1">Updates zijn ingeschakeld. Houd ze ingeschakeld voor oplossingen en prestatieverbeteringen.</string>
-    <string name="settings_tip_updates_active_desc_2">U bent ingesteld om updates te ontvangen. Controleer kanaalvoorkeuren op stabiliteit versus versheid.</string>
-    <string name="settings_tip_updates_inactive_desc_1">Updates zijn uitgeschakeld. Schakel ze opnieuw in om beschermd en actueel te blijven.</string>
-    <string name="settings_tip_updates_inactive_desc_2">Je bent vastgemaakt aan de huidige build. Schakel updates weer in als u klaar bent.</string>
-    <string name="settings_tip_queue_active_desc_1">Speler swipe-to-skip is actief. Stem wachtrijregels af voor vloeiendere overgangen.</string>
-    <string name="settings_tip_queue_active_desc_2">Gebaren overslaan is ingeschakeld. Stem het wachtrijgedrag af op uw luisterstroom.</string>
-    <string name="settings_tip_queue_inactive_desc_1">Vegen om over te slaan is uitgeschakeld. Wachtrijbedieningen kunnen helpen het afspelen efficiënt te houden.</string>
-    <string name="settings_tip_queue_inactive_desc_2">Geeft u de voorkeur aan expliciete controles? Verfijn het wachtrijgedrag voor voorspelbaar afspelen.</string>
-    <string name="settings_tip_controls_active_desc_1">Zoekknoppen zijn zichtbaar. Pas de bedieningselementen van de speler aan om rommel te verminderen.</string>
-    <string name="settings_tip_controls_active_desc_2">Speler met veel controle ingeschakeld. Pas de lay-out aan voor uw duimbereik.</string>
-    <string name="settings_tip_controls_inactive_desc_1">Minimale spelerbediening ingeschakeld. Voeg zoekknoppen toe als je precieze sprongen mist.</string>
-    <string name="settings_tip_controls_inactive_desc_2">Schone lay-out actief. Schakel de zoekbedieningen opnieuw in voor een fijnere afspeelafhandeling.</string>
-    <string name="settings_tip_miniplayer_active_desc_1">De voortgang van de minispeler is zichtbaar. Kies een stijl die bij uw thema past.</string>
-    <string name="settings_tip_miniplayer_active_desc_2">Voortgangsbalk is actief op de minispeler. Probeer vervolgens vorm- en hoekaanpassingen.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_1">De voortgang van de minispeler is verborgen. Schakel het in voor snelle bewustwording.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_2">De compacte modus is nu minimaal. Schakel voortgang in voor betere overzichten.</string>
     <!-- Lyrics Source Dialog -->
     <string name="lyrics_source_embedded_first">Eerst ingebed</string>
     <string name="lyrics_source_embedded_first_desc">Probeer metadata van audiobestanden → Online API\'s → .lrc-bestanden</string>
@@ -2492,7 +2345,6 @@
     <string name="nearby_server_discovery_scanning">Scannen naar servers in de buurt…</string>
     <string name="nearby_server_discovery_empty">Geen servers in de buurt gevonden. Zorg ervoor dat uw server actief is en verbonden is met hetzelfde Wi-Fi-netwerk.</string>
     <string name="nearby_server_discovery_rescan">Opnieuw scannen</string>
-    <string name="settings_metadata_editing">Metagegevens bewerken</string>
     <string name="settings_enable_album_editing">Albumbewerking inschakelen</string>
     <string name="settings_enable_album_editing_desc">Sta batchbewerking van metagegevens en illustraties voor hele albums toe.</string>
     <!-- F-Droid Update Warning -->

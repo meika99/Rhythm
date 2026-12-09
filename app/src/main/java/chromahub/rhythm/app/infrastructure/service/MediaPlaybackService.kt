@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.widget.Toast
+import androidx.core.app.ServiceCompat
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioMixerAttributes
@@ -19,6 +20,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -40,14 +42,20 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import chromahub.rhythm.app.RhythmApplication
 import chromahub.rhythm.app.activities.MainActivity
+import chromahub.rhythm.app.infrastructure.audio.usb.BitPerfectUsbAudioOutputProvider
+import chromahub.rhythm.app.infrastructure.audio.usb.UsbBitPerfectPolicy
+import chromahub.rhythm.app.infrastructure.audio.usb.UsbMixerCandidate
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.shared.data.model.Song
 import chromahub.rhythm.app.infrastructure.service.player.RhythmPlayerEngine
 import chromahub.rhythm.app.infrastructure.service.player.TransitionController
 import chromahub.rhythm.app.infrastructure.service.player.PreloadController
+import chromahub.rhythm.app.infrastructure.service.player.QueueTimelinePolicy
 import chromahub.rhythm.app.infrastructure.service.player.replaygain.ReplayGainCache
 import chromahub.rhythm.app.infrastructure.service.player.MissingLocalMediaClassifier
+import chromahub.rhythm.app.infrastructure.provider.RhythmAlbumArtProvider
 import chromahub.rhythm.app.infrastructure.service.util.RhythmBitmapLoader
 import chromahub.rhythm.app.core.device.HiFiCapabilityChecker
 import chromahub.rhythm.app.core.device.DeviceCapabilitiesProvider
@@ -71,15 +79,21 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import chromahub.rhythm.app.shared.data.repository.PlaybackStatsRepository
 import chromahub.rhythm.app.shared.data.repository.StatsTimeRange
+import chromahub.rhythm.app.infrastructure.service.coordinator.AudioEffectsCoordinator
+import chromahub.rhythm.app.infrastructure.service.coordinator.NotificationActionHelper
+import chromahub.rhythm.app.infrastructure.service.coordinator.RhythmGuardController
 import chromahub.rhythm.app.shared.presentation.screens.settings.rhythmGuardFormatDurationFromMinutes
 import chromahub.rhythm.app.activities.RhythmGuardTimeoutActivity
 import androidx.core.net.toUri
 import chromahub.rhythm.app.shared.data.model.PlaybackQualityInfo
 import chromahub.rhythm.app.util.AudioQualityDetector
 import chromahub.rhythm.app.util.ExternalEqualizerSession
+import chromahub.rhythm.app.util.diagnostics.SessionMarker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 @OptIn(UnstableApi::class)
 class MediaPlaybackService : MediaLibraryService(), Player.Listener {
@@ -96,10 +110,17 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     // Track current custom layout state to avoid unnecessary updates
     private var lastShuffleState: Boolean? = null
     private var lastRepeatMode: Int? = null
+    @Volatile
+    private var rhythmGuardInFlightElapsedMs: Long = 0L
+    @Volatile
+    private var rhythmGuardLastTickMs: Long = 0L
+    @Volatile
+    private var rhythmGuardTrackedMediaId: String? = null
     private var lastFavoriteState: Boolean? = null
     private var lastWidgetSnapshotKey: String? = null
     private var lastHandledPlayerTransitionMediaId: String? = null
     private var lastHandledControllerTransitionMediaId: String? = null
+    private var lastPreloadedQueueSnapshot: QueueTimelinePolicy.QueueStructureSnapshot? = null
     
     // Debounce custom layout updates to prevent flickering
     private var updateLayoutJob: Job? = null
@@ -118,13 +139,27 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var pausedByZeroVolume: Boolean = false
     
     // Audio effects (for equalizer integration)
+    @Volatile
     private var equalizer: android.media.audiofx.Equalizer? = null
+    private val equalizerHandleLock = Any()
+    private val effectsQueueLock = Any()
+    @Volatile
+    private var attachedEqualizerSessionId: Int = 0
+    @Volatile
+    private var isServiceDestroyed: Boolean = false
     
     // Rhythm audio processors (replaced Android BassBoost and Spatializer for better quality)
     private var rhythmBassBoostProcessor: chromahub.rhythm.app.infrastructure.audio.RhythmBassBoostProcessor? = null
     private var rhythmSpatializationProcessor: chromahub.rhythm.app.infrastructure.audio.RhythmSpatializationProcessor? = null
     private var rhythmMonoAudioProcessor: chromahub.rhythm.app.infrastructure.audio.RhythmMonoAudioProcessor? = null
     private var rhythmViperProcessor: chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor? = null
+    private var rhythmParametricEqProcessor: chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor? = null
+    private var musicHapticsController: chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsController? = null
+    private var audioDeviceCallback: ServiceAudioDeviceCallback? = null
+    private var audioDeviceCallbackHandler: android.os.Handler? = null
+    private var playerSwapListener: ((Player) -> Unit)? = null
+    private var forwardingPlayerRef: ServiceForwardingPlayer? = null
+    private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     
     private var virtualizerStrength: Short = 0 // Store strength for virtualizer
     private var isInitializingAudioEffects: Boolean = false // Prevent concurrent initialization
@@ -134,12 +169,25 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var audioEffectsInitJob: Job? = null
     private var equalizerVolumeTransitionJob: Job? = null
     private var equalizerVolumeRestoreTarget: Float? = null
+    private var equalizerVolumeGuardGeneration: Int = 0
+    @Volatile
+    private var activeVolumeGuardEnableTarget: Boolean? = null
     @Volatile
     private var pendingAudioEffectsSessionId: Int = 0
+    @Volatile
+    private var pendingEffectsSyncRequested: Boolean = false
+    @Volatile
+    private var pendingEffectsFullSync: Boolean = false
+    @Volatile
+    private var pendingEffectsApplyBands: Boolean = false
+    @Volatile
+    private var pendingEffectsUseVolumeGuard: Boolean = false
     @Volatile
     private var currentAudioEffectsSessionId: Int = 0
     @Volatile
     private var pendingEqualizerLevels: FloatArray? = null
+    @Volatile
+    private var pendingDirectBandLevel: Pair<Short, Short>? = null
     
     // Player listener reference for proper cleanup
     private var playerListener: Player.Listener? = null
@@ -160,6 +208,9 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     private var wasPlayingBeforeTimeout = false
+    private var playbackMonitorJob: Job? = null
+    private var rhythmGuardTimeoutResumeJob: Job? = null
+    private var idleShutdownJob: Job? = null
 
     private val volumeChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -213,7 +264,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         currentLyricTimestamps = longArrayOf()
         currentPlainLyricsLines = emptyList()
         currentLyricIndex = -1
-        chromahub.rhythm.app.infrastructure.widget.glance.GlanceWidgetUpdater.updateLyrics(this, emptyList(), -1)
+        chromahub.rhythm.app.infrastructure.widget.glance.GlanceWidgetUpdater.updateLyrics(applicationContext, emptyList(), -1)
     }
 
     private val btReceiver = object : BroadcastReceiver() {
@@ -253,7 +304,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         val bits = info.bitsPerSample?.let { "$it bits" } ?: ""
         val quality = info.quality?.let { " ($it)" } ?: ""
         val message = "Bluetooth Codec: $codecName, $sampleRate, $bits$quality"
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
     }
 
     /**
@@ -297,153 +348,27 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
     }
 
+    private val rhythmGuardController by lazy { RhythmGuardController(applicationContext, appSettings) }
+
     private fun checkAndClampVolumeForRhythmGuard() {
-        try {
-            if (!::appSettings.isInitialized) return
-            val mode = appSettings.rhythmGuardMode.value
-            if (mode == AppSettings.RHYTHM_GUARD_MODE_AUTO) {
-                val age = appSettings.rhythmGuardAge.value
-                val policy = appSettings.getRhythmGuardPolicy(age)
-                val activeThreshold = policy.maxVolumeThreshold
-                
-                val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-                val isSpeaker = isSpeakerOutputActive(audioManager)
-                val applyVolumeLimitOnSpeaker = appSettings.rhythmGuardApplyVolumeLimitOnSpeaker.value
-                val shouldApply = applyVolumeLimitOnSpeaker || !isSpeaker
-                
-                if (shouldApply) {
-                    val currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                    val currentVolumeFraction = if (maxVolume > 0) currentVolume.toFloat() / maxVolume.toFloat() else 0f
-                    
-                    val volumeOvershoot = currentVolumeFraction - activeThreshold
-                    if (volumeOvershoot > 0.01f) {
-                        val targetVolume = Math.round(activeThreshold * maxVolume).coerceIn(0, maxVolume)
-                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVolume, 0)
-                        Log.d(TAG, "Rhythm Guard Auto: clamped system volume from $currentVolumeFraction to $activeThreshold")
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error clamping volume in background", e)
+        if (::appSettings.isInitialized) {
+            rhythmGuardController.checkAndClampVolumeIfEnabled()
         }
     }
 
-    private fun isSpeakerOutputActive(audioManager: AudioManager): Boolean {
-        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        return devices.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } &&
-                !devices.any {
-                    (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                     it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                     it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                     it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                     it.type == AudioDeviceInfo.TYPE_USB_HEADSET) &&
-                    it.isSink
-                }
-    }
+    private fun isSpeakerOutputActive(audioManager: AudioManager): Boolean =
+        rhythmGuardController.isSpeakerOutputActive(audioManager)
 
     private fun showRhythmGuardAlertNotification(title: String, text: String, riskLevel: String) {
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        ensureRhythmGuardNotificationChannels(notificationManager)
-
-        val openAppIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("open_player", true)
-        }
-
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            8101,
-            openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val priority = when (riskLevel) {
-            "SEVERE", "HIGH" -> NotificationCompat.PRIORITY_HIGH
-            "MODERATE" -> NotificationCompat.PRIORITY_DEFAULT
-            else -> NotificationCompat.PRIORITY_LOW
-        }
-
-        val notification = NotificationCompat.Builder(this, "rhythm_guard_alerts")
-            .setSmallIcon(chromahub.rhythm.app.R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(priority)
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        notificationManager.notify(1301, notification)
+        rhythmGuardController.showAlertNotification(title, text, riskLevel)
     }
 
     private fun showRhythmGuardTimerNotification(title: String, text: String, remainingSeconds: Long, totalSeconds: Long) {
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        ensureRhythmGuardNotificationChannels(notificationManager)
-
-        val safeTotal = totalSeconds.coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        val safeRemaining = remainingSeconds.coerceIn(0L, safeTotal.toLong()).toInt()
-        val completed = (safeTotal - safeRemaining).coerceIn(0, safeTotal)
-
-        val openAppIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("open_player", true)
-        }
-
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            8102,
-            openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(this, "rhythm_guard_timers")
-            .setSmallIcon(chromahub.rhythm.app.R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    "$text\n${getString(chromahub.rhythm.app.R.string.settings_rhythm_guard_notification_tap_open)}"
-                )
-            )
-            .setProgress(safeTotal, completed, false)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        notificationManager.notify(1302, notification)
+        rhythmGuardController.showTimerNotification(title, text, remainingSeconds, totalSeconds)
     }
 
     private fun ensureRhythmGuardNotificationChannels(notificationManager: NotificationManager) {
-
-        val alertChannel = NotificationChannel(
-            "rhythm_guard_alerts",
-            getString(chromahub.rhythm.app.R.string.service_rhythm_guard_alerts),
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = getString(chromahub.rhythm.app.R.string.service_rhythm_guard_alerts_desc)
-            enableVibration(true)
-        }
-
-        val timerChannel = NotificationChannel(
-            "rhythm_guard_timers",
-            getString(chromahub.rhythm.app.R.string.service_rhythm_guard_timers),
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = getString(chromahub.rhythm.app.R.string.service_rhythm_guard_timers_desc)
-            enableVibration(false)
-            setShowBadge(false)
-        }
-
-        notificationManager.createNotificationChannel(alertChannel)
-        notificationManager.createNotificationChannel(timerChannel)
+        rhythmGuardController.ensureChannels(notificationManager)
     }
 
     private fun cancelRhythmGuardTimerNotification() {
@@ -502,12 +427,54 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     
     // Status broadcaster for Tasker, KWGT, and other automation apps
     private lateinit var statusBroadcaster: chromahub.rhythm.app.utils.StatusBroadcaster
+    private var statusBarLyricController: StatusBarLyricController? = null
+    private var discordPresenceController: chromahub.rhythm.app.infrastructure.network.presence.DiscordPresenceController? = null
+
+    private class ServiceAudioDeviceCallback(
+        private val serviceRef: java.lang.ref.WeakReference<MediaPlaybackService>,
+        private val appContext: Context,
+        private val appSettings: AppSettings
+    ) : android.media.AudioDeviceCallback() {
+        fun detach() {
+            serviceRef.clear()
+        }
+
+        private fun handleDeviceChange() {
+            val service = serviceRef.get() ?: return
+            val audioManager =
+                appContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            service.applyUsbExclusiveRoutingPreference()
+            service.updatePlaybackQuality()
+            service.syncExternalOutputHapticsMute(audioManager)
+            service.serviceScope.launch {
+                chromahub.rhythm.app.infrastructure.audio.peq.AutoEqController.syncForActiveOutputDevice(
+                    appContext,
+                    appSettings
+                )
+            }
+        }
+
+        override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
+            handleDeviceChange()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
+            handleDeviceChange()
+        }
+    }
     
     // SharedPreferences keys
     companion object {
+        data class StreamHealthSnapshot(
+            val driftPpm: Double? = null,
+            val glitchCount: Long = 0L
+        )
+
         var instanceForWidgetAndLyricsOnly: MediaPlaybackService? = null
         private val _currentPlaybackQuality = MutableStateFlow<PlaybackQualityInfo?>(null)
         val currentPlaybackQuality: StateFlow<PlaybackQualityInfo?> = _currentPlaybackQuality.asStateFlow()
+        private val _streamHealthSnapshot = MutableStateFlow(StreamHealthSnapshot())
+        val streamHealthSnapshot: StateFlow<StreamHealthSnapshot> = _streamHealthSnapshot.asStateFlow()
         private const val TAG = "MediaPlaybackService"
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "RhythmMediaPlayback"
@@ -588,10 +555,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         const val SHUFFLE_MODE_OFF = "shuffle_off"
         const val FAVORITE_ON = "favorite_on"
         const val FAVORITE_OFF = "favorite_off"
-
-        private const val METADATA_EXTRA_ORIGINAL_TITLE = "chromahub.rhythm.app.extra.original_title"
-        private const val METADATA_EXTRA_ORIGINAL_ARTIST = "chromahub.rhythm.app.extra.original_artist"
-        private const val METADATA_EXTRA_ORIGINAL_ALBUM = "chromahub.rhythm.app.extra.original_album"
+        const val UPDATE_CURRENT_ITEM_METADATA = QueueTimelinePolicy.CMD_UPDATE_CURRENT_ITEM_METADATA
     }
 
     override fun onCreate() {
@@ -600,7 +564,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         Log.d(TAG, "Service created")
 
         setMediaNotificationProvider(
-            androidx.media3.session.DefaultMediaNotificationProvider(this).apply {
+            androidx.media3.session.DefaultMediaNotificationProvider(applicationContext).apply {
                 setSmallIcon(chromahub.rhythm.app.R.drawable.ic_notification)
             }
         )
@@ -629,7 +593,57 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             }
             val viperRepo = chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(applicationContext)
             rhythmViperProcessor = chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply {
+                setApplicationContext(applicationContext)
                 updateConfig(viperRepo.configFlow.value)
+            }
+            rhythmParametricEqProcessor = chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor().also {
+                syncParametricEqFromSettings(it)
+            }
+            musicHapticsController = chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsController(applicationContext).apply {
+                val initialMode = chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsMode.entries
+                    .firstOrNull { it.name == appSettings.playbackPrefs.musicHapticsMode.value }
+                    ?: chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsMode.BASS_AND_BEATS
+                updateConfig(
+                    chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsConfig(
+                        enabled = appSettings.playbackPrefs.musicHapticsEnabled.value,
+                        intensityScale = appSettings.playbackPrefs.musicHapticsIntensity.value,
+                        mode = initialMode,
+                        muteOnExternalOutput = appSettings.playbackPrefs.musicHapticsMuteOnExternal.value,
+                        useSystemHapticGenerator = appSettings.playbackPrefs.musicHapticsUseSystemGenerator.value
+                    )
+                )
+            }
+            serviceScope.launch {
+                kotlinx.coroutines.flow.combine<Any, Pair<chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsConfig, Boolean>>(
+                    listOf(
+                        appSettings.playbackPrefs.musicHapticsEnabled,
+                        appSettings.playbackPrefs.musicHapticsIntensity,
+                        appSettings.playbackPrefs.musicHapticsMode,
+                        appSettings.playbackPrefs.musicHapticsMuteOnExternal,
+                        appSettings.playbackPrefs.musicHapticsUseSystemGenerator,
+                        appSettings.audioRoutingMode
+                    )
+                ) { values ->
+                    val enabled = values[0] as Boolean
+                    val intensity = values[1] as Float
+                    val modeName = values[2] as String
+                    val muteExternal = values[3] as Boolean
+                    val useSystemGenerator = values[4] as Boolean
+                    val routing = values[5] as String
+                    val mode = chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsMode.entries
+                        .firstOrNull { it.name == modeName }
+                        ?: chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsMode.BASS_AND_BEATS
+                    chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsConfig(
+                        enabled = enabled,
+                        intensityScale = intensity,
+                        mode = mode,
+                        muteOnExternalOutput = muteExternal,
+                        useSystemHapticGenerator = useSystemGenerator
+                    ) to (routing == "app")
+                }.collect { (cfg, bitPerfect) ->
+                    musicHapticsController?.isBitPerfectActive = bitPerfect
+                    musicHapticsController?.updateConfig(cfg)
+                }
             }
             serviceScope.launch {
                 viperRepo.configFlow.collect { newConfig ->
@@ -651,6 +665,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         
         // Initialize status broadcaster for Tasker/KWGT
         statusBroadcaster = chromahub.rhythm.app.utils.StatusBroadcaster(applicationContext)
+        statusBarLyricController = StatusBarLyricController(applicationContext, CHANNEL_ID)
+        discordPresenceController = chromahub.rhythm.app.infrastructure.network.presence.DiscordPresenceFactory.create(applicationContext)
 
         // Register BroadcastReceiver for favorite changes
         androidx.core.content.ContextCompat.registerReceiver(
@@ -683,24 +699,32 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 androidx.core.content.ContextCompat.RECEIVER_EXPORTED
             )
 
-            btProxy = chromahub.rhythm.app.util.BtCodecInfo.getCodec(this) { info ->
+            val serviceWeakRef = java.lang.ref.WeakReference(this)
+            btProxy = chromahub.rhythm.app.util.BtCodecInfo.getCodec(applicationContext) { info ->
+                val svc = serviceWeakRef.get() ?: return@getCodec
                 if (info != null) {
-                    btInfo = info
-                    Log.d(TAG, "First Bluetooth codec config: $btInfo")
-                    updatePlaybackQuality()
+                    svc.btInfo = info
+                    Log.d(TAG, "First Bluetooth codec config: ${svc.btInfo}")
+                    svc.updatePlaybackQuality()
                 }
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val audioManager = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-                audioManager?.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
-                    override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
-                        updatePlaybackQuality()
-                    }
-                    override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
-                        updatePlaybackQuality()
-                    }
-                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            val audioManager = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            val callback = ServiceAudioDeviceCallback(
+                serviceRef = java.lang.ref.WeakReference(this),
+                appContext = applicationContext,
+                appSettings = appSettings
+            )
+            val callbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            audioDeviceCallback = callback
+            audioDeviceCallbackHandler = callbackHandler
+            audioManager?.registerAudioDeviceCallback(callback, callbackHandler)
+            syncExternalOutputHapticsMute(audioManager)
+            serviceScope.launch {
+                chromahub.rhythm.app.infrastructure.audio.peq.AutoEqController.syncForActiveOutputDevice(
+                    applicationContext,
+                    appSettings
+                )
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error setting up Bluetooth codec and audio device monitoring", e)
@@ -716,150 +740,13 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
             // Initialize controller asynchronously to avoid blocking
             createController()
+            SessionMarker.updateBreadcrumb(applicationContext, "service_created")
 
-            // Rhythm Guard background check loop (every 10 seconds)
-            serviceScope.launch {
-                val statsRepository = PlaybackStatsRepository.getInstance(applicationContext)
-                while (isActive) {
-                    try {
-                        val mode = appSettings.rhythmGuardMode.value
-                        if (mode != AppSettings.RHYTHM_GUARD_MODE_OFF) {
-                            val now = System.currentTimeMillis()
-                            val timeoutUntil = appSettings.rhythmGuardTimeoutUntilMs.value
-                            val cooldownUntil = appSettings.rhythmGuardTimeoutCooldownUntilMs.value
-                            if (timeoutUntil > 0L && now >= timeoutUntil && cooldownUntil <= 0L) {
-                                val cooldownMinutes = appSettings.rhythmGuardPostTimeoutCooldownMinutes.value.coerceIn(1, 60)
-                                val cooldownUntilMs = now + cooldownMinutes.toLong() * 60_000L
-                                
-                                val todaySummary = runCatching {
-                                    statsRepository.loadSummary(StatsTimeRange.TODAY)
-                                }.getOrNull()
-                                val dbDurationMs = todaySummary?.totalDurationMs ?: 0L
-                                val currentPositionMs = player.currentPosition
-                                val totalMs = dbDurationMs + currentPositionMs
-                                val currentMinutes = (totalMs / 60000L).toInt().coerceAtLeast(0)
-                                
-                                appSettings.setRhythmGuardTimeoutCooldownWithLimit(cooldownUntilMs, currentMinutes + 15)
-                                appSettings.clearRhythmGuardListeningTimeout()
-                                cancelRhythmGuardTimerNotification()
-                                if (wasPlayingBeforeTimeout) {
-                                    wasPlayingBeforeTimeout = false
-                                    withContext(Dispatchers.Main) {
-                                        player.play()
-                                    }
-                                }
-                            } else if (now < timeoutUntil) {
-                                // Timeout is active, ensure playback is paused
-                                if (player.isPlaying) {
-                                    wasPlayingBeforeTimeout = true
-                                    withContext(Dispatchers.Main) {
-                                        player.pause()
-                                    }
-                                }
-                            } else if (now < cooldownUntil) {
-                                // Cooldown is active, do not trigger a new timeout
-                            } else {
-                                if (cooldownUntil > 0L) {
-                                    appSettings.clearRhythmGuardTimeoutCooldown()
-                                }
-                                if (player.isPlaying) {
-                                    // Check active daily exposure limit
-                                    val age = appSettings.rhythmGuardAge.value
-                                    val policy = appSettings.getRhythmGuardPolicy(age)
-                                    val alertThresholdMinutes = appSettings.rhythmGuardAlertThresholdMinutes.value
-                                    val effectiveLimitMinutes = if (mode == AppSettings.RHYTHM_GUARD_MODE_AUTO) {
-                                        policy.recommendedDailyMinutes
-                                    } else if (alertThresholdMinutes > 0) {
-                                        alertThresholdMinutes
-                                    } else {
-                                        policy.recommendedDailyMinutes
-                                    }
-
-                                    val todaySummary = runCatching {
-                                        statsRepository.loadSummary(StatsTimeRange.TODAY)
-                                    }.getOrNull()
-                                    val dbDurationMs = todaySummary?.totalDurationMs ?: 0L
-                                    val currentPositionMs = player.currentPosition
-                                    val totalMs = dbDurationMs + currentPositionMs
-                                    val currentMinutes = (totalMs / 60000L).toInt().coerceAtLeast(0)
-
-                                    // If listening minutes are below the daily limit (e.g., new day), reset the next allowed limit
-                                    if (currentMinutes <= effectiveLimitMinutes) {
-                                        if (appSettings.rhythmGuardNextAllowedLimitMinutes.value != 0) {
-                                            appSettings.setRhythmGuardNextAllowedLimitMinutes(0)
-                                        }
-                                    }
-
-                                    val nextAllowedLimit = appSettings.rhythmGuardNextAllowedLimitMinutes.value
-                                    val activeLimit = if (nextAllowedLimit > effectiveLimitMinutes) {
-                                        nextAllowedLimit
-                                    } else {
-                                        effectiveLimitMinutes
-                                    }
-
-                                    if (currentMinutes > activeLimit) {
-                                        val breakResumeMinutes = appSettings.rhythmGuardBreakResumeMinutes.value.coerceIn(1, 180)
-                                        val newTimeoutUntilMs = now + breakResumeMinutes * 60_000L
-                                        val formattedToday = rhythmGuardFormatDurationFromMinutes(currentMinutes)
-                                        val formattedLimit = rhythmGuardFormatDurationFromMinutes(effectiveLimitMinutes)
-                                        val timeoutReason = getString(
-                                            chromahub.rhythm.app.R.string.settings_rhythm_guard_timeout_reason_auto,
-                                            formattedToday,
-                                            formattedLimit
-                                        )
-
-                                        appSettings.setRhythmGuardListeningTimeout(
-                                            untilEpochMs = newTimeoutUntilMs,
-                                            reason = timeoutReason,
-                                            startedAtEpochMs = now
-                                        )
-
-                                        if (appSettings.rhythmGuardAlertNotificationsEnabled.value) {
-                                            showRhythmGuardAlertNotification(
-                                                title = getString(chromahub.rhythm.app.R.string.settings_rhythm_guard_notification_alert_title),
-                                                text = timeoutReason,
-                                                riskLevel = "HIGH"
-                                            )
-                                        }
-
-                                        if (appSettings.rhythmGuardTimerNotificationsEnabled.value) {
-                                            showRhythmGuardTimerNotification(
-                                                title = getString(chromahub.rhythm.app.R.string.settings_rhythm_guard_notification_timer_active_title),
-                                                text = getString(
-                                                    chromahub.rhythm.app.R.string.settings_rhythm_guard_notification_timer_active_text,
-                                                    rhythmGuardFormatDurationFromMinutes(breakResumeMinutes)
-                                                ),
-                                                remainingSeconds = breakResumeMinutes.toLong() * 60L,
-                                                totalSeconds = breakResumeMinutes.toLong() * 60L
-                                            )
-                                        }
-
-                                        withContext(Dispatchers.Main) {
-                                            val wasPlaying = player.isPlaying
-                                            if (wasPlaying) {
-                                                wasPlayingBeforeTimeout = true
-                                                player.pause()
-                                            }
-                                            try {
-                                                RhythmGuardTimeoutActivity.start(
-                                                    context = applicationContext,
-                                                    reason = timeoutReason,
-                                                    timeoutUntilMs = newTimeoutUntilMs,
-                                                    timeoutStartedAtMs = now
-                                                )
-                                            } catch (e: Exception) {
-                                                Log.w(TAG, "Failed to start RhythmGuardTimeoutActivity from background", e)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error in Rhythm Guard background loop", e)
-                    }
-                    delay(10000L)
-                }
+            if (::player.isInitialized && player.isPlaying) {
+                startPlaybackMonitorLoop()
+            } else {
+                scheduleRhythmGuardTimeoutResumeIfNeeded()
+                scheduleIdleShutdownIfNeeded()
             }
 
             updateForegroundNotification(
@@ -877,6 +764,248 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
     }
     
+    private suspend fun computeTodayListeningMinutes(): Int {
+        val statsRepository = PlaybackStatsRepository.getInstance(applicationContext)
+        val todaySummary = runCatching {
+            statsRepository.loadSummary(StatsTimeRange.TODAY)
+        }.getOrNull()
+        val dbDurationMs = todaySummary?.totalDurationMs ?: 0L
+        val totalMs = dbDurationMs + rhythmGuardInFlightElapsedMs
+        return (totalMs / 60000L).toInt().coerceAtLeast(0)
+    }
+
+    private fun sampleStreamHealthAndGuardTick(
+        isPlaying: Boolean,
+        nowElapsed: Long = android.os.SystemClock.elapsedRealtime()
+    ) {
+        if (!::player.isInitialized) return
+        val mediaId = player.currentMediaItem?.mediaId
+        val pos = player.currentPosition
+        if (::rhythmPlayerEngine.isInitialized) {
+            if (mediaId != rhythmGuardTrackedMediaId) {
+                rhythmPlayerEngine.resetStreamHealth()
+            }
+            rhythmPlayerEngine.sampleStreamHealth(pos, nowElapsed, isPlaying)
+            val (driftPpm, glitchCount) = rhythmPlayerEngine.getStreamHealthSnapshot()
+            _streamHealthSnapshot.value = StreamHealthSnapshot(driftPpm, glitchCount)
+        }
+        if (mediaId != rhythmGuardTrackedMediaId) {
+            rhythmGuardTrackedMediaId = mediaId
+            rhythmGuardInFlightElapsedMs = 0L
+            rhythmGuardLastTickMs = if (isPlaying) nowElapsed else 0L
+        } else {
+            val prevTick = rhythmGuardLastTickMs
+            if (prevTick > 0L) {
+                val delta = (nowElapsed - prevTick).coerceIn(0L, 15_000L)
+                rhythmGuardInFlightElapsedMs += delta
+            }
+            rhythmGuardLastTickMs = if (isPlaying) nowElapsed else 0L
+        }
+    }
+
+    private suspend fun evaluateRhythmGuardDuringPlayback() {
+        val mode = appSettings.rhythmGuardMode.value
+        if (!ServiceIdlePolicy.shouldEvaluateRhythmGuard(true, mode, AppSettings.RHYTHM_GUARD_MODE_OFF)) {
+            return
+        }
+        val now = System.currentTimeMillis()
+        val timeoutUntil = appSettings.rhythmGuardTimeoutUntilMs.value
+        val cooldownUntil = appSettings.rhythmGuardTimeoutCooldownUntilMs.value
+        if (timeoutUntil > 0L && now >= timeoutUntil && cooldownUntil <= 0L) {
+            val cooldownMinutes = appSettings.rhythmGuardPostTimeoutCooldownMinutes.value.coerceIn(1, 60)
+            val cooldownUntilMs = now + cooldownMinutes.toLong() * 60_000L
+            val currentMinutes = computeTodayListeningMinutes()
+            appSettings.setRhythmGuardTimeoutCooldownWithLimit(cooldownUntilMs, currentMinutes + 15)
+            appSettings.clearRhythmGuardListeningTimeout()
+            cancelRhythmGuardTimerNotification()
+        } else if (now < timeoutUntil) {
+            wasPlayingBeforeTimeout = true
+            player.pause()
+        } else if (now >= cooldownUntil) {
+            if (cooldownUntil > 0L) {
+                appSettings.clearRhythmGuardTimeoutCooldown()
+            }
+            val age = appSettings.rhythmGuardAge.value
+            val policy = appSettings.getRhythmGuardPolicy(age)
+            val alertThresholdMinutes = appSettings.rhythmGuardAlertThresholdMinutes.value
+            val effectiveLimitMinutes = if (mode == AppSettings.RHYTHM_GUARD_MODE_AUTO) {
+                policy.recommendedDailyMinutes
+            } else if (alertThresholdMinutes > 0) {
+                alertThresholdMinutes
+            } else {
+                policy.recommendedDailyMinutes
+            }
+
+            val currentMinutes = computeTodayListeningMinutes()
+            if (currentMinutes <= effectiveLimitMinutes && appSettings.rhythmGuardNextAllowedLimitMinutes.value != 0) {
+                appSettings.setRhythmGuardNextAllowedLimitMinutes(0)
+            }
+
+            val nextAllowedLimit = appSettings.rhythmGuardNextAllowedLimitMinutes.value
+            val activeLimit = if (nextAllowedLimit > effectiveLimitMinutes) {
+                nextAllowedLimit
+            } else {
+                effectiveLimitMinutes
+            }
+
+            if (currentMinutes > activeLimit) {
+                val breakResumeMinutes = appSettings.rhythmGuardBreakResumeMinutes.value.coerceIn(1, 180)
+                val newTimeoutUntilMs = now + breakResumeMinutes * 60_000L
+                val formattedToday = rhythmGuardFormatDurationFromMinutes(currentMinutes)
+                val formattedLimit = rhythmGuardFormatDurationFromMinutes(effectiveLimitMinutes)
+                val timeoutReason = getString(
+                    chromahub.rhythm.app.R.string.settings_rhythm_guard_timeout_reason_auto,
+                    formattedToday,
+                    formattedLimit
+                )
+
+                appSettings.setRhythmGuardListeningTimeout(
+                    untilEpochMs = newTimeoutUntilMs,
+                    reason = timeoutReason,
+                    startedAtEpochMs = now
+                )
+
+                if (appSettings.rhythmGuardAlertNotificationsEnabled.value) {
+                    showRhythmGuardAlertNotification(
+                        title = getString(chromahub.rhythm.app.R.string.settings_rhythm_guard_notification_alert_title),
+                        text = timeoutReason,
+                        riskLevel = "HIGH"
+                    )
+                }
+
+                if (appSettings.rhythmGuardTimerNotificationsEnabled.value) {
+                    showRhythmGuardTimerNotification(
+                        title = getString(chromahub.rhythm.app.R.string.settings_rhythm_guard_notification_timer_active_title),
+                        text = getString(
+                            chromahub.rhythm.app.R.string.settings_rhythm_guard_notification_timer_active_text,
+                            rhythmGuardFormatDurationFromMinutes(breakResumeMinutes)
+                        ),
+                        remainingSeconds = breakResumeMinutes.toLong() * 60L,
+                        totalSeconds = breakResumeMinutes.toLong() * 60L
+                    )
+                }
+
+                if (player.isPlaying) {
+                    wasPlayingBeforeTimeout = true
+                    player.pause()
+                }
+                try {
+                    RhythmGuardTimeoutActivity.start(
+                        context = applicationContext,
+                        reason = timeoutReason,
+                        timeoutUntilMs = newTimeoutUntilMs,
+                        timeoutStartedAtMs = now
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to start RhythmGuardTimeoutActivity from background", e)
+                }
+            }
+        }
+    }
+
+    private fun startPlaybackMonitorLoop() {
+        if (playbackMonitorJob?.isActive == true) return
+        if (!::player.isInitialized || !ServiceIdlePolicy.shouldRunPlaybackMonitor(player.isPlaying)) return
+        playbackMonitorJob = serviceScope.launch {
+            while (isActive && ::player.isInitialized && ServiceIdlePolicy.shouldRunPlaybackMonitor(player.isPlaying)) {
+                try {
+                    sampleStreamHealthAndGuardTick(isPlaying = true)
+                    evaluateRhythmGuardDuringPlayback()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error in playback monitor loop", e)
+                }
+                delay(ServiceIdlePolicy.PLAYBACK_MONITOR_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun stopPlaybackMonitorLoop() {
+        playbackMonitorJob?.cancel()
+        playbackMonitorJob = null
+        if (::player.isInitialized) {
+            sampleStreamHealthAndGuardTick(isPlaying = false)
+        }
+    }
+
+    private fun scheduleRhythmGuardTimeoutResumeIfNeeded() {
+        rhythmGuardTimeoutResumeJob?.cancel()
+        if (!wasPlayingBeforeTimeout) return
+        if (appSettings.rhythmGuardMode.value == AppSettings.RHYTHM_GUARD_MODE_OFF) return
+        val timeoutUntil = appSettings.rhythmGuardTimeoutUntilMs.value
+        val now = System.currentTimeMillis()
+        if (timeoutUntil <= 0L) return
+        rhythmGuardTimeoutResumeJob = serviceScope.launch {
+            val waitMs = (timeoutUntil - now).coerceAtLeast(0L)
+            if (waitMs > 0L) delay(waitMs)
+            val currentTimeoutUntil = appSettings.rhythmGuardTimeoutUntilMs.value
+            val currentCooldownUntil = appSettings.rhythmGuardTimeoutCooldownUntilMs.value
+            val expiredNow = System.currentTimeMillis()
+            if (currentTimeoutUntil > 0L && expiredNow >= currentTimeoutUntil && currentCooldownUntil <= 0L) {
+                val cooldownMinutes = appSettings.rhythmGuardPostTimeoutCooldownMinutes.value.coerceIn(1, 60)
+                val cooldownUntilMs = expiredNow + cooldownMinutes.toLong() * 60_000L
+                val currentMinutes = computeTodayListeningMinutes()
+                appSettings.setRhythmGuardTimeoutCooldownWithLimit(cooldownUntilMs, currentMinutes + 15)
+                appSettings.clearRhythmGuardListeningTimeout()
+                cancelRhythmGuardTimerNotification()
+                if (wasPlayingBeforeTimeout && ::player.isInitialized) {
+                    wasPlayingBeforeTimeout = false
+                    player.play()
+                }
+            }
+        }
+    }
+
+    private fun cancelIdleShutdown() {
+        idleShutdownJob?.cancel()
+        idleShutdownJob = null
+    }
+
+    private fun scheduleIdleShutdownIfNeeded() {
+        if (!::player.isInitialized) return
+        if (!ServiceIdlePolicy.shouldScheduleIdleShutdown(player.isPlaying, player.playWhenReady)) {
+            cancelIdleShutdown()
+            return
+        }
+        if (idleShutdownJob?.isActive == true) return
+        idleShutdownJob = serviceScope.launch {
+            while (isActive) {
+                if (RhythmApplication.isUiForeground.value) {
+                    RhythmApplication.isUiForeground.first { !it }
+                }
+                delay(ServiceIdlePolicy.IDLE_SHUTDOWN_DELAY_MS)
+                if (!isActive || !::player.isInitialized) return@launch
+                if (ServiceIdlePolicy.shouldExecuteIdleShutdown(
+                        isPlaying = player.isPlaying,
+                        playWhenReady = player.playWhenReady,
+                        isUiInForeground = RhythmApplication.isUiForeground.value
+                    )
+                ) {
+                    Log.d(TAG, "Idle grace period elapsed in background; persisting state and stopping MediaPlaybackService")
+                    if (appSettings.queuePersistenceEnabled.value) {
+                        val currentIndex = player.currentMediaItemIndex
+                        if (currentIndex != C.INDEX_UNSET) {
+                            appSettings.setSavedQueueIndex(currentIndex)
+                            appSettings.setSavedPlaybackPosition(player.currentPosition)
+                        }
+                    }
+                    if (::transitionController.isInitialized) {
+                        transitionController.cancelPendingTransition()
+                    }
+                    SessionMarker.updateBreadcrumb(applicationContext, "service_idle_stop")
+                    (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID)
+                    ServiceCompat.stopForeground(this@MediaPlaybackService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    return@launch
+                }
+                if (player.isPlaying || player.playWhenReady) {
+                    return@launch
+                }
+            }
+        }
+    }
+
     private fun createNotificationChannel() {
 val channel = NotificationChannel(
     CHANNEL_ID,
@@ -975,16 +1104,27 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         val audioRoutingMode = appSettings.audioRoutingMode.value
         Log.d(TAG, "Initializing player (routing: $audioRoutingMode)")
         rhythmPlayerEngine = RhythmPlayerEngine(
-            this, 
+            applicationContext,
             bassBoostProcessor = rhythmBassBoostProcessor,
             spatializationProcessor = rhythmSpatializationProcessor,
             monoProcessor = rhythmMonoAudioProcessor,
-            viperProcessor = rhythmViperProcessor
+            viperProcessor = rhythmViperProcessor,
+            parametricEqProcessor = rhythmParametricEqProcessor,
+            hapticsController = musicHapticsController,
+            preloadController = if (::preloadController.isInitialized) preloadController else null
         )
         rhythmPlayerEngine.initialize()
         serviceScope.launch {
             rhythmPlayerEngine.currentEngineFormat.collect {
+                applyUsbExclusiveRoutingPreference()
                 updatePlaybackQuality()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            serviceScope.launch {
+                BitPerfectUsbAudioOutputProvider.activeStatus.collect {
+                    updatePlaybackQuality()
+                }
             }
         }
         applyUsbExclusiveRoutingPreference()
@@ -1005,7 +1145,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
         
         // Register player swap listener for crossfade transitions
-        rhythmPlayerEngine.addPlayerSwapListener { newPlayer ->
+        val swapListener: (Player) -> Unit = { newPlayer ->
             Log.d(TAG, "Player swapped during crossfade transition")
             val oldPlayer = player
             val wrappedNewPlayer = wrapPlayer(newPlayer)
@@ -1026,6 +1166,11 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             // Update widget with current song info
             updateWidgetFromMediaItem(newPlayer.currentMediaItem)
 
+            handleActiveTrackChanged(
+                mediaItem = newPlayer.currentMediaItem,
+                reason = Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+            )
+
             updatePlaybackQuality()
             
             // Reinitialize audio effects with new session ID if session changed
@@ -1034,6 +1179,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 initializeAudioEffects()
             }
         }
+        playerSwapListener = swapListener
+        rhythmPlayerEngine.addPlayerSwapListener(swapListener)
             
         // Add listener to initialize audio effects when session ID is ready and handle errors
         // Store reference for proper cleanup in onDestroy
@@ -1047,12 +1194,31 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-                if (::preloadController.isInitialized) {
+                val snapshot = QueueTimelinePolicy.captureQueueStructure(player)
+                val structureChanged = if (::preloadController.isInitialized) {
+                    val changed = QueueTimelinePolicy.hasQueueStructureChanged(
+                        previous = lastPreloadedQueueSnapshot,
+                        current = snapshot,
+                        requireSameCurrentIndex = false
+                    )
+                    lastPreloadedQueueSnapshot = snapshot
+                    if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && !changed) {
+                        return
+                    }
                     val mediaItems = mutableListOf<MediaItem>()
                     for (i in 0 until player.mediaItemCount) {
                         mediaItems.add(player.getMediaItemAt(i))
                     }
                     preloadController.addOrUpdateQueue(mediaItems)
+                    changed
+                } else {
+                    reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED
+                }
+                if (appSettings.broadcastStatusEnabled.value && structureChanged && player.mediaItemCount > 0) {
+                    statusBroadcaster.broadcastQueueChanged(
+                        queueSize = player.mediaItemCount,
+                        queuePosition = player.currentMediaItemIndex
+                    )
                 }
             }
 
@@ -1065,44 +1231,18 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     val currentSessionId = getPlayerAudioSessionId()
                     val needsInit = !audioEffectsInitialized || currentAudioEffectsSessionId != currentSessionId
                     if (needsInit) {
-                        val previouslyEnabled = getEqualizerEnabledSafe()
-                        Log.d(TAG, "Player ready with new session ID $currentSessionId, initializing effects (EQ was: $previouslyEnabled)")
+                        Log.d(TAG, "Player ready with new session ID $currentSessionId, initializing effects")
                         initializeAudioEffects()
-                        
-                        // Reload effects settings and re-apply processors after audio pipeline is ready
+
                         serviceScope.launch {
                             delay(200)
-                            Log.d(TAG, "Force-reloading audio effects settings after player ready")
-                            loadSavedAudioEffects()
-                            
-                            delay(100)
-                            Log.d(TAG, "Re-applying Rhythm processor settings for cold boot fix")
-                            
-                            if (appSettings.bassBoostEnabled.value && rhythmBassBoostProcessor != null) {
-                                rhythmBassBoostProcessor?.setEnabled(true)
-                                rhythmBassBoostProcessor?.setStrength(appSettings.bassBoostStrength.value.toShort())
-                                Log.d(TAG, "Cold boot: Re-applied bass boost - enabled=true, strength=${appSettings.bassBoostStrength.value}")
-                            }
-                            
-                            if (appSettings.virtualizerEnabled.value && rhythmSpatializationProcessor != null) {
-                                rhythmSpatializationProcessor?.setEnabled(true)
-                                rhythmSpatializationProcessor?.setStrength(appSettings.virtualizerStrength.value.toShort())
-                                Log.d(TAG, "Cold boot: Re-applied spatial audio - enabled=true, strength=${appSettings.virtualizerStrength.value}")
-                            }
+                            if (isServiceDestroyed) return@launch
+                            syncRhythmProcessorsFromSettings()
 
-                            if (appSettings.monoAudioEnabled.value && rhythmMonoAudioProcessor != null) {
-                                rhythmMonoAudioProcessor?.setEnabled(true)
-                                Log.d(TAG, "Cold boot: Re-applied mono audio - enabled=true")
-                            }
-                        }
-                        
-                        // Verify equalizer state was preserved after reinitialization
-                        if (appSettings.equalizerEnabled.value) {
-                            val currentlyEnabled = getEqualizerEnabledSafe()
-                            if (previouslyEnabled != currentlyEnabled) {
-                                Log.w(TAG, "Equalizer state changed after reinitialization! Was: $previouslyEnabled, Now: $currentlyEnabled, Expected: true")
-                                setEqualizerEnabled(true)
-                            }
+                            delay(100)
+                            if (isServiceDestroyed) return@launch
+                            Log.d(TAG, "Re-applying Rhythm processor settings for cold boot fix")
+                            syncRhythmProcessorsFromSettings()
                         }
                     }
                 }
@@ -1110,6 +1250,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (playWhenReady) {
+                    cancelIdleShutdown()
                     val now = System.currentTimeMillis()
                     if (appSettings.rhythmGuardTimeoutUntilMs.value > now) {
                         Log.d(TAG, "Blocking player start due to active Rhythm Guard timeout")
@@ -1120,6 +1261,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                             Log.w(TAG, "Failed to pause player while enforcing Rhythm Guard", e)
                         }
                     }
+                } else if (!player.isPlaying) {
+                    scheduleIdleShutdownIfNeeded()
                 }
             }
             
@@ -1128,10 +1271,35 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
             
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                musicHapticsController?.isPlaybackActive = isPlaying
+                SessionMarker.updateBreadcrumb(
+                    applicationContext,
+                    if (isPlaying) "playback_playing" else "playback_paused"
+                )
+                if (isPlaying) {
+                    cancelIdleShutdown()
+                    rhythmGuardTimeoutResumeJob?.cancel()
+                    startPlaybackMonitorLoop()
+                } else {
+                    stopPlaybackMonitorLoop()
+                    statusBarLyricController?.clear()
+                    scheduleRhythmGuardTimeoutResumeIfNeeded()
+                    if (!player.playWhenReady) {
+                        scheduleIdleShutdownIfNeeded()
+                    }
+                }
+                syncDiscordPresence(isPlaying = isPlaying, mediaItem = player.currentMediaItem)
                 
                 // Broadcast status for Tasker/KWGT/automation apps
                 if (appSettings.broadcastStatusEnabled.value) {
-                    statusBroadcaster.broadcastPlaystateChanged(isPlaying, player.currentPosition)
+                    statusBroadcaster.broadcastPlaystateChanged(
+                        isPlaying = isPlaying,
+                        position = player.currentPosition,
+                        song = player.currentMediaItem?.let(::convertMediaItemToSong),
+                        queueSize = player.mediaItemCount,
+                        queuePosition = player.currentMediaItemIndex,
+                        bluetoothLyricsMode = appSettings.bluetoothLyricsEnabled.value
+                    )
                 }
 
                 // Persist playback position when paused and queue persistence is enabled
@@ -1146,70 +1314,18 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
             
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (::preloadController.isInitialized) {
-                    val currentIndex = player.currentMediaItemIndex
-                    if (currentIndex != androidx.media3.common.C.INDEX_UNSET) {
-                        preloadController.setPlayingIndex(currentIndex)
-                    }
-                }
-
-                if (appSettings.queuePersistenceEnabled.value) {
-                    val currentIndex = player.currentMediaItemIndex
-                    if (currentIndex != androidx.media3.common.C.INDEX_UNSET) {
-                        appSettings.setSavedQueueIndex(currentIndex)
-                        // Reset position to 0L only when transitioning automatically to the next track.
-                        // Do NOT wipe saved position on playlist change or seek (e.g. queue restoration).
-                        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                            appSettings.setSavedPlaybackPosition(0L)
-                        }
-                        Log.d(TAG, "Persisted queue index $currentIndex on track transition (reason=$reason)")
-                    }
-                }
-                
-                val transitionMediaId = mediaItem?.mediaId
                 if (
-                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
-                    transitionMediaId != null &&
-                    transitionMediaId == lastHandledPlayerTransitionMediaId
+                    QueueTimelinePolicy.shouldIgnoreMetadataOnlyTransition(
+                        reason = reason,
+                        currentMediaId = mediaItem?.mediaId,
+                        lastHandledMediaId = lastHandledPlayerTransitionMediaId
+                    )
                 ) {
-                    Log.d(TAG, "Ignoring metadata-only player transition for mediaId=$transitionMediaId")
+                    Log.d(TAG, "Ignoring metadata-only player transition for mediaId=${mediaItem?.mediaId}")
                     return
                 }
 
-                if (transitionMediaId != null && ::rhythmPlayerEngine.isInitialized) {
-                    val cachedTags = ReplayGainCache.get(transitionMediaId)
-                    if (cachedTags != null) {
-                        rhythmPlayerEngine.getActiveReplayGainProcessor()?.setTags(cachedTags)
-                    }
-                }
-
-
-                
-                // Broadcast status for Tasker/KWGT/automation apps
-                if (appSettings.broadcastStatusEnabled.value && mediaItem != null) {
-                    try {
-                        val song = convertMediaItemToSong(mediaItem)
-                        if (song != null) {
-                            statusBroadcaster.broadcastNowPlaying(
-                                song,
-                                player.isPlaying,
-                                player.currentPosition,
-                                player.mediaItemCount,
-                                player.currentMediaItemIndex,
-                                bluetoothLyricsMode = appSettings.bluetoothLyricsEnabled.value
-                            )
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error broadcasting status on track change", e)
-                    }
-                }
-                
-                // Update widget when media item changes
-                serviceScope.launch {
-                    updateWidgetFromMediaItem(mediaItem)
-                }
-
-                lastHandledPlayerTransitionMediaId = transitionMediaId
+                handleActiveTrackChanged(mediaItem, reason)
             }
             
             // NEW in Media3 1.9.0: Monitor audio capabilities changes
@@ -1221,6 +1337,23 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 }
             }
 
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && appSettings.broadcastStatusEnabled.value) {
+                    statusBroadcaster.broadcastPlaystateChanged(
+                        isPlaying = isPlaybackActiveForBroadcast(player),
+                        position = newPosition.positionMs.coerceAtLeast(0L),
+                        song = player.currentMediaItem?.let(::convertMediaItemToSong),
+                        queueSize = player.mediaItemCount,
+                        queuePosition = player.currentMediaItemIndex,
+                        bluetoothLyricsMode = appSettings.bluetoothLyricsEnabled.value
+                    )
+                }
+            }
+
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 applyUsbExclusiveRoutingPreference()
             }
@@ -1228,7 +1361,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         playerListener?.let { player.addListener(it) }
         
         // Initialize transition controller for crossfade scheduling
-        transitionController = TransitionController(rhythmPlayerEngine, appSettings)
+        transitionController = TransitionController(rhythmPlayerEngine, appSettings, applicationContext)
         transitionController.initialize()
         
         // Apply current settings
@@ -1237,32 +1370,32 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         // Try to initialize audio effects (might fail if session ID not ready)
         initializeAudioEffects()
         serviceScope.launch {
-            appSettings.audioRoutingMode.collect { routingMode ->
+            appSettings.audioRoutingMode.drop(1).collect { routingMode ->
                 applyUsbExclusiveRoutingPreference()
                 if (routingMode == "app") {
                     Log.i(TAG, "Bit-Perfect audio routing activated: disabling audio DSP effects")
-                    withEqualizerSafe("bit-perfect flat EQ", Unit) { eq ->
-                        val numberOfBands = eq.numberOfBands.toInt()
-                        for (i in 0 until numberOfBands) {
-                            eq.setBandLevel(i.toShort(), 0)
-                        }
-                    }
-                    setEqualizerEnabledSafe(false)
-                    rhythmBassBoostProcessor?.setEnabled(false)
-                    rhythmSpatializationProcessor?.setEnabled(false)
-                    rhythmMonoAudioProcessor?.setEnabled(false)
                     if (::rhythmPlayerEngine.isInitialized) {
                         rhythmPlayerEngine.applyReplayGainSettings(false)
                         rhythmPlayerEngine.setSkipSilenceEnabled(false)
                     }
+                    scheduleAudioEffectsSync(
+                        fullSessionSync = true,
+                        applyBands = false,
+                        useVolumeGuard = true
+                    )
                 } else {
                     Log.i(TAG, "Standard audio routing restored: re-applying user audio effects")
-                    loadSavedAudioEffects()
                     if (::rhythmPlayerEngine.isInitialized) {
                         rhythmPlayerEngine.applyReplayGainSettings(appSettings.replayGain.value)
                         rhythmPlayerEngine.setSkipSilenceEnabled(appSettings.skipSilenceEnabled.value)
                     }
+                    scheduleAudioEffectsSync(
+                        fullSessionSync = true,
+                        applyBands = true,
+                        useVolumeGuard = true
+                    )
                 }
+                updatePlaybackQuality()
             }
         }
 
@@ -1292,6 +1425,35 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
         }
 
+        serviceScope.launch {
+            var previousDoublePeq = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value
+            var previousEqEnabled = appSettings.equalizerEnabled.value
+            kotlinx.coroutines.flow.combine(
+                appSettings.equalizerEnabled,
+                appSettings.equalizerBandLevels,
+                appSettings.presetsPrefs.parametricEqJson,
+                appSettings.presetsPrefs.doublePrecisionPeqEnabled,
+                appSettings.audioRoutingMode
+            ) { eqEnabled, _, _, doublePeq, routingMode ->
+                Triple(eqEnabled, doublePeq, routingMode)
+            }.drop(1).collect { (eqEnabled, doublePeq, routingMode) ->
+                syncParametricEqFromSettings()
+                if (doublePeq != previousDoublePeq || eqEnabled != previousEqEnabled) {
+                    previousDoublePeq = doublePeq
+                    previousEqEnabled = eqEnabled
+                    val shouldAttach = AudioEffectsCoordinator.shouldAttachPlatformEqualizer(
+                        audioRoutingMode = routingMode,
+                        doublePrecisionPeqEnabled = doublePeq,
+                        equalizerEnabled = eqEnabled
+                    )
+                    scheduleAudioEffectsSync(
+                        applyBands = shouldAttach,
+                        useVolumeGuard = true
+                    )
+                }
+            }
+        }
+
         // Collect widget lyrics settings reactively
         serviceScope.launch {
             kotlinx.coroutines.flow.combine(
@@ -1314,7 +1476,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         defaultValue: T,
         block: (android.media.audiofx.Equalizer) -> T
     ): T {
-        val eq = equalizer ?: return defaultValue
+        val eq = synchronized(equalizerHandleLock) { equalizer } ?: return defaultValue
         return try {
             block(eq)
         } catch (e: IllegalStateException) {
@@ -1337,98 +1499,221 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
     }
 
-    private fun setEqualizerEnabledWithVolumeGuard(enabled: Boolean): Boolean {
-        if (!::player.isInitialized || !player.isPlaying) {
-            if (!enabled) {
-                // Spatial: sin reproducir -> bandas planas y se apaga el efecto de Android (no suena nada, no hay riesgo)
-                withEqualizerSafe("set flat bands on disable", Unit) { eq ->
-                    val numberOfBands = eq.numberOfBands.toInt()
-                    for (i in 0 until numberOfBands) {
-                        eq.setBandLevel(i.toShort(), 0)
-                    }
+    private fun shouldAttachPlatformEqualizer(): Boolean {
+        if (!::appSettings.isInitialized) return false
+        return AudioEffectsCoordinator.shouldAttachPlatformEqualizer(
+            audioRoutingMode = appSettings.audioRoutingMode.value,
+            doublePrecisionPeqEnabled = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value,
+            equalizerEnabled = appSettings.equalizerEnabled.value
+        )
+    }
+
+    private fun zeroAttachedEqualizerBands() {
+        withEqualizerSafe("zero bands", Unit) { eq ->
+            val numberOfBands = eq.numberOfBands.toInt()
+            for (i in 0 until numberOfBands) {
+                eq.setBandLevel(i.toShort(), 0)
+            }
+        }
+    }
+
+    private fun releasePlatformEqualizerNow(reason: String): Boolean {
+        val (eqToRelease, previousSessionId) = synchronized(equalizerHandleLock) {
+            val current = equalizer
+            val prevSession = attachedEqualizerSessionId
+            equalizer = null
+            attachedEqualizerSessionId = 0
+            current to prevSession
+        }
+        if (eqToRelease == null) return false
+        try {
+            try {
+                eqToRelease.enabled = false
+            } catch (_: Exception) {
+            }
+            eqToRelease.release()
+            Log.d(TAG, "Platform equalizer detached from session $previousSessionId ($reason)")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to release platform equalizer ($reason)", e)
+        }
+        return true
+    }
+
+    private fun attachPlatformEqualizerLocked(sessionId: Int): Boolean {
+        if (sessionId <= 0 || isServiceDestroyed) return false
+        return try {
+            val created = android.media.audiofx.Equalizer(0, sessionId).apply {
+                enabled = false
+            }
+            val keep = synchronized(equalizerHandleLock) {
+                if (isServiceDestroyed) {
+                    false
+                } else {
+                    equalizer = created
+                    attachedEqualizerSessionId = sessionId
+                    true
                 }
-                setEqualizerEnabledSafe(false)
+            }
+            if (!keep) {
+                try {
+                    created.release()
+                } catch (_: Exception) {
+                }
                 return false
             }
-            return setEqualizerEnabledSafe(true)
+            Log.d(TAG, "Platform equalizer attached for session $sessionId (${created.numberOfBands} bands, enabled=false)")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Equalizer is not available on this device for session $sessionId: ${e.message}")
+            synchronized(equalizerHandleLock) {
+                equalizer = null
+                attachedEqualizerSessionId = 0
+            }
+            false
+        }
+    }
+
+    private fun resolveEqualizerGuardRestoreVolume(): Float {
+        val engineUserVolume = if (::rhythmPlayerEngine.isInitialized) rhythmPlayerEngine.getUserVolume() else 0f
+        return AudioEffectsCoordinator.resolveVolumeGuardRestoreTarget(
+            pendingRestoreTarget = equalizerVolumeRestoreTarget,
+            engineUserVolume = engineUserVolume,
+            livePlayerVolume = if (::player.isInitialized) player.volume else 0f
+        )
+    }
+
+    private fun canUseEqualizerVolumeGuard(): Boolean {
+        if (isServiceDestroyed || !::player.isInitialized || !::rhythmPlayerEngine.isInitialized) return false
+        if (!player.isPlaying || rhythmPlayerEngine.isTransitionRunning()) return false
+        return resolveEqualizerGuardRestoreVolume() > 0f
+    }
+
+    private fun cancelActiveVolumeGuardOnMain() {
+        val restoreVolume = equalizerVolumeRestoreTarget
+        equalizerVolumeGuardGeneration++
+        equalizerVolumeTransitionJob?.cancel()
+        equalizerVolumeTransitionJob = null
+        equalizerVolumeRestoreTarget = null
+        activeVolumeGuardEnableTarget = null
+        if (!isServiceDestroyed && restoreVolume != null && ::player.isInitialized && ::rhythmPlayerEngine.isInitialized) {
+            if (!rhythmPlayerEngine.isTransitionRunning() && player.volume < restoreVolume) {
+                try {
+                    player.volume = restoreVolume
+                } catch (_: Exception) {
+                }
+            }
+            rhythmPlayerEngine.isInternalVolumeAdjustment = false
+        }
+    }
+
+    private fun transitionPlatformEqualizerWithVolumeGuard(
+        enable: Boolean,
+        detachOnDisable: Boolean,
+        forceRestart: Boolean = false
+    ) {
+        if (!forceRestart && activeVolumeGuardEnableTarget == enable && equalizerVolumeTransitionJob?.isActive == true) {
+            return
         }
 
-        val restoreVolume = equalizerVolumeRestoreTarget ?: player.volume
+        val restoreVolume = if (canUseEqualizerVolumeGuard()) resolveEqualizerGuardRestoreVolume() else 0f
         if (restoreVolume <= 0f) {
-            if (!enabled) {
-                withEqualizerSafe("set flat bands on disable", Unit) { eq ->
-                    val numberOfBands = eq.numberOfBands.toInt()
-                    for (i in 0 until numberOfBands) {
-                        eq.setBandLevel(i.toShort(), 0)
+            if (detachOnDisable) {
+                serviceScope.launch(Dispatchers.Default) {
+                    audioEffectsInitMutex.withLock {
+                        if (!shouldAttachPlatformEqualizer()) {
+                            releasePlatformEqualizerNow("volume guard skipped")
+                        }
                     }
                 }
-                setEqualizerEnabledSafe(false)
-                return false
+            } else if (enable) {
+                setEqualizerEnabledSafe(true)
             }
-            return setEqualizerEnabledSafe(true)
+            return
         }
 
+        val guardGeneration = ++equalizerVolumeGuardGeneration
         equalizerVolumeTransitionJob?.cancel()
         equalizerVolumeRestoreTarget = restoreVolume
+        activeVolumeGuardEnableTarget = enable
 
-        // Flag internal volume adjustment so engine doesn't overwrite userVolume with ducked values
+        val guardedPlayer = player
         rhythmPlayerEngine.isInternalVolumeAdjustment = true
-
-        // 1. Duck the player volume to 0.0f to completely silence any transient audio during the hardware transition
-        player.volume = 0.0f
-        var actualState = enabled
+        guardedPlayer.volume = 0.0f
 
         equalizerVolumeTransitionJob = serviceScope.launch(Dispatchers.Main.immediate) {
             try {
-                // If disabling, set the band levels to 0 (flat) first before waiting,
-                // so the DSP coefficients transition smoothly in the background.
-                if (!enabled) {
-                    withEqualizerSafe("set flat bands on disable", Unit) { eq ->
-                        val numberOfBands = eq.numberOfBands.toInt()
-                        for (i in 0 until numberOfBands) {
-                            eq.setBandLevel(i.toShort(), 0)
+                if (!enable) {
+                    withContext(Dispatchers.Default) {
+                        audioEffectsInitMutex.withLock {
+                            if (guardGeneration == equalizerVolumeGuardGeneration && !isServiceDestroyed) {
+                                zeroAttachedEqualizerBands()
+                            }
                         }
                     }
                 }
 
-                // 2. Wait for the silent/ducked volume state to propagate and the audio track's buffer to clear
-                // Use a longer delay (300ms) when disabling to ensure the audio buffer is completely drained
-                val drainDelay = if (enabled) 120L else 300L
+                val drainDelay = if (enable) 120L else 300L
                 delay(drainDelay)
-                
-                // 3. Safely toggle the hardware equalizer enabled state while fully silent
-                // Spatial: al apagar tambien se apaga el efecto de Android (ya esta en silencio y con bandas planas)
-                if (enabled) {
-                    actualState = setEqualizerEnabledSafe(true)
-                } else {
-                    setEqualizerEnabledSafe(false)
-                    actualState = false
+
+                withContext(Dispatchers.Default) {
+                    audioEffectsInitMutex.withLock {
+                        if (guardGeneration != equalizerVolumeGuardGeneration || isServiceDestroyed) {
+                            return@withLock
+                        }
+                        if (enable) {
+                            if (shouldAttachPlatformEqualizer()) {
+                                setEqualizerEnabledSafe(true)
+                            }
+                        } else if (detachOnDisable && !shouldAttachPlatformEqualizer()) {
+                            releasePlatformEqualizerNow("equalizer disabled after volume guard drain")
+                        } else {
+                            setEqualizerEnabledSafe(false)
+                        }
+                    }
                 }
-                
-                // 4. Settle delay to allow Android AudioFlinger / hardware DSP to fully transition
-                // Extend deactivation settle delay to 550ms so driver pops finish in complete silence before volume ramps up
-                val settleDelay = if (enabled) 45L else 550L
+
+                val settleDelay = if (enable) 45L else 550L
                 delay(settleDelay)
-                
-                // 5. Smoothly ramp the volume back up to the original target from 0.0f
-                val startVolume = player.volume
-                repeat(EQ_TOGGLE_RAMP_STEPS) { step ->
-                    val fraction = (step + 1).toFloat() / EQ_TOGGLE_RAMP_STEPS.toFloat()
-                    player.volume = startVolume + (restoreVolume - startVolume) * fraction
-                    delay(EQ_TOGGLE_RAMP_STEP_DELAY_MS)
+
+                if (!isServiceDestroyed && guardedPlayer === player && !rhythmPlayerEngine.isTransitionRunning()) {
+                    val startVolume = guardedPlayer.volume
+                    repeat(EQ_TOGGLE_RAMP_STEPS) { step ->
+                        if (isServiceDestroyed || guardedPlayer !== player || rhythmPlayerEngine.isTransitionRunning()) {
+                            return@repeat
+                        }
+                        val fraction = (step + 1).toFloat() / EQ_TOGGLE_RAMP_STEPS.toFloat()
+                        guardedPlayer.volume = startVolume + (restoreVolume - startVolume) * fraction
+                        delay(EQ_TOGGLE_RAMP_STEP_DELAY_MS)
+                    }
                 }
             } finally {
-                if (equalizerVolumeRestoreTarget == restoreVolume) {
+                if (guardGeneration == equalizerVolumeGuardGeneration) {
                     equalizerVolumeRestoreTarget = null
+                    activeVolumeGuardEnableTarget = null
+                    if (!isServiceDestroyed && guardedPlayer === player && !rhythmPlayerEngine.isTransitionRunning()) {
+                        try {
+                            if (guardedPlayer.volume < restoreVolume) {
+                                guardedPlayer.volume = restoreVolume
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                    rhythmPlayerEngine.isInternalVolumeAdjustment = false
                 }
-                rhythmPlayerEngine.isInternalVolumeAdjustment = false
             }
         }
-
-        return actualState
     }
     
     private fun handlePlaybackError(error: PlaybackException) {
+        if (::rhythmPlayerEngine.isInitialized && rhythmPlayerEngine.handleOffloadErrorIfApplicable(error)) {
+            try {
+                player.prepare()
+                player.playWhenReady = true
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "Offload fallback retry failed", e)
+            }
+        }
         if (skipMissingLocalItem(error)) return
 
         val message = when (error.errorCode) {
@@ -1503,22 +1788,29 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
 
     private fun createController() {
         // Build the controller asynchronously to avoid blocking the main thread
-        val controllerFuture = MediaController.Builder(this, mediaSession!!.token)
+        val future = MediaController.Builder(applicationContext, mediaSession!!.token)
             .buildAsync()
-        
-        controllerFuture.addListener({
+        controllerFuture = future
+        val serviceWeakRef = java.lang.ref.WeakReference(this)
+
+        future.addListener({
+            val service = serviceWeakRef.get()
+            if (service == null || future.isCancelled) {
+                MediaController.releaseFuture(future)
+                return@addListener
+            }
             try {
-                controller = controllerFuture.get()
-                controller?.addListener(this)
-                // Only set custom layout if controller is properly initialized
-                controller?.let {
-                    forceCustomLayoutUpdate() // Use force update for initial setup
+                val builtController = future.get()
+                service.controller = builtController
+                builtController?.addListener(service)
+                builtController?.let {
+                    service.forceCustomLayoutUpdate()
                 }
                 Log.d(TAG, "MediaController initialized successfully")
             } catch (e: Exception) {
                 Log.e(TAG, "Error initializing MediaController", e)
             }
-        }, androidx.core.content.ContextCompat.getMainExecutor(this))
+        }, androidx.core.content.ContextCompat.getMainExecutor(applicationContext))
     }
 
     private fun createCustomCommands() {
@@ -1590,7 +1882,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val rhythmBitmapLoader = RhythmBitmapLoader(this)
+        val rhythmBitmapLoader = RhythmBitmapLoader(applicationContext)
 
         return MediaLibrarySession.Builder(
             this,
@@ -1815,26 +2107,35 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
 
     /**
      * Requests Android 14+ preferred mixer attributes for USB output when app routing is selected.
-     * This is the platform-side requirement for exclusive/bit-perfect mixer behavior when available.
+     * Coordinates with [BitPerfectUsbAudioOutputProvider] using [UsbBitPerfectPolicy] and never
+     * locks a 48 kHz `firstOrNull()` fallback profile before track format negotiation completes.
      */
     private fun applyUsbExclusiveRoutingPreference() {
         if (!::rhythmPlayerEngine.isInitialized) {
             return
         }
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val usbOutput = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-            }
+        val mediaAttributes = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
+        val routedDevices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { audioManager.getAudioDevicesForAttributes(mediaAttributes) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val allOutputDevices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        val usbOutput = UsbBitPerfectPolicy.selectUsbOutputDevice(
+            routedDevices = routedDevices,
+            allOutputDevices = allOutputDevices,
+            deviceTypeOf = { it.type }
+        )
 
         if (appSettings.audioRoutingMode.value != "app") {
+            clearUsbPreferredMixerAttributes(audioManager, mediaAttributes)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val mediaAttributes = android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-                clearUsbPreferredMixerAttributes(audioManager, mediaAttributes)
+                BitPerfectUsbAudioOutputProvider.clearActiveStatus()
             }
             if (::rhythmPlayerEngine.isInitialized) {
                 rhythmPlayerEngine.setPreferredAudioDevice(null)
@@ -1844,6 +2145,9 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
 
         if (usbOutput == null) {
             Log.i(TAG, "App routing enabled but no USB output device is connected")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                BitPerfectUsbAudioOutputProvider.clearActiveStatus()
+            }
             if (::rhythmPlayerEngine.isInitialized) {
                 rhythmPlayerEngine.setPreferredAudioDevice(null)
             }
@@ -1856,35 +2160,45 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             return
         }
 
-        val mediaAttributes = android.media.AudioAttributes.Builder()
-            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
+        val currentFormat = rhythmPlayerEngine.currentEngineFormat.value?.format
+            ?: (rhythmPlayerEngine.masterPlayer as? ExoPlayer)?.audioFormat
+        if (currentFormat == null || currentFormat.sampleRate <= 0 || currentFormat.channelCount <= 0 || currentFormat.pcmEncoding == C.ENCODING_INVALID) {
+            // Defer mixer locking until track PCM format is negotiated so we never force 48 kHz early.
+            clearUsbPreferredMixerAttributesOnUsbDevices(audioManager, mediaAttributes, listOf(usbOutput))
+            return
+        }
 
         try {
             val supportedMixerAttributes = audioManager.getSupportedMixerAttributes(usbOutput)
-            val bitPerfectMixers = supportedMixerAttributes.filter {
-                it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+            val candidates = supportedMixerAttributes.map { mixer ->
+                UsbMixerCandidate(
+                    encoding = mixer.format.encoding,
+                    sampleRateHz = mixer.format.sampleRate,
+                    channelCount = mixer.format.channelCount,
+                    bitPerfect = mixer.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+                )
             }
+            val matchedIndex = UsbBitPerfectPolicy.selectBitPerfectMixerIndex(
+                offered = candidates,
+                sampleRateHz = currentFormat.sampleRate,
+                channelCount = currentFormat.channelCount,
+                pcmEncoding = currentFormat.pcmEncoding
+            )
 
-            if (bitPerfectMixers.isEmpty()) {
-                Log.w(TAG, "USB device does not expose a bit-perfect mixer profile")
+            if (matchedIndex < 0) {
+                clearUsbPreferredMixerAttributesOnUsbDevices(audioManager, mediaAttributes, listOf(usbOutput))
+                Log.i(
+                    TAG,
+                    "No exact bit-perfect USB mixer matches ${currentFormat.sampleRate}Hz/${currentFormat.channelCount}ch/enc=${currentFormat.pcmEncoding}; leaving OS default"
+                )
                 return
             }
 
-            val currentFormat = (rhythmPlayerEngine.masterPlayer as? ExoPlayer)?.audioFormat
-            val bitPerfectMixer = if (currentFormat != null && currentFormat.sampleRate > 0) {
-                bitPerfectMixers.firstOrNull { mixer ->
-                    mixer.format.sampleRate == currentFormat.sampleRate &&
-                        (currentFormat.channelCount <= 2 || mixer.format.channelCount == currentFormat.channelCount)
-                } ?: bitPerfectMixers.firstOrNull()
-            } else {
-                bitPerfectMixers.firstOrNull()
-            }
-
-            if (bitPerfectMixer != null) {
-                audioManager.setPreferredMixerAttributes(mediaAttributes, usbOutput, bitPerfectMixer)
-                Log.i(TAG, "Requested bit-perfect USB mixer attributes for app routing mode: ${bitPerfectMixer.format}")
+            val bitPerfectMixer = supportedMixerAttributes[matchedIndex]
+            val currentPreferred = runCatching { audioManager.getPreferredMixerAttributes(mediaAttributes, usbOutput) }.getOrNull()
+            if (currentPreferred != bitPerfectMixer) {
+                val applied = audioManager.setPreferredMixerAttributes(mediaAttributes, usbOutput, bitPerfectMixer)
+                Log.i(TAG, "Requested bit-perfect USB mixer attributes (${bitPerfectMixer.format}): applied=$applied")
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to request USB preferred mixer attributes", e)
@@ -1902,18 +2216,24 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             return
         }
 
-        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .filter {
-                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        val usbDevices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { UsbBitPerfectPolicy.isUsbOutputDeviceType(it.type) }
+        clearUsbPreferredMixerAttributesOnUsbDevices(audioManager, mediaAttributes, usbDevices)
+    }
+
+    private fun clearUsbPreferredMixerAttributesOnUsbDevices(
+        audioManager: AudioManager,
+        mediaAttributes: android.media.AudioAttributes,
+        devices: List<AudioDeviceInfo>
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        devices.forEach { device ->
+            try {
+                audioManager.clearPreferredMixerAttributes(mediaAttributes, device)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to clear preferred mixer attributes for USB device", e)
             }
-            .forEach { device ->
-                try {
-                    audioManager.clearPreferredMixerAttributes(mediaAttributes, device)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to clear preferred mixer attributes for USB device", e)
-                }
-            }
+        }
     }
     
     private fun applyPlayerSettings() {
@@ -1922,12 +2242,6 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
         applyUsbExclusiveRoutingPreference()
         val isBitPerfect = appSettings.audioRoutingMode.value == "app"
-        player.apply {
-            // Audio normalization - NOT IMPLEMENTED
-            // if (appSettings.audioNormalization.value) {
-            //     volume = 1.0f
-            // }
-        }
 
         // Apply Replay Gain settings
         rhythmPlayerEngine.applyReplayGainSettings(if (isBitPerfect) false else appSettings.replayGain.value)
@@ -1945,7 +2259,6 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 "Gapless=${appSettings.gaplessPlayback.value}, " +
                 "SkipSilence=${appSettings.skipSilenceEnabled.value}, " +
                 "Crossfade=${appSettings.crossfade.value} (${appSettings.crossfadeDuration.value}s)")
-                // Normalization and ReplayGain removed as not implemented
     }
     
     // Crossfade is now handled by RhythmPlayerEngine + TransitionController
@@ -1973,6 +2286,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 Log.d(TAG, "Service initialization requested")
                 // Load and apply settings when service starts
                 applyPlayerSettings()
+                scheduleIdleShutdownIfNeeded()
             }
             ACTION_START_SLEEP_TIMER -> {
                 val durationMs = intent.getLongExtra("duration", 0L)
@@ -1992,16 +2306,6 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 val enabled = intent.getBooleanExtra("enabled", false)
                 Log.d(TAG, "Received intent to set equalizer enabled: $enabled")
                 setEqualizerEnabled(enabled)
-                
-                // Broadcast current state back for UI verification
-                val actualState = getEqualizerEnabledSafe()
-                if (actualState != enabled) {
-                    if (enabled) {
-                        Log.w(TAG, "Equalizer state verification failed. Requested: $enabled, Actual: $actualState")
-                    } else {
-                        Log.d(TAG, "Equalizer hardware kept enabled (software off) to avoid DSP burst")
-                    }
-                }
             }
             ACTION_SET_EQUALIZER_BAND -> {
                 val band = intent.getShortExtra("band", 0)
@@ -2199,58 +2503,88 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
         }
 
-        // We make sure to call the super implementation
-        return super.onStartCommand(intent, flags, startId)
+        val superResult = super.onStartCommand(intent, flags, startId)
+        val isPlayingNow = ::player.isInitialized && player.isPlaying
+        val playWhenReadyNow = ::player.isInitialized && player.playWhenReady
+        if (intent == null && !isPlayingNow && !playWhenReadyNow) {
+            Log.d(TAG, "Idle null-intent restart ignored; stopping service")
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        return if (ServiceIdlePolicy.shouldKeepServiceSticky(intent != null, isPlayingNow, playWhenReadyNow)) {
+            superResult
+        } else {
+            START_NOT_STICKY
+        }
     }
     
+    private class ServiceForwardingPlayer(
+        rawPlayer: Player,
+        private val serviceRef: java.lang.ref.WeakReference<MediaPlaybackService>
+    ) : ForwardingPlayer(rawPlayer) {
+        fun detach() {
+            serviceRef.clear()
+        }
+
+        override fun seekToNext() {
+            val service = serviceRef.get()
+            if (service == null || !service.skipWithCrossfade(toNext = true)) {
+                super.seekToNext()
+            }
+        }
+
+        override fun seekToNextMediaItem() {
+            val service = serviceRef.get()
+            if (service == null || !service.skipWithCrossfade(toNext = true)) {
+                super.seekToNextMediaItem()
+            }
+        }
+
+        override fun seekToPrevious() {
+            val service = serviceRef.get()
+            if (service == null || !service.skipWithCrossfade(toNext = false)) {
+                super.seekToPrevious()
+            }
+        }
+
+        override fun seekToPreviousMediaItem() {
+            val service = serviceRef.get()
+            if (service == null || !service.skipWithCrossfade(toNext = false)) {
+                super.seekToPreviousMediaItem()
+            }
+        }
+
+        override fun seekToDefaultPosition(mediaItemIndex: Int) {
+            val service = serviceRef.get()
+            if (service != null && mediaItemIndex != currentMediaItemIndex && mediaItemIndex in 0 until mediaItemCount) {
+                if (service.skipWithCrossfadeToIndex(mediaItemIndex)) {
+                    return
+                }
+            }
+            super.seekToDefaultPosition(mediaItemIndex)
+        }
+
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+            val service = serviceRef.get()
+            if (service != null && mediaItemIndex != currentMediaItemIndex && mediaItemIndex in 0 until mediaItemCount) {
+                if (service.skipWithCrossfadeToIndex(mediaItemIndex, positionMs)) {
+                    return
+                }
+            }
+            super.seekTo(mediaItemIndex, positionMs)
+        }
+    }
+
     private fun wrapPlayer(rawPlayer: Player): Player {
-        return object : ForwardingPlayer(rawPlayer) {
-            override fun seekToNext() {
-                if (!skipWithCrossfade(toNext = true)) {
-                    super.seekToNext()
-                }
-            }
-
-            override fun seekToNextMediaItem() {
-                if (!skipWithCrossfade(toNext = true)) {
-                    super.seekToNextMediaItem()
-                }
-            }
-
-            override fun seekToPrevious() {
-                if (!skipWithCrossfade(toNext = false)) {
-                    super.seekToPrevious()
-                }
-            }
-
-            override fun seekToPreviousMediaItem() {
-                if (!skipWithCrossfade(toNext = false)) {
-                    super.seekToPreviousMediaItem()
-                }
-            }
-
-            override fun seekToDefaultPosition(mediaItemIndex: Int) {
-                if (mediaItemIndex != currentMediaItemIndex && mediaItemIndex in 0 until mediaItemCount) {
-                    if (skipWithCrossfadeToIndex(mediaItemIndex)) {
-                        return
-                    }
-                }
-                super.seekToDefaultPosition(mediaItemIndex)
-            }
-
-            override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-                if (mediaItemIndex != currentMediaItemIndex && mediaItemIndex in 0 until mediaItemCount) {
-                    if (skipWithCrossfadeToIndex(mediaItemIndex, positionMs)) {
-                        return
-                    }
-                }
-                super.seekTo(mediaItemIndex, positionMs)
-            }
+        forwardingPlayerRef?.detach()
+        return ServiceForwardingPlayer(rawPlayer, java.lang.ref.WeakReference(this)).also {
+            forwardingPlayerRef = it
         }
     }
 
     private var lastGlobalSkipTime = 0L
     private val GLOBAL_SKIP_DEBOUNCE_MS = 600L
+    private val SKIP_PREVIOUS_REWIND_THRESHOLD_MS = 3000L
 
     private fun skipWithCrossfadeToIndex(
         targetIndex: Int,
@@ -2259,6 +2593,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     ): Boolean {
         try {
             if (!appSettings.crossfade.value || !appSettings.crossfadeOnSkip.value) {
+                return false
+            }
+            if (isCrossfadeBlockedByRouting()) {
+                Log.d(TAG, "Crossfade skip blocked by Bit-Perfect routing or enforced audio offload")
                 return false
             }
 
@@ -2315,7 +2653,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 startPositionMs = startPos
             )
 
-            val computedSkipPrevious = if (isSkipPrevious) true else targetIndex < currentWindowIndex
+            val computedSkipPrevious = isSkipPrevious ||
+                (!playerToUse.shuffleModeEnabled && targetIndex < currentWindowIndex)
             val skipDuration = (appSettings.crossfadeDuration.value * 1000).toInt().coerceIn(500, 2000)
             val settings = TransitionSettings(
                 mode = TransitionMode.OVERLAP,
@@ -2342,30 +2681,20 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             return false
         }
 
-        if (!toNext && playerToUse.currentPosition > 5000) {
-            Log.d(TAG, "Previous skip past 5s, restarting track")
+        if (!toNext && playerToUse.currentPosition > SKIP_PREVIOUS_REWIND_THRESHOLD_MS) {
+            Log.d(TAG, "Previous skip past ${SKIP_PREVIOUS_REWIND_THRESHOLD_MS}ms, restarting track")
             return false
         }
 
-        val repeatMode = playerToUse.repeatMode
         val currentWindowIndex = playerToUse.currentMediaItemIndex
-        val timeline = playerToUse.currentTimeline
-        if (timeline.isEmpty || currentWindowIndex == C.INDEX_UNSET) {
+        if (playerToUse.currentTimeline.isEmpty || currentWindowIndex == C.INDEX_UNSET) {
             return false
         }
 
         val nextIndex = if (toNext) {
-            timeline.getNextWindowIndex(
-                currentWindowIndex,
-                repeatMode,
-                playerToUse.shuffleModeEnabled
-            )
+            playerToUse.nextMediaItemIndex
         } else {
-            timeline.getPreviousWindowIndex(
-                currentWindowIndex,
-                repeatMode,
-                playerToUse.shuffleModeEnabled
-            )
+            playerToUse.previousMediaItemIndex
         }
 
         if (nextIndex == C.INDEX_UNSET) {
@@ -2373,6 +2702,16 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
 
         return skipWithCrossfadeToIndex(nextIndex, isSkipPrevious = !toNext)
+    }
+
+    private fun isCrossfadeBlockedByRouting(): Boolean {
+        if (appSettings.audioRoutingMode.value == "app") return true
+        if (!appSettings.batterySaverEnabled.value) return false
+        return when (appSettings.batterySaverMode.value) {
+            "auto" -> true
+            "manual" -> appSettings.batterySaverEnableOffload.value
+            else -> false
+        }
     }
 
     /**
@@ -2425,14 +2764,15 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                                     setMimeType(resolvedMimeType)
                                 }
                             }
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(song.title)
-                                    .setArtist(song.artist)
-                                    .setAlbumTitle(song.album)
-                                    .setArtworkUri(song.artworkUri)
-                                    .build()
-                            )
+                                .setMediaMetadata(
+                                    MediaMetadata.Builder()
+                                        .setTitle(song.title)
+                                        .setArtist(song.artist)
+                                        .setAlbumTitle(song.album)
+                                        .setDurationMs(song.duration)
+                                        .setArtworkUri(song.artworkUri)
+                                        .build()
+                                )
                             .build()
                             
                     } catch (e: Exception) {
@@ -2516,6 +2856,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         try {
             unregisterReceiver(btReceiver)
         } catch (_: Exception) {}
+        btProxy?.close()
         btProxy = null
         try {
             unregisterReceiver(volumeChangeReceiver)
@@ -2524,13 +2865,33 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
         
         // Cancel all coroutines and pending jobs
+        isServiceDestroyed = true
+        equalizerVolumeGuardGeneration++
+        SessionMarker.updateBreadcrumb(applicationContext, "service_destroyed")
+        stopPlaybackMonitorLoop()
+        rhythmGuardTimeoutResumeJob?.cancel()
+        idleShutdownJob?.cancel()
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID)
         updateLayoutJob?.cancel()
         sleepTimerJob?.cancel()
         audioEffectsInitJob?.cancel()
+        equalizerVolumeTransitionJob?.cancel()
+        equalizerVolumeRestoreTarget = null
+        activeVolumeGuardEnableTarget = null
         cancelSleepTimerProgressNotification()
         serviceScope.cancel()
         
-        // Release preloader
+        audioDeviceCallback?.let { callback ->
+            callback.detach()
+            try {
+                (applicationContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager)
+                    ?.unregisterAudioDeviceCallback(callback)
+            } catch (_: Exception) {
+            }
+            audioDeviceCallback = null
+        }
+        audioDeviceCallbackHandler?.removeCallbacksAndMessages(null)
+        audioDeviceCallbackHandler = null
         if (::preloadController.isInitialized) {
             preloadController.release()
         }
@@ -2540,6 +2901,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             transitionController.release()
         }
         if (::rhythmPlayerEngine.isInitialized) {
+            playerSwapListener?.let { rhythmPlayerEngine.removePlayerSwapListener(it) }
+            playerSwapListener = null
             rhythmPlayerEngine.release()
         }
         
@@ -2551,13 +2914,18 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             playerListener?.let { player.removeListener(it) }
         }
         playerListener = null
-        
-        // Remove service as listener from controller
+        forwardingPlayerRef?.detach()
+        forwardingPlayerRef = null
+
+        // Remove service as listener from controller and release pending controller future
         controller?.removeListener(this)
-        
+        controller?.release()
+        controller = null
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+
         mediaSession?.run {
             player.release()
-            controller?.release()
             release()
             mediaSession = null
         }
@@ -2579,6 +2947,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             controller: MediaSession.ControllerInfo
         ): MediaSession.ConnectionResult {
             Log.d(TAG, "onConnect: ${controller.packageName}")
+            val controllerPkg = controller.packageName
+            if (controllerPkg.isNotBlank() && controllerPkg != packageName) {
+                grantArtworkProviderAccess(controllerPkg)
+            }
             val availableCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                 .buildUpon()
             if (session.isMediaNotificationController(controller) ||
@@ -2591,6 +2963,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
             availableCommands.add(SessionCommand("UPDATE_ACTIVE_LYRIC", Bundle.EMPTY))
             availableCommands.add(SessionCommand("UPDATE_LYRICS_DATA", Bundle.EMPTY))
+            availableCommands.add(SessionCommand(UPDATE_CURRENT_ITEM_METADATA, Bundle.EMPTY))
             return MediaSession.ConnectionResult.accept(
                 availableCommands.build(),
                 MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
@@ -2613,22 +2986,12 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             return Futures.immediateFuture(
                 when (customCommand.customAction) {
                     "UPDATE_LYRICS_DATA" -> {
-                        val texts = args.getStringArrayList("lyric_texts")
-                        val translations = args.getStringArrayList("lyric_translations")
-                        val romanizations = args.getStringArrayList("lyric_romanizations")
-                        val timestamps = args.getLongArray("lyric_timestamps")
-                        currentLyricTexts = texts ?: emptyList()
-                        currentLyricTranslations = translations ?: emptyList()
-                        currentLyricRomanizations = romanizations ?: emptyList()
-                        currentLyricTimestamps = timestamps ?: longArrayOf()
-                        
-                        val plainLyrics = args.getString("plain_lyrics")
-                        currentPlainLyricsLines = if (!plainLyrics.isNullOrBlank()) {
-                            plainLyrics.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-                        } else {
-                            emptyList()
-                        }
-                        
+                        val payload = NotificationActionHelper.parseLyricsDataBundle(args)
+                        currentLyricTexts = payload.texts
+                        currentLyricTranslations = payload.translations
+                        currentLyricRomanizations = payload.romanizations
+                        currentLyricTimestamps = payload.timestamps
+                        currentPlainLyricsLines = payload.plainLyricsLines
                         currentLyricIndex = -1
                         chromahub.rhythm.app.infrastructure.widget.glance.GlanceWidgetUpdater.updateLyrics(this@MediaPlaybackService, getProcessedLyricTexts(), -1)
                         SessionResult(SessionResult.RESULT_SUCCESS)
@@ -2641,6 +3004,12 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                         
                         // Update widgets
                         chromahub.rhythm.app.infrastructure.widget.glance.GlanceWidgetUpdater.updateLyrics(this@MediaPlaybackService, getProcessedLyricTexts(), lyricIndex)
+
+                        statusBarLyricController?.updateLyric(
+                            line = lyricLine,
+                            enabled = appSettings.uiPrefs.statusBarTickerEnabled.value,
+                            isPlaying = player.isPlaying
+                        )
                         
                         // Update Bluetooth metadata lyrics
                         if (appSettings.bluetoothLyricsEnabled.value) {
@@ -2650,13 +3019,45 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                                 if (song != null) {
                                     statusBroadcaster.broadcastNowPlaying(
                                         song = song,
-                                        isPlaying = player.isPlaying,
+                                        isPlaying = isPlaybackActiveForBroadcast(player),
                                         position = player.currentPosition,
                                         queueSize = player.mediaItemCount,
                                         queuePosition = player.currentMediaItemIndex,
                                         bluetoothLyricsMode = true,
                                         currentLyricLine = lyricLine
                                     )
+                                }
+                            }
+                        }
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+
+                    UPDATE_CURRENT_ITEM_METADATA -> {
+                        val payload = QueueTimelinePolicy.MetadataUpdatePayload.fromBundle(args)
+                        if (payload != null && ::player.isInitialized) {
+                            val currentIndex = player.currentMediaItemIndex
+                            if (currentIndex != C.INDEX_UNSET && currentIndex in 0 until player.mediaItemCount) {
+                                val currentItem = player.getMediaItemAt(currentIndex)
+                                if (currentItem.mediaId == payload.expectedMediaId) {
+                                    // Apply metadata edits on the service ExoPlayer instead of MediaController.replaceMediaItem
+                                    // to avoid Media3 MediaControllerImplBase's Repeat-One index-0 masking jump.
+                                    val updatedItem = QueueTimelinePolicy.applyMetadataUpdateToMediaItem(
+                                        currentItem = currentItem,
+                                        payload = payload
+                                    )
+                                    player.replaceMediaItem(currentIndex, updatedItem)
+                                    if (payload.forcePrepare) {
+                                        val targetPos = if (payload.seekPositionMs >= 0L) {
+                                            payload.seekPositionMs
+                                        } else {
+                                            player.currentPosition
+                                        }
+                                        player.seekTo(currentIndex, targetPos)
+                                        player.prepare()
+                                        if (payload.shouldPlay) {
+                                            player.play()
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2778,6 +3179,30 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         ) {
             Log.d(TAG, "onDisconnected: ${controller.packageName}")
             super.onDisconnected(session, controller)
+        }
+
+        private fun grantArtworkProviderAccess(targetPackage: String) {
+            try {
+                grantUriPermission(
+                    targetPackage,
+                    "content://${RhythmAlbumArtProvider.PROVIDER_AUTHORITY}".toUri(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            if (::player.isInitialized) {
+                val activeArtwork = player.currentMediaItem?.mediaMetadata?.artworkUri
+                if (activeArtwork?.authority == RhythmAlbumArtProvider.PROVIDER_AUTHORITY) {
+                    try {
+                        grantUriPermission(
+                            targetPackage,
+                            activeArtwork,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+            }
         }
         
         override fun onAddMediaItems(
@@ -2904,16 +3329,18 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         super.onMediaItemTransition(mediaItem, reason)
-        clearLyricsState()
         val transitionMediaId = mediaItem?.mediaId
         if (
-            reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
-            transitionMediaId != null &&
-            transitionMediaId == lastHandledControllerTransitionMediaId
+            QueueTimelinePolicy.shouldIgnoreMetadataOnlyTransition(
+                reason = reason,
+                currentMediaId = transitionMediaId,
+                lastHandledMediaId = lastHandledControllerTransitionMediaId
+            )
         ) {
             Log.d(TAG, "Ignoring metadata-only controller transition for mediaId=$transitionMediaId")
             return
         }
+        clearLyricsState()
 
         Log.d(TAG, "Media item transitioned: ${mediaItem?.mediaMetadata?.title}, reason=$reason")
         
@@ -2937,6 +3364,9 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
         super.onPlaybackParametersChanged(playbackParameters)
         Log.d(TAG, "onPlaybackParametersChanged: speed=${playbackParameters.speed}, pitch=${playbackParameters.pitch}")
+        if (::rhythmPlayerEngine.isInitialized && rhythmPlayerEngine.isInternalTempoSyncActive) {
+            return
+        }
         if (appSettings.playbackSpeed.value != playbackParameters.speed) {
             appSettings.setPlaybackSpeed(playbackParameters.speed)
         }
@@ -2945,15 +3375,86 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
     }
     
+    private fun handleActiveTrackChanged(mediaItem: MediaItem?, reason: Int) {
+        val transitionMediaId = mediaItem?.mediaId
+
+        rhythmGuardInFlightElapsedMs = 0L
+        rhythmGuardTrackedMediaId = transitionMediaId
+        rhythmGuardLastTickMs = android.os.SystemClock.elapsedRealtime()
+        if (::rhythmPlayerEngine.isInitialized) {
+            rhythmPlayerEngine.resetStreamHealth()
+        }
+        if (::preloadController.isInitialized) {
+            val currentIndex = player.currentMediaItemIndex
+            if (currentIndex != C.INDEX_UNSET) {
+                preloadController.setPlayingIndex(currentIndex)
+            }
+        }
+
+        if (appSettings.queuePersistenceEnabled.value) {
+            val currentIndex = player.currentMediaItemIndex
+            if (currentIndex != C.INDEX_UNSET) {
+                appSettings.setSavedQueueIndex(currentIndex)
+                // Reset position to 0L only when transitioning automatically to the next track.
+                // Do NOT wipe saved position on playlist change or seek (e.g. queue restoration).
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    appSettings.setSavedPlaybackPosition(0L)
+                }
+                Log.d(TAG, "Persisted queue index $currentIndex on track transition (reason=$reason)")
+            }
+        }
+
+        if (transitionMediaId != null && ::rhythmPlayerEngine.isInitialized) {
+            val cachedTags = ReplayGainCache.get(transitionMediaId)
+            if (cachedTags != null) {
+                rhythmPlayerEngine.getActiveReplayGainProcessor()?.setTags(cachedTags)
+            }
+        }
+
+        // Broadcast status for Tasker/KWGT/automation apps
+        if (appSettings.broadcastStatusEnabled.value && mediaItem != null) {
+            try {
+                val song = convertMediaItemToSong(mediaItem)
+                if (song != null) {
+                    statusBroadcaster.broadcastNowPlaying(
+                        song = song,
+                        isPlaying = isPlaybackActiveForBroadcast(player),
+                        position = player.currentPosition,
+                        queueSize = player.mediaItemCount,
+                        queuePosition = player.currentMediaItemIndex,
+                        bluetoothLyricsMode = appSettings.bluetoothLyricsEnabled.value
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error broadcasting status on track change", e)
+            }
+        }
+
+        // Update widget when media item changes
+        syncDiscordPresence(isPlaying = player.isPlaying, mediaItem = mediaItem)
+        serviceScope.launch {
+            updateWidgetFromMediaItem(mediaItem)
+        }
+
+        lastHandledPlayerTransitionMediaId = transitionMediaId
+    }
+
+    private fun isPlaybackActiveForBroadcast(targetPlayer: Player = player): Boolean {
+        return targetPlayer.isPlaying ||
+            (targetPlayer.playWhenReady &&
+                targetPlayer.playbackState != Player.STATE_ENDED &&
+                targetPlayer.playbackState != Player.STATE_IDLE)
+    }
+
     /**
      * Helper function to convert MediaItem to Song for scrobbling and widgets
      */
     private fun convertMediaItemToSong(mediaItem: MediaItem): Song? {
         return try {
             val extras = mediaItem.mediaMetadata.extras
-            val canonicalTitle = extras?.getString(METADATA_EXTRA_ORIGINAL_TITLE)
-            val canonicalArtist = extras?.getString(METADATA_EXTRA_ORIGINAL_ARTIST)
-            val canonicalAlbum = extras?.getString(METADATA_EXTRA_ORIGINAL_ALBUM)
+            val canonicalTitle = extras?.getString(QueueTimelinePolicy.EXTRA_ORIGINAL_TITLE)
+            val canonicalArtist = extras?.getString(QueueTimelinePolicy.EXTRA_ORIGINAL_ARTIST)
+            val canonicalAlbum = extras?.getString(QueueTimelinePolicy.EXTRA_ORIGINAL_ALBUM)
 
             Song(
                 id = mediaItem.mediaId,
@@ -2971,7 +3472,9 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     ?: "",
                 uri = mediaItem.requestMetadata.mediaUri ?: Uri.EMPTY,
                 artworkUri = mediaItem.mediaMetadata.artworkUri,
-                duration = player.duration.takeIf { it > 0 } ?: 0L,
+                duration = player.duration.takeIf { it > 0 }
+                    ?: mediaItem.mediaMetadata.durationMs?.takeIf { it > 0 }
+                    ?: 0L,
                 trackNumber = 0,
                 year = 0,
                 genre = "",
@@ -2982,6 +3485,16 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             Log.e(TAG, "Error converting MediaItem to Song", e)
             null
         }
+    }
+
+    private fun syncExternalOutputHapticsMute(audioManager: android.media.AudioManager?) {
+        if (audioManager == null) return
+        val outputs = runCatching { audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS) }
+            .getOrNull() ?: emptyArray()
+        val externalMuted = chromahub.rhythm.app.infrastructure.audio.haptics.MusicHapticsController
+            .hasExternalMuteOutputDevice(outputs)
+        musicHapticsController?.isExternalOutputMuted = externalMuted
+        musicHapticsController?.syncAudioSession(currentAudioEffectsSessionId)
     }
 
     private fun updatePlaybackQuality() {
@@ -2995,18 +3508,14 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
 
             val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val outputDevices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            } else emptyArray()
+            val outputDevices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
 
             val bluetoothDevice = outputDevices.firstOrNull {
                 it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
             }
             val usbDevice = outputDevices.firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+                UsbBitPerfectPolicy.isUsbOutputDeviceType(it.type)
             }
             val wiredDevice = outputDevices.firstOrNull {
                 it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
@@ -3018,7 +3527,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
             }
             val mediaRouterSelectedRoute = try {
-                androidx.mediarouter.media.MediaRouter.getInstance(this).selectedRoute
+                androidx.mediarouter.media.MediaRouter.getInstance(applicationContext).selectedRoute
             } catch (_: Exception) { null }
 
             val isSpeakerForced = mediaRouterSelectedRoute?.isDefault == true && usbDevice == null && wiredDevice == null
@@ -3027,14 +3536,32 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             val isUsb = usbDevice != null
             val isWired = wiredDevice != null && !isBt && !isUsb
 
-            val isBitPerfect = isUsb && (appSettings.audioRoutingMode.value == "app")
+            val usbRoutingRequested = appSettings.audioRoutingMode.value == "app"
+            val usbBitPerfectStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                BitPerfectUsbAudioOutputProvider.activeStatus.value
+            } else {
+                null
+            }
+            val trackRateForVerify = engineFormat?.sampleRate?.takeIf { it > 0 } ?: song?.sampleRate ?: 0
+            val isBitPerfect = UsbBitPerfectPolicy.resolveVerifiedBitPerfectState(
+                sdkInt = Build.VERSION.SDK_INT,
+                bitPerfectRoutingRequested = usbRoutingRequested,
+                isUsbOutput = isUsb,
+                activeUsbSampleRateHz = usbBitPerfectStatus?.sampleRateHz,
+                trackSampleRateHz = trackRateForVerify
+            )
 
             val outputDeviceType: String
             val outputDeviceName: String
             when {
                 isUsb -> {
-                    outputDeviceType = if (isBitPerfect) "USB DAC (Bit-Perfect)" else "USB Audio Device"
-                    val devName = usbDevice.productName?.toString()?.takeIf { it.isNotBlank() }
+                    outputDeviceType = when {
+                        isBitPerfect -> "USB DAC (Bit-Perfect)"
+                        usbRoutingRequested -> "USB Audio Device (Mixer Fallback)"
+                        else -> "USB Audio Device"
+                    }
+                    val devName = usbBitPerfectStatus?.deviceName?.takeIf { it.isNotBlank() }
+                        ?: usbDevice.productName?.toString()?.takeIf { it.isNotBlank() }
                     outputDeviceName = devName ?: "External USB DAC"
                 }
                 isBt -> {
@@ -3064,17 +3591,30 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             val sourceChannels = (song?.channels ?: 2).takeIf { it > 0 }
                 ?: (engineFormat?.channelCount ?: 2)
 
-            val decodedSampleRate = engineFormat?.sampleRate ?: sourceSampleRate
-            val decodedChannels = engineFormat?.channelCount ?: sourceChannels
+            val decodedSampleRate = usbBitPerfectStatus?.sampleRateHz?.takeIf { isBitPerfect && it > 0 }
+                ?: engineFormat?.sampleRate
+                ?: sourceSampleRate
+            val decodedChannels = usbBitPerfectStatus?.channelCount?.takeIf { isBitPerfect && it > 0 }
+                ?: engineFormat?.channelCount
+                ?: sourceChannels
             val decodedMime = engineFormat?.sampleMimeType.orEmpty()
             val decodedBitrate = if (engineFormat != null && engineFormat.bitrate > 0) engineFormat.bitrate / 1000 else sourceBitrate
-            val decodedBitDepth = when (engineFormat?.pcmEncoding) {
+            val effectiveEncoding = if (isBitPerfect && usbBitPerfectStatus != null) {
+                usbBitPerfectStatus.encoding
+            } else {
+                engineFormat?.pcmEncoding ?: C.ENCODING_INVALID
+            }
+            val decodedBitDepth = when (effectiveEncoding) {
                 C.ENCODING_PCM_24BIT -> 24
                 C.ENCODING_PCM_32BIT -> 32
                 C.ENCODING_PCM_FLOAT -> 32
                 C.ENCODING_PCM_16BIT -> 16
                 else -> if (sourceSampleRate >= 88200 || (sourceCodec.contains("FLAC", ignoreCase = true) && sourceBitrate > 1500)) 24 else 16
             }
+
+            val nativeHalSampleRate = try {
+                (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48000
+            } catch (_: Exception) { 48000 }
 
             val currentBtInfo = btInfo
             val btCodec = if (isBt) currentBtInfo?.codec ?: "A2DP" else null
@@ -3088,6 +3628,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 isBitPerfect -> {
                     isResampled = false
                     resamplingDesc = "Bit-Perfect direct pipeline (Android HAL bypass, no resampling)"
+                }
+                isUsb && usbRoutingRequested && sourceSampleRate > 0 && sourceSampleRate != nativeHalSampleRate -> {
+                    isResampled = true
+                    resamplingDesc = "Resampled to ${PlaybackQualityInfo.formatSampleRate(nativeHalSampleRate)} • Bit-perfect USB mixer unavailable for ${PlaybackQualityInfo.formatSampleRate(sourceSampleRate)}"
                 }
                 isBt && btSampleRate != null && btSampleRate > 0 && sourceSampleRate > 0 -> {
                     if (btSampleRate != sourceSampleRate) {
@@ -3115,14 +3659,18 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             val resolvedIcon = PlaybackQualityInfo.resolveIconRes(detectedQuality.qualityType, detectedQuality.qualityLabel)
 
             val isPcmFloatSupported = HiFiCapabilityChecker.isSupported()
-            val nativeHalSampleRate = try {
-                (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48000
-            } catch (_: Exception) { 48000 }
             val isHardwareDecoder = DeviceCapabilitiesProvider.isLikelyHardwareDecoder(decoderName)
 
             val outputQualityStatus: String = when {
                 isBitPerfect -> {
                     "Bit-Perfect • Direct 1:1 hardware pass-through"
+                }
+                isUsb && usbRoutingRequested -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        "USB Mixer Fallback • Bit-perfect mixer requires Android 14+"
+                    } else {
+                        "USB Mixer Fallback • DAC/HAL did not advertise matching bit-perfect mixer"
+                    }
                 }
                 isBt -> {
                     val isLossyBt = btCodec in listOf("SBC", "AAC")
@@ -3207,6 +3755,19 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 val hasNext = player.hasNextMediaItem()
                 val isShuffleEnabled = player.shuffleModeEnabled
                 val repeatMode = player.repeatMode
+                val upNext = buildList {
+                    val curIdx = player.currentMediaItemIndex
+                    val total = player.mediaItemCount
+                    for (offset in 1..3) {
+                        val nextIdx = curIdx + offset
+                        if (nextIdx in 0 until total) {
+                            val meta = player.getMediaItemAt(nextIdx).mediaMetadata
+                            val t = meta.title?.toString()?.trim().orEmpty()
+                            val a = meta.artist?.toString()?.trim().orEmpty()
+                            if (t.isNotBlank()) add(if (a.isNotBlank()) "$t — $a" else t)
+                        }
+                    }
+                }
                 val snapshotKey = buildString {
                     append(song.id)
                     append('|')
@@ -3221,6 +3782,8 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                     append(isShuffleEnabled)
                     append('|')
                     append(repeatMode)
+                    append('|')
+                    append(upNext.joinToString(";"))
                 }
 
                 if (snapshotKey == lastWidgetSnapshotKey) {
@@ -3228,7 +3791,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 }
                 lastWidgetSnapshotKey = snapshotKey
 
-                WidgetUpdater.updateWidget(this, song, player.isPlaying, hasPrevious, hasNext, isFavorite, isShuffleEnabled, repeatMode)
+                WidgetUpdater.updateWidget(this, song, player.isPlaying, hasPrevious, hasNext, isFavorite, isShuffleEnabled, repeatMode, upNext)
             } else {
                 if (lastWidgetSnapshotKey == "empty|false") {
                     return
@@ -3475,7 +4038,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             .setContentIntent(pendingIntent)
             .build()
 
-        val appSettings = chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(this)
+        val appSettings = chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(applicationContext)
         if (!appSettings.sleepTimerNotificationsEnabled.value) {
             return
         }
@@ -3553,12 +4116,45 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             try {
                 val viperRepo = chromahub.rhythm.app.infrastructure.audio.viper.ViperSettingsRepository.getInstance(applicationContext)
                 rhythmViperProcessor = chromahub.rhythm.app.infrastructure.audio.viper.ViperAudioProcessor().apply {
+                    setApplicationContext(applicationContext)
                     updateConfig(viperRepo.configFlow.value)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to create ViPER processor", e)
             }
         }
+
+        if (rhythmParametricEqProcessor == null) {
+            try {
+                rhythmParametricEqProcessor = chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor().also {
+                    syncParametricEqFromSettings(it)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to create Double-precision PEQ processor", e)
+            }
+        }
+    }
+
+    private fun syncParametricEqFromSettings(
+        target: chromahub.rhythm.app.infrastructure.audio.peq.RhythmParametricEqAudioProcessor? = rhythmParametricEqProcessor
+    ) {
+        val peq = target ?: return
+        val bitPerfect = appSettings.audioRoutingMode.value == "app"
+        val useDoublePeq = appSettings.presetsPrefs.doublePrecisionPeqEnabled.value
+        val eqEnabled = appSettings.equalizerEnabled.value && !bitPerfect && useDoublePeq
+        val storedPeq = chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.fromJson(
+            appSettings.presetsPrefs.parametricEqJson.value
+        ) ?: run {
+            val bands = AudioEffectsCoordinator.parseBandLevels(appSettings.equalizerBandLevels.value)
+                ?.toList().orEmpty()
+            if (bands.any { kotlin.math.abs(it) >= 0.01f }) {
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(bands)
+            } else {
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings()
+            }
+        }
+        peq.updateSettings(storedPeq)
+        peq.setEnabled(eqEnabled && !storedPeq.isFlat)
     }
 
     fun initializeAudioEffects() {
@@ -3580,230 +4176,332 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         // Avisa a ecualizadores externos (Poweramp Equalizer, etc.) de la sesion de audio de Rhythm
         ExternalEqualizerSession.open(applicationContext, requestedSessionId)
 
-        pendingAudioEffectsSessionId = requestedSessionId
+        scheduleAudioEffectsSync(
+            sessionId = requestedSessionId,
+            fullSessionSync = true,
+            applyBands = true,
+            useVolumeGuard = false
+        )
+    }
 
-        if (audioEffectsInitJob?.isActive == true) {
-            Log.d(TAG, "Audio effects initialization already in progress; queued latest session: $requestedSessionId")
-            return
-        }
+    private fun scheduleAudioEffectsSync(
+        sessionId: Int = runCatching { getPlayerAudioSessionId() }.getOrDefault(0),
+        fullSessionSync: Boolean = false,
+        applyBands: Boolean = false,
+        useVolumeGuard: Boolean = false
+    ) {
+        if (isServiceDestroyed) return
+        synchronized(effectsQueueLock) {
+            if (sessionId != 0) {
+                pendingAudioEffectsSessionId = sessionId
+            }
+            pendingEffectsSyncRequested = true
+            if (fullSessionSync) pendingEffectsFullSync = true
+            if (applyBands) pendingEffectsApplyBands = true
+            if (useVolumeGuard) pendingEffectsUseVolumeGuard = true
 
-        audioEffectsInitJob = serviceScope.launch(Dispatchers.Default) {
-            while (isActive) {
-                val audioSessionId = pendingAudioEffectsSessionId
-                pendingAudioEffectsSessionId = 0
-                if (audioSessionId == 0) {
-                    break
-                }
+            if (audioEffectsInitJob?.isActive == true) {
+                return
+            }
 
-                audioEffectsInitMutex.withLock {
-                    initializeAudioEffectsInternal(audioSessionId)
+            audioEffectsInitJob = serviceScope.launch(Dispatchers.Default) {
+                while (isActive && !isServiceDestroyed) {
+                    val requestedSession: Int
+                    val doFullSync: Boolean
+                    val doApplyBands: Boolean
+                    val doVolumeGuard: Boolean
+                    synchronized(effectsQueueLock) {
+                        if (!pendingEffectsSyncRequested) {
+                            audioEffectsInitJob = null
+                            return@launch
+                        }
+                        pendingEffectsSyncRequested = false
+                        requestedSession = pendingAudioEffectsSessionId
+                        pendingAudioEffectsSessionId = 0
+                        doFullSync = pendingEffectsFullSync
+                        pendingEffectsFullSync = false
+                        doApplyBands = pendingEffectsApplyBands
+                        pendingEffectsApplyBands = false
+                        doVolumeGuard = pendingEffectsUseVolumeGuard
+                        pendingEffectsUseVolumeGuard = false
+                    }
+
+                    audioEffectsInitMutex.withLock {
+                        reconcileAudioEffectsInternal(
+                            requestedSessionId = requestedSession,
+                            fullSessionSync = doFullSync,
+                            applyBands = doApplyBands,
+                            useVolumeGuard = doVolumeGuard
+                        )
+                    }
                 }
             }
         }
     }
 
-    private suspend fun initializeAudioEffectsInternal(audioSessionId: Int) {
+    private suspend fun reconcileAudioEffectsInternal(
+        requestedSessionId: Int,
+        fullSessionSync: Boolean,
+        applyBands: Boolean,
+        useVolumeGuard: Boolean
+    ) {
+        if (isServiceDestroyed) return
         try {
             isInitializingAudioEffects = true
-            val shouldEnableEqualizer = appSettings.equalizerEnabled.value
-            Log.d(TAG, "Initializing audio effects with session ID: $audioSessionId (current: $currentAudioEffectsSessionId, EQ enabled: $shouldEnableEqualizer)")
+            val resolvedSessionId = withContext(Dispatchers.Main.immediate) {
+                getPlayerAudioSessionId()
+            }.takeIf { it > 0 } ?: requestedSessionId
 
-            if (equalizer == null || currentAudioEffectsSessionId != audioSessionId) {
-                try {
-                    equalizer?.release()
-                    equalizer = null
-                    currentAudioEffectsSessionId = 0
-                    delay(50)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error releasing existing equalizer: ${e.message}")
-                }
+            syncRhythmProcessorsFromSettings()
 
-                try {
-                    // Spatial: el ecualizador interno de Android solo se enciende si el usuario usa el de Rhythm.
-                    // Un efecto de Android siempre encendido controla el volumen de la sesion y provoca un salto de volumen
-                    // ("tronido") cuando un ecualizador externo (Poweramp, etc.) se enciende o se apaga.
-                    equalizer = android.media.audiofx.Equalizer(0, audioSessionId).apply {
-                        enabled = shouldEnableEqualizer && appSettings.audioRoutingMode.value != "app"
+            val shouldAttach = shouldAttachPlatformEqualizer()
+            val (hasEffect, currentAttachedSession) = synchronized(equalizerHandleLock) {
+                (equalizer != null) to attachedEqualizerSessionId
+            }
+            val action = AudioEffectsCoordinator.resolvePlatformEqualizerAction(
+                shouldAttach = shouldAttach,
+                targetSessionId = resolvedSessionId,
+                attachedSessionId = currentAttachedSession,
+                hasAttachedEffect = hasEffect
+            )
+
+            Log.d(
+                TAG,
+                "Reconciling audio effects: session=$resolvedSessionId attachedSession=$currentAttachedSession " +
+                    "shouldAttach=$shouldAttach action=$action fullSync=$fullSessionSync"
+            )
+
+            when (action) {
+                AudioEffectsCoordinator.PlatformEqualizerAction.DETACH -> {
+                    pendingEqualizerLevels = null
+                    pendingDirectBandLevel = null
+                    if (hasEffect) {
+                        val shouldGuard = useVolumeGuard && withContext(Dispatchers.Main.immediate) {
+                            canUseEqualizerVolumeGuard()
+                        }
+                        if (shouldGuard) {
+                            withContext(Dispatchers.Main.immediate) {
+                                transitionPlatformEqualizerWithVolumeGuard(
+                                    enable = false,
+                                    detachOnDisable = true,
+                                    forceRestart = false
+                                )
+                            }
+                        } else {
+                            withContext(Dispatchers.Main.immediate) {
+                                cancelActiveVolumeGuardOnMain()
+                            }
+                            releasePlatformEqualizerNow("not needed by current settings")
+                        }
                     }
-                    currentAudioEffectsSessionId = audioSessionId
-                    Log.d(TAG, "Equalizer initialized with ${equalizer?.numberOfBands} bands for session $audioSessionId")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Equalizer is not available on this device: ${e.message}")
-                    equalizer = null
-                    currentAudioEffectsSessionId = 0
                 }
-            } else {
-                Log.d(TAG, "Equalizer already active for session $audioSessionId, skipping recreation")
+                AudioEffectsCoordinator.PlatformEqualizerAction.ATTACH_AND_ENABLE -> {
+                    if (releasePlatformEqualizerNow("reattaching for session $resolvedSessionId")) {
+                        delay(50)
+                    }
+                    if (isServiceDestroyed || !shouldAttachPlatformEqualizer()) {
+                        return
+                    }
+                    val liveSessionId = withContext(Dispatchers.Main.immediate) {
+                        getPlayerAudioSessionId()
+                    }.takeIf { it > 0 } ?: resolvedSessionId
+                    if (liveSessionId <= 0 || !attachPlatformEqualizerLocked(liveSessionId)) {
+                        return
+                    }
+                    pendingDirectBandLevel = null
+                    applySavedOrPendingLevelsToAttachedEqualizer()
+
+                    val shouldGuard = useVolumeGuard && withContext(Dispatchers.Main.immediate) {
+                        canUseEqualizerVolumeGuard()
+                    }
+                    if (shouldGuard) {
+                        withContext(Dispatchers.Main.immediate) {
+                            transitionPlatformEqualizerWithVolumeGuard(
+                                enable = true,
+                                detachOnDisable = false,
+                                forceRestart = true
+                            )
+                        }
+                    } else {
+                        withContext(Dispatchers.Main.immediate) {
+                            cancelActiveVolumeGuardOnMain()
+                        }
+                        setEqualizerEnabledSafe(true)
+                    }
+                }
+                AudioEffectsCoordinator.PlatformEqualizerAction.KEEP_ENABLED -> {
+                    val directBand = pendingDirectBandLevel
+                    pendingDirectBandLevel = null
+                    if (applyBands || pendingEqualizerLevels != null) {
+                        applySavedOrPendingLevelsToAttachedEqualizer()
+                    } else if (directBand != null) {
+                        applyDirectBandToAttachedEqualizer(directBand.first, directBand.second)
+                    }
+
+                    val needsEnableOrRestore = !getEqualizerEnabledSafe() || withContext(Dispatchers.Main.immediate) {
+                        activeVolumeGuardEnableTarget == false || equalizerVolumeRestoreTarget != null
+                    }
+                    if (needsEnableOrRestore) {
+                        val shouldGuard = useVolumeGuard && withContext(Dispatchers.Main.immediate) {
+                            canUseEqualizerVolumeGuard()
+                        }
+                        if (shouldGuard) {
+                            withContext(Dispatchers.Main.immediate) {
+                                transitionPlatformEqualizerWithVolumeGuard(
+                                    enable = true,
+                                    detachOnDisable = false,
+                                    forceRestart = false
+                                )
+                            }
+                        } else {
+                            withContext(Dispatchers.Main.immediate) {
+                                cancelActiveVolumeGuardOnMain()
+                            }
+                            setEqualizerEnabledSafe(true)
+                        }
+                    }
+                }
             }
 
-            loadSavedAudioEffects()
-
-            audioEffectsInitialized = true
-            Log.d(TAG, "Audio effects initialization completed successfully")
-
+            if (resolvedSessionId > 0) {
+                val sessionChanged = currentAudioEffectsSessionId != resolvedSessionId
+                currentAudioEffectsSessionId = resolvedSessionId
+                audioEffectsInitialized = true
+                if (fullSessionSync || sessionChanged) {
+                    musicHapticsController?.syncAudioSession(resolvedSessionId)
+                }
+            }
         } catch (e: Exception) {
-            Log.e(TAG, "Error initializing audio effects", e)
+            Log.e(TAG, "Error reconciling audio effects", e)
             audioEffectsInitialized = false
         } finally {
             isInitializingAudioEffects = false
         }
     }
-    
-    private fun loadSavedAudioEffects() {
+
+    private fun syncRhythmProcessorsFromSettings() {
         try {
             if (appSettings.audioRoutingMode.value == "app") {
-                Log.i(TAG, "Bit-perfect mode active, setting flat EQ and bypassing DSP audio effects")
-                withEqualizerSafe("bit-perfect flat EQ", Unit) { eq ->
-                    val numberOfBands = eq.numberOfBands.toInt()
-                    for (i in 0 until numberOfBands) {
-                        eq.setBandLevel(i.toShort(), 0)
-                    }
-                }
-                setEqualizerEnabledSafe(false)
                 rhythmBassBoostProcessor?.setEnabled(false)
                 rhythmSpatializationProcessor?.setEnabled(false)
                 rhythmMonoAudioProcessor?.setEnabled(false)
+                rhythmParametricEqProcessor?.setEnabled(false)
+                rhythmViperProcessor?.setForcedBypass(true)
+                if (::rhythmPlayerEngine.isInitialized) {
+                    rhythmPlayerEngine.updateTrackSelectionParameters()
+                }
                 return
             }
 
-            if (equalizer != null) {
-                val shouldBeEnabled = appSettings.equalizerEnabled.value
-                Log.d(TAG, "Loading saved effects - EQ should be enabled: $shouldBeEnabled")
-                
-                if (shouldBeEnabled) {
-                    val pending = pendingEqualizerLevels
-                    if (pending != null) {
-                        pendingEqualizerLevels = null
-                        applyEqualizerPreset(pending)
-                    } else {
-                        val bandLevelsString = appSettings.equalizerBandLevels.value
-                        val bandLevels = bandLevelsString.split(",").mapNotNull { it.toFloatOrNull() }
-                        if (bandLevels.isNotEmpty()) {
-                            applyEqualizerPreset(bandLevels.toFloatArray())
-                        }
-                    }
-                    // Enable equalizer AFTER applying levels to avoid audio glitches
-                    setEqualizerEnabledSafe(true)
-                } else {
-                    pendingEqualizerLevels = null
-                    // Spatial: EQ de Rhythm apagado -> bandas planas y efecto de Android APAGADO (no solo plano),
-                    // asi no interfiere con Poweramp ni otros ecualizadores externos.
-                    withEqualizerSafe("set flat bands on load", Unit) { eq ->
-                        val numberOfBands = eq.numberOfBands.toInt()
-                        for (i in 0 until numberOfBands) {
-                            eq.setBandLevel(i.toShort(), 0)
-                        }
-                    }
-                    if (getEqualizerEnabledSafe()) {
-                        setEqualizerEnabledSafe(false)
-                    }
-                }
+            rhythmViperProcessor?.setForcedBypass(false)
+            syncParametricEqFromSettings()
 
-                val actualState = getEqualizerEnabledSafe()
-                if (shouldBeEnabled && !actualState) {
-                    Log.w(TAG, "EQ was unexpectedly disabled after load, re-enabling")
-                    setEqualizerEnabledSafe(true)
-                }
-            } else {
-                Log.w(TAG, "Cannot load saved equalizer settings: equalizer is null")
-            }
-            
-            // Load Rhythm bass boost settings
             val bassBoostShouldBeEnabled = appSettings.bassBoostEnabled.value
-            if (rhythmBassBoostProcessor != null) {
-                rhythmBassBoostProcessor?.setEnabled(bassBoostShouldBeEnabled)
+            rhythmBassBoostProcessor?.let { processor ->
+                processor.setEnabled(bassBoostShouldBeEnabled)
                 if (bassBoostShouldBeEnabled) {
-                    rhythmBassBoostProcessor?.setStrength(appSettings.bassBoostStrength.value.toShort())
+                    processor.setStrength(appSettings.bassBoostStrength.value.toShort())
                 }
-                Log.d(TAG, "Rhythm bass boost loaded: enabled=$bassBoostShouldBeEnabled, strength=${rhythmBassBoostProcessor?.getStrength()}")
-            } else {
-                Log.w(TAG, "Cannot load bass boost settings: Rhythm processor is null")
             }
-            
-            // Load Rhythm spatialization settings
+
             val virtualizerEnabled = appSettings.virtualizerEnabled.value
             virtualizerStrength = appSettings.virtualizerStrength.value.toShort()
-            if (rhythmSpatializationProcessor != null) {
-                rhythmSpatializationProcessor?.setEnabled(virtualizerEnabled)
-                rhythmSpatializationProcessor?.setStrength(virtualizerStrength)
-                Log.d(TAG, "Rhythm spatialization loaded: enabled=$virtualizerEnabled, strength=$virtualizerStrength")
-            } else {
-                Log.d(TAG, "Cannot load spatialization settings: Rhythm processor is null")
+            rhythmSpatializationProcessor?.let { processor ->
+                processor.setEnabled(virtualizerEnabled)
+                processor.setStrength(virtualizerStrength)
             }
 
-            // Load Rhythm mono audio settings
             val monoAudioEnabled = appSettings.monoAudioEnabled.value
-            if (rhythmMonoAudioProcessor != null) {
-                rhythmMonoAudioProcessor?.setEnabled(monoAudioEnabled)
-                Log.d(TAG, "Rhythm mono audio loaded: enabled=$monoAudioEnabled")
-            }
-            
-            Log.d(TAG, "Loaded saved audio effects - EQ: ${appSettings.equalizerEnabled.value}, Bass: ${appSettings.bassBoostEnabled.value}, Virtualizer: ${appSettings.virtualizerEnabled.value}, Mono: ${appSettings.monoAudioEnabled.value}")
+            rhythmMonoAudioProcessor?.setEnabled(monoAudioEnabled)
+
             if (::rhythmPlayerEngine.isInitialized) {
                 rhythmPlayerEngine.updateTrackSelectionParameters()
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error loading saved audio effects", e)
+            Log.e(TAG, "Error syncing Rhythm processors from settings", e)
         }
     }
-    
+
+    private fun applySavedOrPendingLevelsToAttachedEqualizer() {
+        val pending = pendingEqualizerLevels
+        pendingEqualizerLevels = null
+        val levels = pending ?: AudioEffectsCoordinator.parseBandLevels(appSettings.equalizerBandLevels.value)
+        if (levels != null && levels.isNotEmpty()) {
+            applyEqualizerLevelsInternal(levels)
+        }
+    }
+
+    private fun applyDirectBandToAttachedEqualizer(band: Short, level: Short) {
+        withEqualizerSafe("setBandLevel", Unit) { eq ->
+            val range = eq.bandLevelRange
+            val clamped = level.coerceIn(range[0], range[1])
+            eq.setBandLevel(band, clamped)
+            Log.d(TAG, "Set equalizer band $band to level $clamped")
+        }
+    }
+
+    private fun applyEqualizerLevelsInternal(levels: FloatArray) {
+        withEqualizerSafe("apply preset levels", Unit) { eq ->
+            val numberOfBands = eq.numberOfBands.toInt()
+            val inputBands = levels.size
+            val bandRange = eq.bandLevelRange
+
+            val interpolatedLevels = if (inputBands == numberOfBands) {
+                levels.copyOf()
+            } else {
+                interpolateBands(levels, numberOfBands, eq)
+            }
+
+            val maxGain = interpolatedLevels.maxOrNull() ?: 0f
+            val headroom = if (maxGain > 0f) maxGain else 0f
+
+            for (i in 0 until numberOfBands) {
+                val effectiveLevelDb = interpolatedLevels[i] - headroom
+                val rawLevel = (effectiveLevelDb * 100).toInt().toShort()
+                val clamped = rawLevel.coerceIn(bandRange[0], bandRange[1])
+                eq.setBandLevel(i.toShort(), clamped)
+            }
+            Log.d(TAG, "Applied equalizer preset: ${levels.size} UI bands -> $numberOfBands hardware bands (headroom: -${headroom}dB)")
+        }
+    }
+
     fun setEqualizerEnabled(enabled: Boolean) {
         if (enabled && appSettings.audioRoutingMode.value == "app") {
             Log.i(TAG, "Cannot enable equalizer: Bit-Perfect mode is active")
             return
         }
 
-        if (enabled && equalizer == null) {
-            Log.w(TAG, "Attempting to enable equalizer but equalizer is null. Will reinitialize.")
-            // Try to initialize if we have a valid session ID
-            if (getPlayerAudioSessionId() != 0) {
-                initializeAudioEffects()
-            } else {
-                Log.e(TAG, "Cannot enable equalizer: invalid audio session ID")
-                return
-            }
+        if (appSettings.equalizerEnabled.value != enabled) {
+            appSettings.setEqualizerEnabled(enabled)
         }
-        
-        if (enabled) {
-            // Restore saved band levels first before enabling to avoid dynamic transition glitch
-            val bandLevelsString = appSettings.equalizerBandLevels.value
-            val bandLevels = bandLevelsString.split(",").mapNotNull { it.toFloatOrNull() }
-            if (bandLevels.isNotEmpty()) {
-                applyEqualizerPreset(bandLevels.toFloatArray())
-            }
-            
-            val actualState = setEqualizerEnabledWithVolumeGuard(true)
-            Log.d(TAG, "Equalizer enabled: true, actual state: $actualState")
-            if (!actualState) {
-                Log.e(TAG, "Equalizer state mismatch! Requested: true, Actual: false")
-            }
-        } else {
-            val actualState = setEqualizerEnabledWithVolumeGuard(false)
-            Log.d(TAG, "Equalizer disabled (flat bands + Android effect off, actual state: $actualState)")
+        syncParametricEqFromSettings()
+        if (::rhythmPlayerEngine.isInitialized) {
+            rhythmPlayerEngine.updateTrackSelectionParameters()
         }
+
+        scheduleAudioEffectsSync(
+            applyBands = enabled && shouldAttachPlatformEqualizer(),
+            useVolumeGuard = true
+        )
     }
-    
+
     fun setEqualizerBandLevel(band: Short, level: Short) {
-        try {
-            val bandLevelsString = appSettings.equalizerBandLevels.value
-            val bandLevels = bandLevelsString.split(",").mapNotNull { it.toFloatOrNull() }
-            
-            if (bandLevels.isNotEmpty()) {
-                applyEqualizerPreset(bandLevels.toFloatArray())
-                Log.d(TAG, "Re-applied equalizer preset with headroom after band $band change")
-            } else {
-                equalizer?.let { eq ->
-                    val range = eq.bandLevelRange
-                    val clamped = level.coerceIn(range[0], range[1])
-                    withEqualizerSafe("setBandLevel", Unit) {
-                        it.setBandLevel(band, clamped)
-                    }
-                    Log.d(TAG, "Set equalizer band $band to level $clamped")
-                }
+        syncParametricEqFromSettings()
+        if (!shouldAttachPlatformEqualizer()) {
+            if (synchronized(equalizerHandleLock) { equalizer != null }) {
+                scheduleAudioEffectsSync(applyBands = false, useVolumeGuard = false)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error setting equalizer band level", e)
+            return
         }
+
+        val bandLevels = AudioEffectsCoordinator.parseBandLevels(appSettings.equalizerBandLevels.value)
+        if (bandLevels != null) {
+            pendingEqualizerLevels = bandLevels
+            pendingDirectBandLevel = null
+        } else {
+            pendingDirectBandLevel = band to level
+        }
+        scheduleAudioEffectsSync(applyBands = bandLevels != null, useVolumeGuard = false)
     }
     
     fun getEqualizerBandLevel(band: Short): Short {
@@ -3834,12 +4532,14 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             appendLine("Audio session ID: ${getPlayerAudioSessionId()}")
             appendLine("")
             appendLine("--- Equalizer ---")
-            appendLine("Equalizer object: ${if (equalizer != null) "initialized" else "null"}")
-            equalizer?.let { eq ->
-                appendLine("Enabled state: ${withEqualizerSafe("diagnostics enabled read", false) { it.enabled }}")
-                val bandCount = withEqualizerSafe("diagnostics band count read", 0) { it.numberOfBands.toInt() }
+            val eqSnapshot = synchronized(equalizerHandleLock) { equalizer }
+            appendLine("Equalizer object: ${if (eqSnapshot != null) "initialized (session $attachedEqualizerSessionId)" else "null"}")
+            appendLine("Should attach platform EQ: ${shouldAttachPlatformEqualizer()} (routing=${appSettings.audioRoutingMode.value}, 64-bit PEQ=${appSettings.presetsPrefs.doublePrecisionPeqEnabled.value})")
+            eqSnapshot?.let { eq ->
+                appendLine("Enabled state: ${withEqualizerSafe("diagnostics enabled read", false) { eq.enabled }}")
+                val bandCount = withEqualizerSafe("diagnostics band count read", 0) { eq.numberOfBands.toInt() }
                 appendLine("Number of bands: $bandCount")
-                appendLine("Band levels: ${(0 until bandCount).map { bandIndex -> withEqualizerSafe("diagnostics band level read", 0) { it.getBandLevel(bandIndex.toShort()) } }}")
+                appendLine("Band levels: ${(0 until bandCount).map { bandIndex -> withEqualizerSafe("diagnostics band level read", 0) { eq.getBandLevel(bandIndex.toShort()) } }}")
             }
             appendLine("Settings - Enabled: ${appSettings.equalizerEnabled.value}")
             appendLine("Settings - Preset: ${appSettings.equalizerPreset.value}")
@@ -3872,41 +4572,16 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     }
     
     fun applyEqualizerPreset(levels: FloatArray) {
-        try {
-            if (equalizer == null) {
-                Log.w(TAG, "Equalizer is null when applying preset, queuing pending levels and ensuring init")
-                pendingEqualizerLevels = levels.copyOf()
-                if (getPlayerAudioSessionId() != 0) {
-                    initializeAudioEffects()
-                }
-                return
+        syncParametricEqFromSettings()
+        if (!shouldAttachPlatformEqualizer()) {
+            if (synchronized(equalizerHandleLock) { equalizer != null }) {
+                scheduleAudioEffectsSync(applyBands = false, useVolumeGuard = false)
             }
-            
-            equalizer?.let { eq ->
-                val numberOfBands = eq.numberOfBands.toInt()
-                val inputBands = levels.size
-                val bandRange = eq.bandLevelRange
-                
-                val interpolatedLevels = if (inputBands == numberOfBands) {
-                    levels.copyOf()
-                } else {
-                    interpolateBands(levels, numberOfBands, eq)
-                }
-
-                val maxGain = interpolatedLevels.maxOrNull() ?: 0f
-                val headroom = if (maxGain > 0f) maxGain else 0f
-
-                for (i in 0 until numberOfBands) {
-                    val effectiveLevelDb = interpolatedLevels[i] - headroom
-                    val rawLevel = (effectiveLevelDb * 100).toInt().toShort()
-                    val level = rawLevel.coerceIn(bandRange[0], bandRange[1])
-                    eq.setBandLevel(i.toShort(), level)
-                }
-                Log.d(TAG, "Applied equalizer preset: ${levels.size} UI bands -> $numberOfBands hardware bands (headroom: -${headroom}dB)")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error applying equalizer preset", e)
+            return
         }
+        pendingEqualizerLevels = levels.copyOf()
+        pendingDirectBandLevel = null
+        scheduleAudioEffectsSync(applyBands = true, useVolumeGuard = false)
     }
     
     /**
@@ -3916,63 +4591,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
      * Standard 10-band frequencies: 31Hz, 62Hz, 125Hz, 250Hz, 500Hz, 1kHz, 2kHz, 4kHz, 8kHz, 16kHz
      */
     private fun interpolateBands(inputLevels: FloatArray, outputBands: Int, eq: android.media.audiofx.Equalizer? = null): FloatArray {
-        if (outputBands <= 0 || inputLevels.isEmpty()) return FloatArray(outputBands.coerceAtLeast(0))
-        if (outputBands == 1) {
-            return FloatArray(1) { inputLevels.average().toFloat() }
-        }
-        
-        val result = FloatArray(outputBands)
-        val inputBands = inputLevels.size
-        val standard10Freqs = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
-
-        if (inputBands == 10 && eq != null) {
-            try {
-                val hwFreqs = FloatArray(outputBands) { b ->
-                    (eq.getCenterFreq(b.toShort()) / 1000f).coerceAtLeast(20f)
-                }
-                for (i in 0 until outputBands) {
-                    val targetFreq = hwFreqs[i]
-                    val logTarget = kotlin.math.ln(targetFreq.toDouble())
-                    if (targetFreq <= standard10Freqs.first()) {
-                        result[i] = inputLevels.first()
-                    } else if (targetFreq >= standard10Freqs.last()) {
-                        result[i] = inputLevels.last()
-                    } else {
-                        var idx = 0
-                        while (idx < standard10Freqs.size - 1 && standard10Freqs[idx + 1] < targetFreq) {
-                            idx++
-                        }
-                        val logLow = kotlin.math.ln(standard10Freqs[idx].toDouble())
-                        val logHigh = kotlin.math.ln(standard10Freqs[idx + 1].toDouble())
-                        val fraction = ((logTarget - logLow) / (logHigh - logLow)).toFloat().coerceIn(0f, 1f)
-                        result[i] = inputLevels[idx] * (1f - fraction) + inputLevels[idx + 1] * fraction
-                    }
-                }
-                return result
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to query hardware center frequencies, falling back to heuristic interpolation", e)
-            }
-        }
-        
-        if (outputBands == 5 && inputBands == 10) {
-            result[0] = (inputLevels[0] * 0.25f + inputLevels[1] * 0.5f + inputLevels[2] * 0.25f)
-            result[1] = (inputLevels[3] * 0.5f + inputLevels[4] * 0.5f)
-            result[2] = (inputLevels[5] * 0.5f + inputLevels[6] * 0.5f)
-            result[3] = (inputLevels[7] * 0.5f + inputLevels[8] * 0.5f)
-            result[4] = (inputLevels[8] * 0.25f + inputLevels[9] * 0.75f)
-        } else {
-            // General linear interpolation for other cases
-            val ratio = (inputBands - 1).toFloat() / (outputBands - 1).toFloat()
-            for (i in 0 until outputBands) {
-                val srcPos = i * ratio
-                val lowerIndex = srcPos.toInt().coerceIn(0, inputBands - 1)
-                val upperIndex = (lowerIndex + 1).coerceIn(0, inputBands - 1)
-                val fraction = srcPos - lowerIndex
-                result[i] = inputLevels[lowerIndex] * (1 - fraction) + inputLevels[upperIndex] * fraction
-            }
-        }
-        
-        return result
+        val hwFreqs = if (eq != null && outputBands > 0) {
+            runCatching { FloatArray(outputBands) { b -> eq.getCenterFreq(b.toShort()) / 1000f } }.getOrNull()
+        } else null
+        return AudioEffectsCoordinator.interpolateBands(inputLevels, outputBands, hwFreqs)
     }
     
     fun setBassBoostEnabled(enabled: Boolean) {
@@ -4073,8 +4695,9 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
     
     private fun releaseAudioEffects() {
         try {
-            equalizer?.release()
-            equalizer = null
+            pendingEqualizerLevels = null
+            pendingDirectBandLevel = null
+            releasePlatformEqualizerNow("releaseAudioEffects")
             currentAudioEffectsSessionId = 0
             audioEffectsInitialized = false
             
@@ -4083,15 +4706,48 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             rhythmSpatializationProcessor?.reset()
             rhythmMonoAudioProcessor?.reset()
             rhythmViperProcessor?.reset()
+            rhythmParametricEqProcessor?.reset()
             rhythmBassBoostProcessor = null
             rhythmSpatializationProcessor = null
             rhythmMonoAudioProcessor = null
             rhythmViperProcessor = null
+            rhythmParametricEqProcessor = null
+            musicHapticsController?.release()
+            musicHapticsController = null
+            statusBarLyricController?.clear()
+            statusBarLyricController = null
+            discordPresenceController?.clear()
+            discordPresenceController = null
             
             Log.d(TAG, "Audio effects released")
         } catch (e: Exception) {
             Log.e(TAG, "Error releasing audio effects", e)
         }
+    }
+
+    private fun syncDiscordPresence(isPlaying: Boolean, mediaItem: MediaItem?) {
+        val controller = discordPresenceController ?: return
+        if (!controller.isSupported) return
+        val enabled = appSettings.streamingPrefs.discordRpcEnabled.value
+        val appId = appSettings.streamingPrefs.discordRpcApplicationId.value
+        if (!enabled || mediaItem == null || !isPlaying) {
+            controller.onPlaybackUpdated(enabled, appId, null)
+            return
+        }
+        val song = convertMediaItemToSong(mediaItem)
+        val state = song?.let {
+            chromahub.rhythm.app.infrastructure.network.presence.DiscordPresenceTrackState(
+                title = it.title,
+                artist = it.artist,
+                album = it.album,
+                durationMs = it.duration,
+                positionMs = if (::player.isInitialized) player.currentPosition else 0L,
+                isPlaying = isPlaying,
+                codecLabel = it.codec,
+                sampleRateHz = it.sampleRate
+            )
+        }
+        controller.onPlaybackUpdated(enabled, appId, state)
     }
     
     /**
