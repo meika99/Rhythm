@@ -372,7 +372,7 @@ fun HomeScreen(
     val homeReRhythmSongs = if (isStreamingMode) streamingSongs else songs
     var activeHomeReRhythm by remember { mutableStateOf<ReRhythm?>(null) }
     LaunchedEffect(currentDate, homeReRhythmSongs, isStreamingMode) {
-        activeHomeReRhythm = if (ReRhythmMath.isReRhythmSeason(currentDate)) {
+        activeHomeReRhythm = if (HOME_SHOW_RERHYTHM_BANNER && ReRhythmMath.isReRhythmSeason(currentDate)) {
             runCatching {
                 homeStatsRepo.loadReRhythm(currentDate.year, homeReRhythmSongs)
             }.getOrNull()
@@ -662,6 +662,7 @@ fun HomeScreen(
             ModernScrollableContent(
                 modifier = Modifier.fillMaxSize(),
                 topInset = heroHeaderInset,
+                heroHeaderActions = homeHeaderActions,
                 featuredContent = featuredContent,
                 albums = albums,
                 topArtists = topArtists,
@@ -702,7 +703,6 @@ fun HomeScreen(
                     musicViewModel.refreshLibrary(showMediaScanLoader = false)
                 }
             )
-            HomeHeroHeader(actions = homeHeaderActions)
         }
     } else {
         CollapsibleHeaderScreen(
@@ -804,6 +804,15 @@ fun HomeScreen(
 
 private val HOME_HEADER_TOP_PAD = 4.dp
 private val HOME_HEADER_HEIGHT = 48.dp
+
+/** Aviso del resumen anual (Re:Rhythm) en Inicio: apagado a peticion. Poner true para volver a mostrarlo. */
+private const val HOME_SHOW_RERHYTHM_BANNER = false
+
+/** Secciones cuyas filas horizontales llegan hasta el borde de la pantalla (la siguiente portada asoma cortada). */
+private val HOME_BLEED_SECTIONS = setOf("RECENTLY_PLAYED", "ARTISTS", "NEW_RELEASES", "RECENTLY_ADDED")
+
+/** Margen lateral que cada fila/titulo debe respetar al inicio cuando la seccion no trae relleno propio (0 = el padre ya rellena). */
+private val LocalHomeRowEdge = androidx.compose.runtime.compositionLocalOf { 0.dp }
 
 /** Encabezado fijo del Inicio en telefono: logo a la izquierda y botones a la derecha, sin titulo, siempre arriba. */
 @Composable
@@ -1602,7 +1611,8 @@ private fun ModernScrollableContent(
     coroutineScope: CoroutineScope,
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
-    topInset: Dp = 0.dp
+    topInset: Dp = 0.dp,
+    heroHeaderActions: List<HeaderAction>? = null
 ) {
     val context = LocalContext.current
     val windowSizeClass = calculateWindowSizeClass(context as android.app.Activity)
@@ -1887,11 +1897,8 @@ private fun ModernScrollableContent(
                                 val newReleasesListState = rememberLazyListState()
                                 LazyRow(
                                     state = newReleasesListState,
-                                    modifier = Modifier.horizontalEdgeBlend(
-                                        lazyListState = newReleasesListState,
-                                        fadeWidth = 16.dp
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                    modifier = if (LocalHomeRowEdge.current > 0.dp) Modifier else Modifier.horizontalEdgeBlend(lazyListState = newReleasesListState, fadeWidth = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp + LocalHomeRowEdge.current),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
                                     items(
@@ -1937,11 +1944,8 @@ private fun ModernScrollableContent(
                                 val recentlyAddedListState = rememberLazyListState()
                                 LazyRow(
                                     state = recentlyAddedListState,
-                                    modifier = Modifier.horizontalEdgeBlend(
-                                        lazyListState = recentlyAddedListState,
-                                        fadeWidth = 16.dp
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                    modifier = if (LocalHomeRowEdge.current > 0.dp) Modifier else Modifier.horizontalEdgeBlend(lazyListState = recentlyAddedListState, fadeWidth = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp + LocalHomeRowEdge.current),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
                                     items(
@@ -2162,8 +2166,14 @@ private fun ModernScrollableContent(
                     else -> {
                         if (isLocalSectionVisible(sectionId)) {
                             item(key = "section_${sectionId.lowercase()}") {
-                                Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
-                                    RenderLocalSection(sectionId)
+                                if (!isTablet && sectionId in HOME_BLEED_SECTIONS) {
+                                    CompositionLocalProvider(LocalHomeRowEdge provides horizontalPadding) {
+                                        Box(modifier = Modifier.fillMaxWidth()) { RenderLocalSection(sectionId) }
+                                    }
+                                } else {
+                                    Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+                                        RenderLocalSection(sectionId)
+                                    }
                                 }
                             }
                         }
@@ -2177,6 +2187,7 @@ private fun ModernScrollableContent(
             }
         }
             if (topInset > 0.dp) {
+                val scrimStatusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
                 // Al bajar por la lista, un velo suave bajo el encabezado para que logo y botones se lean sobre el contenido
                 val topScrimAlpha by remember {
                     derivedStateOf {
@@ -2189,7 +2200,7 @@ private fun ModernScrollableContent(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .fillMaxWidth()
-                        .height(topInset + 14.dp)
+                        .height(scrimStatusTop + 14.dp)
                         .graphicsLayer { alpha = topScrimAlpha }
                         .background(
                             Brush.verticalGradient(
@@ -2198,6 +2209,22 @@ private fun ModernScrollableContent(
                                 1.00f to Color.Transparent
                             )
                         )
+                )
+            }
+
+            if (heroHeaderActions != null) {
+                // Logo + lapiz/ajustes solo al principio: suben junto con la lista y desaparecen al bajar
+                HomeHeroHeader(
+                    actions = heroHeaderActions,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .graphicsLayer {
+                            translationY = if (lazyListState.firstVisibleItemIndex == 0) {
+                                -lazyListState.firstVisibleItemScrollOffset.toFloat()
+                            } else {
+                                -size.height * 2f
+                            }
+                        }
                 )
             }
 
@@ -2292,11 +2319,8 @@ private fun ModernRecentlyPlayedSection(
                 val tileWidth = rememberCoverTileWidth(widthSizeClass)
                 LazyRow(
                     state = recentlyPlayedListState,
-                    modifier = Modifier.horizontalEdgeBlend(
-                        lazyListState = recentlyPlayedListState,
-                        fadeWidth = 16.dp
-                    ),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = if (LocalHomeRowEdge.current > 0.dp) Modifier else Modifier.horizontalEdgeBlend(lazyListState = recentlyPlayedListState, fadeWidth = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp + LocalHomeRowEdge.current),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(
@@ -2444,7 +2468,7 @@ private fun ModernSectionTitle(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp)
+            .padding(horizontal = 4.dp + LocalHomeRowEdge.current)
     ) {
         // Titulo a todo el ancho y sin que la letra grande del sistema lo rompa en dos lineas (tope 1.15x)
         val baseDensity = LocalDensity.current
@@ -2554,7 +2578,7 @@ private fun WithMaxFontScale(max: Float, content: @Composable () -> Unit) {
 private fun rememberCoverTileWidth(widthSizeClass: WindowWidthSizeClass): Dp {
     val screen = windowScreenWidthDp().dp
     return when (widthSizeClass) {
-        WindowWidthSizeClass.Compact -> maxOf(124.dp, minOf(176.dp, screen * 0.40f))
+        WindowWidthSizeClass.Compact -> maxOf(112.dp, minOf(176.dp, (screen - 86.dp) / 2f))
         WindowWidthSizeClass.Medium -> 200.dp
         WindowWidthSizeClass.Expanded -> 220.dp
         else -> 160.dp
@@ -3309,11 +3333,8 @@ private fun ModernArtistsSection(
         val artistsListState = rememberLazyListState()
         LazyRow(
             state = artistsListState,
-            modifier = Modifier.horizontalEdgeBlend(
-                lazyListState = artistsListState,
-                fadeWidth = 16.dp
-            ),
-            contentPadding = PaddingValues(horizontal = 4.dp),
+            modifier = if (LocalHomeRowEdge.current > 0.dp) Modifier else Modifier.horizontalEdgeBlend(lazyListState = artistsListState, fadeWidth = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp + LocalHomeRowEdge.current),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             items(
@@ -3893,7 +3914,7 @@ private fun ModernEmptyState(
     ExpressiveCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp + LocalHomeRowEdge.current),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
