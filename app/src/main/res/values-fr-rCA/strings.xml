@@ -35,7 +35,6 @@
     <string name="settings_rhythm_pulse_notifications">Rhythm Notifications de conseils</string>
     <string name="settings_rhythm_pulse_notifications_desc">Recevez des rappels amicaux et des conseils d\'écoute.</string>
     <string name="settings_rhythm_pulse_interval">Intervalle des conseils</string>
-    <string name="settings_rhythm_pulse_interval_dialog_title">Rhythm intervalle de conseils</string>
     <!-- Settings - Queue & Playback -->
     <!-- Settings - Queue -->
     <string name="settings_queue">File d\'attente</string>
@@ -404,7 +403,7 @@
     <string name="player_loading_lyrics">Chargement des paroles…</string>
     <string name="player_queue">File d\'attente</string>
     <string name="player_speed_label">Vitesse</string>
-    <string name="player_pitch_label">Emplacement</string>
+    <string name="player_pitch_label">Hauteur tonale</string>
     <string name="sync_with_speed">Synchronisation avec la vitesse</string>
     <!-- SearchScreen -->
     <string name="search_view_all_songs">Afficher toutes les chansons</string>
@@ -480,12 +479,6 @@
     <string name="onboarding_rhythm_guard_age_hint">Le profil d\'âge aide Rhythm Guard à recommander des limites d\'écoute plus sûres.</string>
     <string name="onboarding_rhythm_guard_tip_1">Le mode automatique applique des valeurs par défaut plus sûres avec une configuration minimale.</string>
     <string name="onboarding_rhythm_guard_tip_3">Le mode manuel vous donne un contrôle total sur les avertissements et les seuils.</string>
-    <string name="onboarding_full_tour_prompt_title">Continuer la visite guidée complète de la configuration ?</string>
-    <string name="onboarding_full_tour_prompt_desc">La configuration principale est terminée. Continuez pour une personnalisation avancée, ou terminez maintenant et explorez le reste plus tard à partir des paramètres.</string>
-    <string name="onboarding_full_tour_prompt_tip_1">La visite complète comprend les options de lecture, de thème, de geste et d\'analyse multimédia.</string>
-    <string name="onboarding_full_tour_prompt_tip_3">Rien ici n’est permanent. Tous les choix peuvent être modifiés ultérieurement.</string>
-    <string name="onboarding_continue_full_tour">Continuer la visite complète</string>
-    <string name="onboarding_finish_now">Terminer la configuration maintenant</string>
     <string name="onboarding_step_progress">%1$d sur %2$d</string>
     <string name="onboarding_media_scan_title">Filtrez votre bibliothèque musicale</string>
     <string name="onboarding_media_scan_desc">Contrôlez quels fichiers audio apparaissent dans votre bibliothèque. Utilisez le mode Liste noire pour masquer les fichiers indésirables (sonneries, notifications) ou le mode Liste blanche pour afficher uniquement des dossiers de musique spécifiques.</string>
@@ -494,10 +487,6 @@
     <string name="onboarding_media_scan_whitelist">Mode liste blanche : afficher uniquement les chansons des dossiers sélectionnés</string>
     <string name="onboarding_complete_title">Vous êtes prêt !</string>
     <string name="onboarding_complete_desc">Rhythm est prêt à jouer ! Votre bibliothèque musicale est analysée en arrière-plan. Voici ce qui est configuré :</string>
-    <string name="onboarding_whats_next">Quelle est la prochaine étape ?</string>
-    <string name="onboarding_next_browse">Parcourez vos chansons, albums et artistes</string>
-    <string name="onboarding_next_create">Créez votre première playlist</string>
-    <string name="onboarding_next_finetune">Affinez l\'audio avec l\'égaliseur</string>
     <string name="onboarding_settings_change">Tous les paramètres peuvent être modifiés à tout moment dans Paramètres</string>
     <!-- Onboarding Navigation -->
     <string name="onboarding_back">Retour</string>
@@ -567,13 +556,6 @@
     <string name="option_library">Bibliothèque</string>
     <!-- Onboarding Media Scan -->
     <string name="onboarding_how_it_works">Comment ça marche</string>
-    <!-- Onboarding Setup Complete -->
-    <string name="onboarding_library_configured">Bibliothèque configurée</string>
-    <string name="onboarding_library_configured_desc">Les préférences d\'organisation de votre bibliothèque musicale sont définies</string>
-    <string name="onboarding_theme_applied">Thème appliqué</string>
-    <string name="onboarding_theme_applied_desc">Vos paramètres de thème et d\'apparence personnalisés sont prêts</string>
-    <string name="onboarding_backup_options">Options de sauvegarde</string>
-    <string name="onboarding_backup_options_desc">Paramètres de sauvegarde et de restauration automatiques configurés</string>
     <!-- Onboarding Update Status UI -->
     <string name="onboarding_in_progress">En cours</string>
     <string name="onboarding_dismiss">Rejeter</string>
@@ -626,16 +608,7 @@
     <string name="miniplayer_swipe_right_hint">← Précédent</string>
     <string name="miniplayer_no_song">Aucune chanson en cours de lecture</string>
     <string name="badge_live">EN DIRECT</string>
-    <!-- Festive Greetings -->
     <!-- Settings -->
-    <string name="settings_tip_theme">Personnalisez votre thème avec des couleurs, des polices et des effets festifs</string>
-    <string name="settings_tip_gestures">Contrôlez la lecture plus rapidement avec des glissements et des tapotements intuitifs, aucun menu supplémentaire n\'est nécessaire.</string>
-    <string name="settings_tip_gestures_swipe">Faites glisser votre doigt vers le haut sur le mini-lecteur pour ouvrir le lecteur complet, puis faites glisser votre doigt vers le bas pour le fermer lorsque vous avez terminé.</string>
-    <string name="settings_tip_gestures_artwork">Faites glisser l\'illustration pour changer de piste et appuyez deux fois sur la pochette de l\'album pour une lecture rapide ou une pause.</string>
-    <string name="settings_tip_media_scan">Utilisez l\'analyse multimédia pour masquer les fichiers indésirables de votre bibliothèque</string>
-    <string name="settings_tip_rhythm_guard_off">Protégez votre audition en activant Rhythm Guard</string>
-    <string name="settings_tip_rhythm_guard_auto">Rhythm Guard gère automatiquement les limites d\'écoute sécurisées</string>
-    <string name="settings_tip_rhythm_guard_manual">Vous contrôlez manuellement Rhythm limites de garde</string>
     <string name="settings_default_screen">Écran d\'accueil par défaut</string>
     <string name="settings_default_screen_desc">Choisissez votre écran de démarrage</string>
     <string name="settings_home_desc">Découvrez de nouvelles musiques et des recommandations</string>
@@ -647,8 +620,8 @@
     <string name="cache_max_size_desc">Définir la taille maximale des données mises en cache</string>
     <string name="cache_about">À propos du cache</string>
     <string name="cache_size_limit">Limite de taille du cache</string>
-    <string name="cache_auto_trim">Trim automatique à 90 %</string>
-    <string name="cache_auto_trim_desc">Le cache est automatiquement supprimé lorsque l\'utilisation atteint 90 %% de la limite</string>
+    <string name="cache_auto_trim" formatted="false">Trim automatique à 90 %</string>
+    <string name="cache_auto_trim_desc" formatted="false">Le cache est automatiquement supprimé lorsque l\'utilisation atteint 90 % de la limite</string>
     <!-- Lyrics -->
     <string name="lyrics_source_priority">Priorité à la source des paroles</string>
     <string name="lyrics_choose_source">Choisissez où chercher les paroles</string>
@@ -689,12 +662,8 @@
     <!-- Components: Licenses -->
     <string name="licenses_title">Licences Open Source</string>
     <string name="licenses_desc">Construit avec d\'étonnants projets open source</string>
-    <string name="licenses_apache">Licences Open Source</string>
     <string name="licenses_attribution">Cette application est sous licence GPL-3.0. Les bibliothèques sont sous licence Apache 2.0 ou sous licences compatibles</string>
     <!-- Components: Player Chip Order -->
-    <string name="player_chip_order_title">Ordre des jetons du joueur</string>
-    <string name="player_chip_order_desc">Personnalisez les jetons des joueurs</string>
-    <string name="player_chip_order_saved">Ordre des jetons du joueur et visibilité enregistrées</string>
     <!-- Components: Library Tab Order -->
     <string name="library_tab_order_title">Ordre des onglets de la bibliothèque</string>
     <string name="library_tab_order_desc">Réorganiser et basculer la visibilité</string>
@@ -920,11 +889,6 @@
     <string name="cd_create_playlist">Créer une liste de lecture</string>
     <string name="cd_song_info">Informations sur la chanson</string>
     <string name="cd_no_song_playing">Aucune chanson en cours de lecture</string>
-    <string name="cd_show_actions">Afficher les actions</string>
-    <string name="cd_toggle_favorite">Basculer vers les favoris</string>
-    <string name="cd_show_album">Afficher l\'album</string>
-    <string name="cd_show_artist">Afficher l\'artiste</string>
-    <string name="cd_reorder_chips">Réorganiser les jetons</string>
     <string name="cd_search">Rechercher</string>
     <string name="cd_view_all">Voir tout</string>
     <string name="cd_rhythm_splash">Rhythm</string>
@@ -1239,8 +1203,6 @@
     <string name="player_chip_equalizer">Égaliseur</string>
     <string name="player_chip_album">Albums</string>
     <string name="player_chip_artist">Artiste</string>
-    <string name="player_chip_one_visible">Au moins une puce doit être visible</string>
-    <string name="player_chip_order_reset">Réinitialiser l\'ordre et la visibilité par défaut</string>
     <!-- AutoEQ & Device Configuration -->
     <string name="autoeq_manage">Gérer l\'AutoEQ</string>
     <string name="autoeq_configure_desc">Configurez vos appareils audio avec des profils AutoEQ optimisés pour la meilleure expérience d\'écoute.</string>
@@ -1312,32 +1274,21 @@
     <!-- Additional PlaceholderScreens UI Strings -->
     <string name="settings_about_lyrics_sources">À propos des sources de paroles</string>
     <string name="settings_about_multi_artist">À propos de l\'analyse multi-artistes</string>
-    <string name="settings_adjust_snowflake_size">Ajuster la taille du flocon de neige (taille plus petite = plus de flocons de neige)</string>
-    <string name="settings_adjust_festive_decorations">Ajustez la quantité de décorations festives affichées</string>
     <string name="settings_adjust_artwork_corners">Ajuste la rondeur des coins des pochettes d\'album</string>
     <string name="settings_always_start_collapsed">Toujours démarrer en mode réduit</string>
     <string name="settings_artwork">Oeuvre</string>
     <string name="settings_bass_boost">Augmentation des basses</string>
     <string name="settings_carousel_style">Style carrousel</string>
-    <string name="settings_choose_festive_theme">Choisissez un thème festif</string>
     <string name="settings_choose_header_content">Choisissez ce que vous souhaitez afficher dans l\'en-tête</string>
     <string name="settings_configure_delimiters">Configurer les délimiteurs</string>
     <string name="settings_customize_home_layout">Personnaliser la disposition de l\'écran d\'accueil</string>
     <string name="settings_customize_miniplayer">Personnalisez le lecteur compact qui apparaît en bas de votre écran.</string>
-    <string name="settings_decoration_elements">Éléments de décoration</string>
-    <string name="settings_decoration_intensity">Intensité de la décoration</string>
     <string name="settings_disable_unused_gestures">Désactivez les gestes inutilisés pour une réponse plus rapide</string>
     <string name="settings_disable_unused_sections">Désactivez les sections inutilisées pour un chargement plus rapide</string>
     <string name="settings_discover_carousel">Découvrir le carrousel</string>
     <string name="settings_discover_carousel_info">Découvrez le carrousel présentant les albums en vedette</string>
     <string name="settings_display_options">Options d\'affichage</string>
     <string name="settings_examples">Exemples</string>
-    <string name="settings_intensity">Intensité</string>
-    <string name="settings_more_festivals">Plus de festivals seront ajoutés dans les futures mises à jour</string>
-    <string name="settings_select_festival">Sélectionner un festival</string>
-    <string name="settings_snowflake_display_area">Zone d\'affichage du flocon de neige</string>
-    <string name="settings_snowflake_size">Taille du flocon de neige</string>
-    <string name="settings_toggle_decoration_elements">Basculer les éléments de décoration individuels par position</string>
     <string name="settings_multi_artist_parsing_info">Lorsqu\'il est activé, Rhythm divisera automatiquement les tags d\'artiste contenant plusieurs artistes. Ceci est utile pour les chansons téléchargées avec yt-dlp ou d\'autres outils qui utilisent des délimiteurs comme « / » pour séparer les artistes.\n\nLa barre oblique inverse (\\) peut être utilisée pour échapper aux délimiteurs.</string>
     <!-- Format Strings with Placeholders -->
     <string name="settings_cache_size_2gb">2 Go</string>
@@ -1540,12 +1491,6 @@
     <string name="settings_tablet_layout">Disposition de la tablette sur le téléphone</string>
     <string name="settings_tablet_layout_desc">Utilisez un mini-lecteur de style tablette sur les téléphones</string>
     <!-- Player Customization -->
-    <string name="settings_chip_order">Ordre des jetons et visibilité</string>
-    <string name="settings_chip_order_desc">Personnalisez et réorganisez les jetons d\'action des joueurs</string>
-    <string name="settings_artwork_overlay">Superposition d\'illustrations</string>
-    <string name="settings_artwork_overlay_desc">Afficher la superposition sur les pochettes de l\'album</string>
-    <string name="settings_song_info_artwork">Informations sur la chanson sur les illustrations</string>
-    <string name="settings_song_info_artwork_desc">Afficher le titre et la superposition de l\'artiste sur la pochette de l\'album</string>
     <string name="settings_audio_quality_badges">Insignes de qualité audio</string>
     <string name="settings_audio_quality_badges_desc">Afficher les informations sur le codec et le débit binaire</string>
     <string name="settings_show_lyrics_player">Afficher les paroles</string>
@@ -1584,26 +1529,9 @@
     <string name="settings_import_custom_font">Importer une police personnalisée</string>
     <string name="settings_font_imported_name">Importé : %1$s</string>
     <string name="settings_import_font_desc">Importez votre propre fichier de police (.ttf, .otf)</string>
-    <string name="settings_festive_themes">Thèmes festifs</string>
-    <string name="settings_enable_festive">Activer le thème festif</string>
-    <string name="settings_enable_festive_desc">Afficher des décorations festives dans l\'application</string>
-    <string name="settings_auto_detect_holidays">Détection automatique des jours fériés</string>
-    <string name="settings_auto_detect_holidays_desc">Afficher automatiquement les décorations pour les vacances</string>
     <string name="settings_theme_system">Système</string>
     <string name="settings_theme_light">Lumière</string>
     <string name="settings_theme_dark">Sombre</string>
-    <string name="settings_festival_christmas">Noël</string>
-    <string name="settings_festival_new_year">Nouvel An</string>
-    <string name="settings_area_full">Plein</string>
-    <string name="settings_area_top_third">⅓ supérieur</string>
-    <string name="settings_snowfall">Chutes de neige</string>
-    <string name="settings_snowfall_desc">Flocons de neige animés qui tombent</string>
-    <string name="settings_top_lights">Lumières supérieures</string>
-    <string name="settings_top_lights_desc">Illuminations de Noël en haut</string>
-    <string name="settings_side_garland">Guirlande latérale</string>
-    <string name="settings_side_garland_desc">Ornements sur les côtés</string>
-    <string name="settings_snow_pile">Tas de neige</string>
-    <string name="settings_snow_pile_desc">Neige en bas</string>
     <!-- Crash Log History -->
     <string name="settings_crash_log_details">Détails du journal des incidents</string>
     <string name="settings_log_copied">Journal copié dans le presse-papiers</string>
@@ -1620,7 +1548,6 @@
     <!-- Expressive Shapes -->
     <string name="settings_shapes_album_art">Pochette d\'album</string>
     <string name="settings_shapes_player_controls">Contrôles du joueur</string>
-    <string name="settings_shapes_mini_player">Mini-lecteur</string>
     <!-- Lyrics Source -->
 
     <!-- API Management / Integrations -->
@@ -1654,10 +1581,6 @@
     <string name="settings_queue_hours_format">Utiliser les heures au format heure</string>
     <string name="settings_queue_hours_format_desc">Heures au format heure</string>
     <!-- Experimental Features Search Strings -->
-    <string name="settings_exp_festive_theme">Thème festif</string>
-    <string name="settings_exp_festive_theme_desc">Décorations festives</string>
-    <string name="settings_exp_auto_detect_holidays">Détection automatique des jours fériés</string>
-    <string name="settings_exp_auto_detect_holidays_desc">Afficher automatiquement les thèmes de vacances</string>
     <string name="settings_exp_ignore_mediastore">Afficher la pochette de la chanson au lieu de la pochette de l\'album</string>
     <string name="settings_exp_ignore_mediastore_desc">Préférer les illustrations intégrées à chaque chanson</string>
     <string name="settings_exp_codec_monitoring">Surveillance des codecs</string>
@@ -1735,8 +1658,6 @@
     <string name="settings_theme_import_font">Importer une police personnalisée</string>
     <string name="settings_theme_import_font_desc">Importez votre propre fichier de police (.ttf, .otf)</string>
     <!-- Player Customization Search Strings -->
-    <string name="settings_player_chip_order">Ordre des jetons et visibilité</string>
-    <string name="settings_player_chip_order_desc">Personnalisez et réorganisez les jetons d\'action des joueurs</string>
     <string name="settings_lyrics_show_translation">Afficher la traduction</string>
     <string name="settings_lyrics_show_translation_desc">Afficher les paroles traduites lorsqu\'elles sont disponibles</string>
     <string name="settings_lyrics_show_romanization">Afficher la romanisation</string>
@@ -1784,7 +1705,6 @@
     <string name="exp_cellular_streaming">Autoriser le streaming cellulaire</string>
     <string name="exp_codec_monitoring">Surveillance des codecs</string>
     <string name="exp_codec_monitoring_desc">Enregistrer les informations sur le codec audio et le format pour le débogage</string>
-    <string name="exp_developer_debugging">Développeur et débogage</string>
     <string name="exp_test_crash">Test de crash</string>
     <string name="exp_test_crash_desc">Forcer le crash de l\'application pour tester la gestion et le reporting des crashs</string>
     <string name="exp_force_player_compact_mode">Mode compact du joueur forcé</string>
@@ -1806,9 +1726,6 @@
     <string name="settings_home_screen">Accueil</string>
     <string name="settings_lyrics_source">Paroles</string>
     <string name="settings_theme">Thème</string>
-    <string name="theme_auto_detect">Détection automatique des jours fériés</string>
-    <string name="theme_enable_festive">Activer le thème festif</string>
-    <string name="theme_festive_settings">Paramètres du thème festif</string>
     <string name="theme_font_import_failed">Échec de l\'importation du fichier de police</string>
     <string name="theme_font_imported">Police importée avec succès</string>
     <string name="theme_font_invalid">Format de fichier de police invalide</string>
@@ -1820,7 +1737,6 @@
     <string name="externalplaybackactivity_unable_to_open_audio">Impossible d\'ouvrir le fichier audio</string>
     <string name="externalplaybackactivity_unsupported_or_unreadable_audio">Fichier audio non pris en charge ou illisible</string>
     <string name="externalplaybackactivity_failed_to_play_audio">Échec de la lecture du fichier audio</string>
-    <string name="externalplaybackactivity_open_rhythm">Ouvrir Rhythm</string>
     <string name="mainactivity_error_opening_file">Erreur lors de l\'ouverture du fichier</string>
     <string name="mainactivity_unsupported_file_format">Format de fichier non pris en charge</string>
     <string name="mainactivity_failed_to_initialize_media">Échec de l\'initialisation du lecteur multimédia</string>
@@ -1852,7 +1768,6 @@
     <string name="multiselectionbottomsheet_go_to_artist">Aller à l\'artiste</string>
     <string name="multiselectionbottomsheet_edit_tags">Modifier les balises</string>
     <string name="multiselectionbottomsheet_multiselection">Multi-sélection</string>
-    <string name="playlistsongoptionsbottomsheet_song_options">Options de chanson</string>
     <string name="animatedplaybackcontrols_previous">Précédent</string>
     <string name="homesectionorderbottomsheet_fixed_position">Position fixe</string>
     <string name="homesectionorderbottomsheet_section_order_and_visibility">Ordre des sections et visibilité réinitialisés par défaut</string>
@@ -1892,7 +1807,6 @@
     <string name="onboardingscreen_enter_server_password">Entrez le mot de passe du serveur</string>
     <string name="onboardingscreen_successfully_connected">Connexion réussie !</string>
     <string name="onboardingscreen_connecting">Connexion…</string>
-    <string name="onboardingscreen_connect_verify">Connectez-vous et vérifiez</string>
     <string name="splashscreen_go">Go</string>
     <string name="musicviewmodel_failed_to_add_to">Échec de l\'ajout à la file d\'attente : lecteur non initialisé</string>
     <string name="musicviewmodel_failed_to_play_next">Échec de la lecture suivante : lecteur non initialisé</string>
@@ -2003,9 +1917,6 @@
     <string name="expressiveshapessettingsscreen_choose_a_preset">Choisissez un préréglage</string>
     <string name="expressiveshapessettingsscreen_select_a_theme_for">Sélectionnez un thème pour tous les composants</string>
     <string name="expressiveshapessettingsscreen_choose_an_expressive_shape">Choisissez une forme expressive</string>
-    <string name="festivesettingsscreen_festive_theme_type">Type de thème festif</string>
-    <string name="festivesettingsscreen_about_festive_themes">À propos des thèmes festifs</string>
-    <string name="festivesettingsscreen_festive_decorations_add_a">Les décorations festives ajoutent une touche de célébration à votre expérience musicale. Lorsque la détection automatique est activée, les décorations apparaissent automatiquement pendant les vacances comme Noël (15–31 décembre).</string>
     <string name="homescreencustomizationsettingsscreen_immersive_mode_is_active">Le mode immersif est actif. Seuls les contrôles de découverte pris en charge sont affichés.</string>
     <string name="homescreencustomizationsettingsscreen_album_count">Nombre d\'albums</string>
     <string name="librarysettingsscreen_autofetch_artwork">Récupération automatique des illustrations</string>
@@ -2034,10 +1945,7 @@
     <string name="rhythmguardsettingsscreen_library_data">Données de la bibliothèque</string>
     <string name="rhythmguardsettingsscreen_stats_rhythm_guard">Statistiques et Rhythm garde</string>
     <string name="settingsscreen_audio_offload">Déchargement audio</string>
-    <string name="settingsscreen_personalization">Personnalisation</string>
-    <string name="settingsscreen_library_focus">Focus sur la bibliothèque</string>
     <string name="settingsscreen_audio_equalizer">Égaliseur audio</string>
-    <string name="settingsscreen_library_settings">Paramètres de la bibliothèque</string>
     <string name="settingssearch_settings_suggestions">Suggestions de paramètres</string>
     <string name="updatessettingsscreen_simulating_update_installation_success">Simulation de l\'installation de la mise à jour (Succès !)</string>
     <string name="updatessettingsscreen_unable_to_open_release">Impossible d\'ouvrir la page de version</string>
@@ -2047,24 +1955,6 @@
     <string name="widgetsettingsscreen_widget_theme">Thème des widgets</string>
     <string name="widgetsettingsscreen_applies_to_glance_widgets">S\'applique uniquement aux widgets Glance</string>
     <string name="widgetsettingsscreen_personalize_home_screen_widgets">Personnaliser les widgets de l\'écran d\'accueil</string>
-    <string name="festivesplashgreeting_merry_christmas">Joyeux Noël !</string>
-    <string name="festivesplashgreeting_seasons_greetings">🎅 Bonnes Fêtes 🎁</string>
-    <string name="festivesplashgreeting_happy_new_year">Bonne année !</string>
-    <string name="festivesplashgreeting_happy_halloween">Joyeux Halloween !</string>
-    <string name="festivesplashgreeting_spooky_season">👻 Saison effrayante 🦇</string>
-    <string name="festivesplashgreeting_happy_valentines">Joyeuse Saint-Valentin !</string>
-    <string name="festivesplashgreeting_love_is_in_the">💖 L\'amour est dans l\'air 💗</string>
-    <string name="festivethemeexamples_custom_festive_theme">Thème festif personnalisé</string>
-    <string name="festivethemeexamples_autodetected_theme">Thème détecté automatiquement</string>
-    <string name="festivethemeexamples_adjust_snowfall">Ajuster les chutes de neige</string>
-    <string name="festivethemeexamples_medium">Moyen</string>
-    <string name="festivethemeexamples_heavy">Lourd</string>
-    <string name="festivethemeexamples_performance_mode">⚡ Mode Performances</string>
-    <string name="festivethemeexamples_optimized_for_lowerend_devices">Optimisé pour les appareils bas de gamme</string>
-    <string name="festivethemeexamples_select_theme">Sélectionner un thème</string>
-    <string name="festivethemeexamples_christmas">🎄 Noël</string>
-    <string name="festivethemeexamples_new_year">🎉 Nouvel An</string>
-    <string name="festivethemeexamples_using_app_settings">Utilisation des paramètres de l\'application</string>
     <string name="playback_paused_zero_volume">La lecture a été interrompue car le volume a atteint zéro. Augmentez le volume pour reprendre l\'écoute.</string>
     <string name="zero_volume_raise_volume">Augmenter le volume</string>
     <!-- New UI strings for translation -->
@@ -2121,43 +2011,6 @@
     <string name="settings_suggestions">Suggestions de paramètres</string>
     <string name="settings_suggestions_desc">Afficher les suggestions contextuelles en haut</string>
     <string name="settings_performance_desc_optimized">Optimisez l\'haptique, le décodage, le chapiteau et la récupération des illustrations pour réduire le décalage</string>
-    <string name="moment_morning">ce matin</string>
-    <string name="moment_afternoon">cet après-midi</string>
-    <string name="moment_evening">ce soir</string>
-    <string name="moment_night">ce soir</string>
-    <string name="pulse_fresh">Nouvelle énergie de séance</string>
-    <string name="pulse_steady">Rainure stable</string>
-    <string name="pulse_heavy">Écoute intensive</string>
-    <string name="pulse_marathon">Mode Marathon</string>
-    <!-- Settings Tips Details -->
-    <string name="settings_tip_theme_desc_1">Actualisez votre lecteur de musique avec du noir AMOLED vif et de belles couleurs pastel.</string>
-    <string name="settings_tip_theme_desc_2">Faites en sorte que Rhythm soit vraiment le vôtre en faisant correspondre l\'accent de l\'application à votre système.</string>
-    <string name="settings_tip_media_scan_desc_1">Évitez les clips audio indésirables. Définissez explicitement les dossiers dans lesquels nous devons rechercher de la musique.</string>
-    <string name="settings_tip_media_scan_desc_2">Gardez les notes vocales et les sonneries à l\'écart de vos listes de lecture à l\'aide des dossiers de focus.</string>
-    <string name="settings_tip_sleep_timer_desc_1">Endormez-vous pendant que votre musique joue. Nous le mettrons automatiquement en pause.</string>
-    <string name="settings_tip_sleep_timer_desc_2">Réglez une minuterie de mise en veille automatique avant de vous coucher pour que la lecture s\'arrête parfaitement.</string>
-    <string name="settings_tip_equalizer_desc_1">Améliorez votre expérience. Boostez les basses et ajustez les fréquences à l’aide de l’égaliseur.</string>
-    <string name="settings_tip_equalizer_desc_2">Ajustez le son de vos écouteurs en toute sécurité grâce à nos effets audio avancés.</string>
-    <string name="settings_tip_backup_active_desc_1">La ​​sauvegarde automatique est active. Vérifiez vos sections de sauvegarde afin que les restaurations restent propres.</string>
-    <string name="settings_tip_backup_active_desc_2">Protection activée : le calendrier semble bon. Exécutez une sauvegarde manuelle avant les modifications importantes.</string>
-    <string name="settings_tip_backup_inactive_desc_1">La sauvegarde automatique est désactivée. Activez-le pour protéger les listes de lecture et les statistiques de Rhythm Guard.</string>
-    <string name="settings_tip_backup_inactive_desc_2">Pas encore de filet de sécurité. Activez les sauvegardes pour éviter de perdre votre configuration.</string>
-    <string name="settings_tip_updates_active_desc_1">Les mises à jour sont activées. Gardez-les activés pour les correctifs et les améliorations de performances.</string>
-    <string name="settings_tip_updates_active_desc_2">Vous êtes prêt à recevoir des mises à jour. Vérifiez les préférences de chaîne pour la stabilité par rapport à la fraîcheur.</string>
-    <string name="settings_tip_updates_inactive_desc_1">Les mises à jour sont désactivées. Réactivez-les pour qu’ils restent protégés et à jour.</string>
-    <string name="settings_tip_updates_inactive_desc_2">Vous êtes épinglé à la version actuelle. Réactivez les mises à jour lorsque vous êtes prêt.</string>
-    <string name="settings_tip_queue_active_desc_1">Le balayage pour sauter du joueur est actif. Ajustez les règles de file d’attente pour des transitions plus fluides.</string>
-    <string name="settings_tip_queue_active_desc_2">Le saut de geste est activé. Adaptez le comportement de la file d\'attente à votre flux d\'écoute.</string>
-    <string name="settings_tip_queue_inactive_desc_1">Le balayage pour sauter est désactivé. Les contrôles de file d’attente peuvent aider à maintenir une lecture efficace.</string>
-    <string name="settings_tip_queue_inactive_desc_2">Vous préférez les contrôles explicites ? Affinez le comportement de la file d’attente pour une lecture prévisible.</string>
-    <string name="settings_tip_controls_active_desc_1">Les boutons de recherche sont visibles. Personnalisez les commandes du lecteur pour réduire l\'encombrement.</string>
-    <string name="settings_tip_controls_active_desc_2">Lecteur riche en contrôles activé. Ajustez la disposition pour la portée de votre pouce.</string>
-    <string name="settings_tip_controls_inactive_desc_1">Contrôles minimaux du joueur activés. Ajoutez des boutons de recherche si vous manquez des sauts précis.</string>
-    <string name="settings_tip_controls_inactive_desc_2">Mise en page propre active. Réactivez les commandes de recherche pour une gestion plus fine de la lecture.</string>
-    <string name="settings_tip_miniplayer_active_desc_1">La progression du mini-lecteur est visible. Choisissez un style qui correspond à votre thème.</string>
-    <string name="settings_tip_miniplayer_active_desc_2">La barre de progression est active sur le mini-lecteur. Essayez ensuite de modifier la forme et les coins.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_1">La progression du mini-lecteur est masquée. Activez-le pour une connaissance rapide des pistes.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_2">Le mode compact est désormais minimal. Activez la progression pour une meilleure visibilité.</string>
     <!-- Lyrics Source Dialog -->
     <string name="lyrics_source_embedded_first">Intégré en premier</string>
     <string name="lyrics_source_embedded_first_desc">Essayez les métadonnées des fichiers audio → API en ligne → fichiers .lrc</string>
@@ -2513,7 +2366,6 @@
     <string name="nearby_server_discovery_scanning">Recherche de serveurs à proximité…</string>
     <string name="nearby_server_discovery_empty">Aucun serveur à proximité trouvé. Assurez-vous que votre serveur est en cours d\'exécution et connecté au même réseau Wi-Fi.</string>
     <string name="nearby_server_discovery_rescan">Nouvelle numérisation</string>
-    <string name="settings_metadata_editing">Édition des métadonnées</string>
     <string name="settings_enable_album_editing">Activer l\'édition d\'album</string>
     <string name="settings_enable_album_editing_desc">Autoriser l\'édition par lots des métadonnées et des illustrations pour des albums entiers.</string>
     <!-- F-Droid Update Warning -->

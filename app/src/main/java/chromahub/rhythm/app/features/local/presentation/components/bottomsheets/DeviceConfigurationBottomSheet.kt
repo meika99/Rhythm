@@ -470,7 +470,7 @@ fun DeviceConfigurationBottomSheet(
                 if (profile != null) {
                     musicViewModel.applyAutoEQProfile(profile)
                     musicViewModel.setActiveAudioDevice(detectedDeviceForSheet!!)
-                    Toast.makeText(context, "Applied ${profile.name} profile", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.profile_applied, profile.name), Toast.LENGTH_SHORT).show()
                 }
                 showDetectionBottomSheet = false
             },
@@ -599,7 +599,7 @@ fun DeviceConfigurationBottomSheet(
         LaunchedEffect(Unit) {
             importSheetState.show()
         }
-        val dismissImport = {
+        fun dismissImport() {
             scope.launch {
                 importSheetState.hide()
                 showImportDialog = false
@@ -823,7 +823,7 @@ fun DeviceConfigurationBottomSheet(
         LaunchedEffect(Unit) {
             exportSheetState.show()
         }
-        val dismissExport = {
+        fun dismissExport() {
             scope.launch {
                 exportSheetState.hide()
                 showExportDialog = false

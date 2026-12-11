@@ -35,7 +35,6 @@
     <string name="settings_rhythm_pulse_notifications">Rhythm Советы Уведомления</string>
     <string name="settings_rhythm_pulse_notifications_desc">Получайте дружеские напоминания и советы по прослушиванию.</string>
     <string name="settings_rhythm_pulse_interval">Советы по интервалу</string>
-    <string name="settings_rhythm_pulse_interval_dialog_title">Rhythm Интервал подсказок</string>
     <!-- Settings - Queue & Playback -->
     <!-- Settings - Queue -->
     <string name="settings_queue">Очередь</string>
@@ -415,7 +414,7 @@
     <string name="player_loading_lyrics">Загрузка текста…</string>
     <string name="player_queue">Очередь</string>
     <string name="player_speed_label">Скорость</string>
-    <string name="player_pitch_label">Шаг</string>
+    <string name="player_pitch_label">Высота тона</string>
     <string name="sync_with_speed">Синхронизация со скоростью</string>
     <!-- SearchScreen -->
     <string name="search_view_all_songs">Просмотреть все песни</string>
@@ -491,12 +490,6 @@
     <string name="onboarding_rhythm_guard_age_hint">Возрастной профиль помогает Rhythm Guard рекомендовать более безопасные ограничения прослушивания.</string>
     <string name="onboarding_rhythm_guard_tip_1">В автоматическом режиме применяются более безопасные настройки по умолчанию с минимальной настройкой.</string>
     <string name="onboarding_rhythm_guard_tip_3">Ручной режим дает вам полный контроль над предупреждениями и пороговыми значениями.</string>
-    <string name="onboarding_full_tour_prompt_title">Продолжить полный тур по установке?</string>
-    <string name="onboarding_full_tour_prompt_desc">Основная настройка завершена. Продолжите расширенную настройку или завершите сейчас, а остальное изучите позже в настройках.</string>
-    <string name="onboarding_full_tour_prompt_tip_1">Полный обзор включает параметры воспроизведения, темы, жестов и сканирования мультимедиа.</string>
-    <string name="onboarding_full_tour_prompt_tip_3">Ничто здесь не вечно. Все варианты можно изменить позже.</string>
-    <string name="onboarding_continue_full_tour">Продолжить полный тур</string>
-    <string name="onboarding_finish_now">Завершить настройку сейчас</string>
     <string name="onboarding_step_progress">%1$d из %2$d</string>
     <string name="onboarding_media_scan_title">Фильтрация вашей музыкальной библиотеки</string>
     <string name="onboarding_media_scan_desc">Управляйте тем, какие аудиофайлы будут появляться в вашей библиотеке. Используйте режим «Черный список», чтобы скрыть ненужные файлы (мелодии звонков, уведомления), или режим «Белый список», чтобы отображать только определенные музыкальные папки.</string>
@@ -505,10 +498,6 @@
     <string name="onboarding_media_scan_whitelist">Режим белого списка: показывать только песни из выбранных папок</string>
     <string name="onboarding_complete_title">Все готово!</string>
     <string name="onboarding_complete_desc">Rhythm готов к игре! Ваша музыкальная библиотека сканируется в фоновом режиме. Вот что настроено:</string>
-    <string name="onboarding_whats_next">Что дальше?</string>
-    <string name="onboarding_next_browse">Просмотрите свои песни, альбомы и исполнителей</string>
-    <string name="onboarding_next_create">Создайте свой первый плейлист</string>
-    <string name="onboarding_next_finetune">Точная настройка звука с помощью эквалайзера</string>
     <string name="onboarding_settings_change">Все настройки можно изменить в настройках в любое время</string>
     <!-- Onboarding Navigation -->
     <string name="onboarding_back">Назад</string>
@@ -578,13 +567,6 @@
     <string name="option_library">Библиотека</string>
     <!-- Onboarding Media Scan -->
     <string name="onboarding_how_it_works">Как это работает</string>
-    <!-- Onboarding Setup Complete -->
-    <string name="onboarding_library_configured">Библиотека настроена</string>
-    <string name="onboarding_library_configured_desc">Настройки организации вашей музыкальной библиотеки установлены</string>
-    <string name="onboarding_theme_applied">Примененная тема</string>
-    <string name="onboarding_theme_applied_desc">Ваши настройки темы и внешнего вида готовы</string>
-    <string name="onboarding_backup_options">Параметры резервного копирования</string>
-    <string name="onboarding_backup_options_desc">Настроены настройки автоматического резервного копирования и восстановления</string>
     <!-- Onboarding Update Status UI -->
     <string name="onboarding_in_progress">В процессе</string>
     <string name="onboarding_dismiss">Отклонить</string>
@@ -637,16 +619,7 @@
     <string name="miniplayer_swipe_right_hint">← Предыдущий</string>
     <string name="miniplayer_no_song">Песня не воспроизводится</string>
     <string name="badge_live">ПРЯМОЙ ЭФИР</string>
-    <!-- Festive Greetings -->
     <!-- Settings -->
-    <string name="settings_tip_theme">Настройте свою тему, используя цвета, шрифты и праздничные эффекты</string>
-    <string name="settings_tip_gestures">Управляйте воспроизведением быстрее с помощью интуитивно понятных пролистываний и касаний без дополнительных меню.</string>
-    <string name="settings_tip_gestures_swipe">Проведите пальцем вверх по мини-плееру, чтобы открыть его полностью, затем проведите пальцем вниз, чтобы закрыть его, когда закончите.</string>
-    <string name="settings_tip_gestures_artwork">Проведите по обложке для переключения треков и дважды нажмите на обложку альбома для быстрого воспроизведения или паузы.</string>
-    <string name="settings_tip_media_scan">Используйте сканирование мультимедиа, чтобы скрыть ненужные файлы из вашей библиотеки</string>
-    <string name="settings_tip_rhythm_guard_off">Защитите свой слух, включив Rhythm Guard</string>
-    <string name="settings_tip_rhythm_guard_auto">Rhythm Guard автоматически управляет безопасными пределами прослушивания</string>
-    <string name="settings_tip_rhythm_guard_manual">Вы вручную управляете пределами Rhythm Guard</string>
     <string name="settings_default_screen">Начальный экран по умолчанию</string>
     <string name="settings_default_screen_desc">Выберите стартовый экран</string>
     <string name="settings_home_desc">Откройте для себя новую музыку и рекомендации</string>
@@ -658,8 +631,8 @@
     <string name="cache_max_size_desc">Установите максимальный размер кэшированных данных</string>
     <string name="cache_about">О кэше</string>
     <string name="cache_size_limit">Ограничение размера кэша</string>
-    <string name="cache_auto_trim">Автоматическая обрезка на 90 %</string>
-    <string name="cache_auto_trim_desc">Кэш автоматически обрезается, когда использование достигает 90 %% от лимита</string>
+    <string name="cache_auto_trim" formatted="false">Автоматическая обрезка на 90 %</string>
+    <string name="cache_auto_trim_desc" formatted="false">Кэш автоматически обрезается, когда использование достигает 90 % от лимита</string>
     <!-- Lyrics -->
     <string name="lyrics_source_priority">Приоритет источника текстов</string>
     <string name="lyrics_choose_source">Выберите, где искать тексты песен</string>
@@ -700,12 +673,8 @@
     <!-- Components: Licenses -->
     <string name="licenses_title">Лицензии с открытым исходным кодом</string>
     <string name="licenses_desc">Создан на основе потрясающих проектов с открытым исходным кодом</string>
-    <string name="licenses_apache">Лицензии с открытым исходным кодом</string>
     <string name="licenses_attribution">Это приложение доступно под лицензией GPL-3.0. Библиотеки лицензируются по Apache 2.0 или совместимым лицензиям</string>
     <!-- Components: Player Chip Order -->
-    <string name="player_chip_order_title">Порядок чипсов плеера</string>
-    <string name="player_chip_order_desc">Настройка чипсов плеера</string>
-    <string name="player_chip_order_saved">Порядок чипсов плеера и видимость сохранены</string>
     <!-- Components: Library Tab Order -->
     <string name="library_tab_order_title">Порядок вкладок библиотеки</string>
     <string name="library_tab_order_desc">Изменение порядка и переключение видимости</string>
@@ -931,11 +900,6 @@
     <string name="cd_create_playlist">Создать плейлист</string>
     <string name="cd_song_info">Информация о песне</string>
     <string name="cd_no_song_playing">Песня не воспроизводится</string>
-    <string name="cd_show_actions">Показать действия</string>
-    <string name="cd_toggle_favorite">Переключить избранное</string>
-    <string name="cd_show_album">Показать альбом</string>
-    <string name="cd_show_artist">Показать артиста</string>
-    <string name="cd_reorder_chips">Изменение порядка фишек</string>
     <string name="cd_search">Поиск</string>
     <string name="cd_view_all">Посмотреть все</string>
     <string name="cd_rhythm_splash">Rhythm</string>
@@ -1251,8 +1215,6 @@
     <string name="player_chip_equalizer">Эквалайзер</string>
     <string name="player_chip_album">Альбом</string>
     <string name="player_chip_artist">Исполнитель</string>
-    <string name="player_chip_one_visible">Должен быть виден хотя бы один чипс</string>
-    <string name="player_chip_order_reset">Сброс к порядку и видимости по умолчанию</string>
     <!-- AutoEQ & Device Configuration -->
     <string name="autoeq_manage">Управление автоматическим эквалайзером</string>
     <string name="autoeq_configure_desc">Настройте свои аудиоустройства с помощью оптимизированных профилей AutoEQ для получения наилучших впечатлений от прослушивания.</string>
@@ -1324,32 +1286,21 @@
     <!-- Additional PlaceholderScreens UI Strings -->
     <string name="settings_about_lyrics_sources">Об источниках текстов</string>
     <string name="settings_about_multi_artist">О разборе нескольких исполнителей</string>
-    <string name="settings_adjust_snowflake_size">Отрегулируйте размер снежинки (меньший размер = больше снежинок)</string>
-    <string name="settings_adjust_festive_decorations">Отрегулируйте количество отображаемых праздничных украшений</string>
     <string name="settings_adjust_artwork_corners">Регулирует закругленность углов обложки альбома</string>
     <string name="settings_always_start_collapsed">Всегда начинать свернуто</string>
     <string name="settings_artwork">Иллюстрации</string>
     <string name="settings_bass_boost">Усиление низких частот</string>
     <string name="settings_carousel_style">Стиль «карусель»</string>
-    <string name="settings_choose_festive_theme">Выберите праздничную тему</string>
     <string name="settings_choose_header_content">Выберите, что показывать в заголовке</string>
     <string name="settings_configure_delimiters">Настройка разделителей</string>
     <string name="settings_customize_home_layout">Настройка макета главного экрана</string>
     <string name="settings_customize_miniplayer">Настройте компактный плеер, который появляется в нижней части экрана.</string>
-    <string name="settings_decoration_elements">Элементы декора</string>
-    <string name="settings_decoration_intensity">Интенсивность декора</string>
     <string name="settings_disable_unused_gestures">Отключите неиспользуемые жесты для отзывчивости</string>
     <string name="settings_disable_unused_sections">Отключите неиспользуемые разделы для более быстрой загрузки</string>
     <string name="settings_discover_carousel">Откройте для себя карусель</string>
     <string name="settings_discover_carousel_info">Откройте для себя карусель с избранными альбомами</string>
     <string name="settings_display_options">Параметры отображения</string>
     <string name="settings_examples">Примеры</string>
-    <string name="settings_intensity">Интенсивность</string>
-    <string name="settings_more_festivals">В будущих обновлениях будут добавлены новые фестивали</string>
-    <string name="settings_select_festival">Выбор фестиваля</string>
-    <string name="settings_snowflake_display_area">Область отображения снежинки</string>
-    <string name="settings_snowflake_size">Размер снежинки</string>
-    <string name="settings_toggle_decoration_elements">Переключение отдельных элементов декора по положению</string>
     <string name="settings_multi_artist_parsing_info">Если этот параметр включен, Rhythm автоматически разделит теги исполнителей, содержащие несколько исполнителей. Это полезно для песен, загруженных с помощью yt-dlp или других инструментов, в которых для разделения исполнителей используются такие разделители, как «/».\n\nОбратная косая черта (\\) может использоваться для экранирования разделителей.</string>
     <!-- Format Strings with Placeholders -->
     <string name="settings_cache_size_2gb">2 ГБ</string>
@@ -1555,12 +1506,6 @@
     <string name="settings_tablet_layout">Макет планшета на телефоне</string>
     <string name="settings_tablet_layout_desc">Используйте мини-плеер в стиле планшета на телефонах</string>
     <!-- Player Customization -->
-    <string name="settings_chip_order">Порядок и видимость чипов</string>
-    <string name="settings_chip_order_desc">Настройте и измените порядок чипсов действий плеера</string>
-    <string name="settings_artwork_overlay">Наложение графического изображения</string>
-    <string name="settings_artwork_overlay_desc">Показывать наложение на обложку альбома</string>
-    <string name="settings_song_info_artwork">Информация о песне в обложке</string>
-    <string name="settings_song_info_artwork_desc">Показывать название и исполнителя на обложке альбома</string>
     <string name="settings_audio_quality_badges">Значки качества звука</string>
     <string name="settings_audio_quality_badges_desc">Отображение информации о кодеке и битрейте</string>
     <string name="settings_show_lyrics_player">Показать тексты песен</string>
@@ -1599,26 +1544,9 @@
     <string name="settings_import_custom_font">Импортировать собственный шрифт</string>
     <string name="settings_font_imported_name">Импортировано: %1$s</string>
     <string name="settings_import_font_desc">Импортируйте собственный файл шрифта (.ttf, .otf)</string>
-    <string name="settings_festive_themes">Праздничные темы</string>
-    <string name="settings_enable_festive">Включить праздничную тему</string>
-    <string name="settings_enable_festive_desc">Покажите праздничные украшения в приложении</string>
-    <string name="settings_auto_detect_holidays">Автоматическое определение праздников</string>
-    <string name="settings_auto_detect_holidays_desc">Автоматически показывать праздничные украшения</string>
     <string name="settings_theme_system">Система</string>
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Темная</string>
-    <string name="settings_festival_christmas">Рождество</string>
-    <string name="settings_festival_new_year">Новый год</string>
-    <string name="settings_area_full">Полный</string>
-    <string name="settings_area_top_third">Верхняя ⅓</string>
-    <string name="settings_snowfall">Снегопад</string>
-    <string name="settings_snowfall_desc">Анимированные падающие снежинки</string>
-    <string name="settings_top_lights">Верхние фонари</string>
-    <string name="settings_top_lights_desc">Рождественские гирлянды вверху</string>
-    <string name="settings_side_garland">Боковая гирлянда</string>
-    <string name="settings_side_garland_desc">Орнаменты по бокам</string>
-    <string name="settings_snow_pile">Снежная куча</string>
-    <string name="settings_snow_pile_desc">Снег внизу</string>
     <!-- Crash Log History -->
     <string name="settings_crash_log_details">Подробности журнала сбоев</string>
     <string name="settings_log_copied">Журнал скопирован в буфер обмена</string>
@@ -1635,7 +1563,6 @@
     <!-- Expressive Shapes -->
     <string name="settings_shapes_album_art">Обложка альбома</string>
     <string name="settings_shapes_player_controls">Управление плеером</string>
-    <string name="settings_shapes_mini_player">Мини-плеер</string>
     <!-- Lyrics Source -->
 
     <!-- API Management / Integrations -->
@@ -1669,10 +1596,6 @@
     <string name="settings_queue_hours_format">Использование часов в формате времени</string>
     <string name="settings_queue_hours_format_desc">Часы в формате времени</string>
     <!-- Experimental Features Search Strings -->
-    <string name="settings_exp_festive_theme">Праздничная тема</string>
-    <string name="settings_exp_festive_theme_desc">Праздничные украшения</string>
-    <string name="settings_exp_auto_detect_holidays">Автоматическое определение праздников</string>
-    <string name="settings_exp_auto_detect_holidays_desc">Автопоказ праздничных тем</string>
     <string name="settings_exp_ignore_mediastore">Показывать обложку песни вместо обложки альбома</string>
     <string name="settings_exp_ignore_mediastore_desc">Предпочитать встроенные обложки из каждой песни</string>
     <string name="settings_exp_codec_monitoring">Мониторинг кодеков</string>
@@ -1750,8 +1673,6 @@
     <string name="settings_theme_import_font">Импортировать собственный шрифт</string>
     <string name="settings_theme_import_font_desc">Импортируйте собственный файл шрифта (.ttf, .otf)</string>
     <!-- Player Customization Search Strings -->
-    <string name="settings_player_chip_order">Порядок и видимость чипов</string>
-    <string name="settings_player_chip_order_desc">Настройте и измените порядок чипсов действий плеера</string>
     <string name="settings_lyrics_show_translation">Показать перевод</string>
     <string name="settings_lyrics_show_translation_desc">Отобразить переведенные тексты песен, если они доступны</string>
     <string name="settings_lyrics_show_romanization">Показать романизацию</string>
@@ -1799,7 +1720,6 @@
     <string name="exp_cellular_streaming">Разрешить потоковую передачу по сотовой сети</string>
     <string name="exp_codec_monitoring">Мониторинг кодеков</string>
     <string name="exp_codec_monitoring_desc">Зарегистрировать аудиокодек и информацию о формате для отладки</string>
-    <string name="exp_developer_debugging">Разработка и отладка</string>
     <string name="exp_test_crash">Сбой при тестировании</string>
     <string name="exp_test_crash_desc">Принудительно аварийно завершить работу приложения, чтобы проверить обработку сбоев и отчеты о них</string>
     <string name="exp_force_player_compact_mode">Принудительный компактный режим проигрывателя</string>
@@ -1821,9 +1741,6 @@
     <string name="settings_home_screen">Главная страница</string>
     <string name="settings_lyrics_source">Тексты песен</string>
     <string name="settings_theme">Тема</string>
-    <string name="theme_auto_detect">Автоматическое определение праздников</string>
-    <string name="theme_enable_festive">Включить праздничную тему</string>
-    <string name="theme_festive_settings">Настройки праздничной темы</string>
     <string name="theme_font_import_failed">Не удалось импортировать файл шрифта</string>
     <string name="theme_font_imported">Шрифт успешно импортирован</string>
     <string name="theme_font_invalid">Неверный формат файла шрифта</string>
@@ -1835,7 +1752,6 @@
     <string name="externalplaybackactivity_unable_to_open_audio">Невозможно открыть аудиофайл</string>
     <string name="externalplaybackactivity_unsupported_or_unreadable_audio">Неподдерживаемый или нечитаемый аудиофайл</string>
     <string name="externalplaybackactivity_failed_to_play_audio">Не удалось воспроизвести аудиофайл</string>
-    <string name="externalplaybackactivity_open_rhythm">Открыть Rhythm</string>
     <string name="mainactivity_error_opening_file">Ошибка открытия файла</string>
     <string name="mainactivity_unsupported_file_format">Неподдерживаемый формат файла</string>
     <string name="mainactivity_failed_to_initialize_media">Не удалось инициализировать медиаплеер</string>
@@ -1867,7 +1783,6 @@
     <string name="multiselectionbottomsheet_go_to_artist">Перейти к исполнителю</string>
     <string name="multiselectionbottomsheet_edit_tags">Редактировать теги</string>
     <string name="multiselectionbottomsheet_multiselection">Множественный выбор</string>
-    <string name="playlistsongoptionsbottomsheet_song_options">Варианты песен</string>
     <string name="animatedplaybackcontrols_previous">Предыдущий</string>
     <string name="homesectionorderbottomsheet_fixed_position">Фиксированное положение</string>
     <string name="homesectionorderbottomsheet_section_order_and_visibility">Порядок разделов и видимость сброшены до значений по умолчанию</string>
@@ -1907,7 +1822,6 @@
     <string name="onboardingscreen_enter_server_password">Введите пароль сервера</string>
     <string name="onboardingscreen_successfully_connected">Соединение успешно установлено!</string>
     <string name="onboardingscreen_connecting">Подключение…</string>
-    <string name="onboardingscreen_connect_verify">Подключитесь и проверьте</string>
     <string name="splashscreen_go">Go</string>
     <string name="musicviewmodel_failed_to_add_to">Не удалось добавить в очередь: плеер не инициализирован</string>
     <string name="musicviewmodel_failed_to_play_next">Не удалось начать следующее воспроизведение: плеер не инициализирован</string>
@@ -2018,9 +1932,6 @@
     <string name="expressiveshapessettingsscreen_choose_a_preset">Выберите предустановку</string>
     <string name="expressiveshapessettingsscreen_select_a_theme_for">Выберите тему для всех компонентов</string>
     <string name="expressiveshapessettingsscreen_choose_an_expressive_shape">Выберите выразительную форму</string>
-    <string name="festivesettingsscreen_festive_theme_type">Тип праздничной темы</string>
-    <string name="festivesettingsscreen_about_festive_themes">О праздничных темах</string>
-    <string name="festivesettingsscreen_festive_decorations_add_a">Праздничные украшения добавят нотку праздника вашему музыкальному наслаждению. Если автоматическое обнаружение включено, украшения появляются автоматически во время праздников, таких как Рождество (15–31 декабря).</string>
     <string name="homescreencustomizationsettingsscreen_immersive_mode_is_active">Режим погружения активен. Показаны только поддерживаемые элементы управления обнаружением.</string>
     <string name="homescreencustomizationsettingsscreen_album_count">Количество альбомов</string>
     <string name="librarysettingsscreen_autofetch_artwork">Автоматическое получение изображения</string>
@@ -2049,10 +1960,7 @@
     <string name="rhythmguardsettingsscreen_library_data">Библиотечные данные</string>
     <string name="rhythmguardsettingsscreen_stats_rhythm_guard">Статистика и Rhythm стража</string>
     <string name="settingsscreen_audio_offload">Разгрузка аудио</string>
-    <string name="settingsscreen_personalization">Персонализация</string>
-    <string name="settingsscreen_library_focus">Библиотечный фокус</string>
     <string name="settingsscreen_audio_equalizer">Аудио эквалайзер</string>
-    <string name="settingsscreen_library_settings">Настройки библиотеки</string>
     <string name="settingssearch_settings_suggestions">Рекомендации по настройке</string>
     <string name="updatessettingsscreen_simulating_update_installation_success">Имитация установки обновления (Успех!)</string>
     <string name="updatessettingsscreen_unable_to_open_release">Невозможно открыть страницу релиза</string>
@@ -2062,24 +1970,6 @@
     <string name="widgetsettingsscreen_widget_theme">Тема виджета</string>
     <string name="widgetsettingsscreen_applies_to_glance_widgets">Применяется только к виджетам Glance</string>
     <string name="widgetsettingsscreen_personalize_home_screen_widgets">Персонализация виджетов главного экрана</string>
-    <string name="festivesplashgreeting_merry_christmas">С Рождеством!</string>
-    <string name="festivesplashgreeting_seasons_greetings">🎅 Поздравления с сезоном 🎁</string>
-    <string name="festivesplashgreeting_happy_new_year">С Новым годом!</string>
-    <string name="festivesplashgreeting_happy_halloween">Счастливого Хэллоуина!</string>
-    <string name="festivesplashgreeting_spooky_season">👻 Жуткий сезон 🦇</string>
-    <string name="festivesplashgreeting_happy_valentines">С Днем Святого Валентина!</string>
-    <string name="festivesplashgreeting_love_is_in_the">💖 Любовь витает в воздухе 💗</string>
-    <string name="festivethemeexamples_custom_festive_theme">Пользовательская праздничная тема</string>
-    <string name="festivethemeexamples_autodetected_theme">Автоматически определяемая тема</string>
-    <string name="festivethemeexamples_adjust_snowfall">Настройка снегопада</string>
-    <string name="festivethemeexamples_medium">Средний</string>
-    <string name="festivethemeexamples_heavy">Тяжелый</string>
-    <string name="festivethemeexamples_performance_mode">⚡ Режим производительности</string>
-    <string name="festivethemeexamples_optimized_for_lowerend_devices">Оптимизировано для устройств более низкого уровня</string>
-    <string name="festivethemeexamples_select_theme">Выбор темы</string>
-    <string name="festivethemeexamples_christmas">🎄 Рождество</string>
-    <string name="festivethemeexamples_new_year">🎉 Новый год</string>
-    <string name="festivethemeexamples_using_app_settings">Использование настроек приложения</string>
     <string name="playback_paused_zero_volume">Воспроизведение было приостановлено, поскольку громкость достигла нуля. Увеличьте громкость, чтобы возобновить прослушивание.</string>
     <string name="zero_volume_raise_volume">Увеличение громкости</string>
     <!-- New UI strings for translation -->
@@ -2138,43 +2028,6 @@
     <string name="settings_suggestions">Рекомендации по настройке</string>
     <string name="settings_suggestions_desc">Показывать контекстные подсказки вверху</string>
     <string name="settings_performance_desc_optimized">Оптимизируйте тактильные ощущения, декодирование, выделение и выборку обложек, чтобы уменьшить задержку</string>
-    <string name="moment_morning">сегодня утром</string>
-    <string name="moment_afternoon">сегодня днем</string>
-    <string name="moment_evening">сегодня вечером</string>
-    <string name="moment_night">сегодня вечером</string>
-    <string name="pulse_fresh">Свежая энергия сеанса</string>
-    <string name="pulse_steady">Устойчивая канавка</string>
-    <string name="pulse_heavy">Тяжёлое прослушивание</string>
-    <string name="pulse_marathon">Режим марафона</string>
-    <!-- Settings Tips Details -->
-    <string name="settings_tip_theme_desc_1">Обновите свой музыкальный плеер с помощью яркого черного AMOLED и красивых пастельных тонов.</string>
-    <string name="settings_tip_theme_desc_2">Сделайте Rhythm по-настоящему своим, подобрав акцент приложения к своей системе.</string>
-    <string name="settings_tip_media_scan_desc_1">Избегайте нежелательных аудиоклипов. Явно определите, какие папки мы должны сканировать на наличие музыки.</string>
-    <string name="settings_tip_media_scan_desc_2">Храните голосовые заметки и мелодии звонков подальше от своих плейлистов, используя папки фокуса.</string>
-    <string name="settings_tip_sleep_timer_desc_1">Засыпайте, пока играет музыка. Мы автоматически приостановим его.</string>
-    <string name="settings_tip_sleep_timer_desc_2">Установите автоматический таймер сна перед сном, чтобы воспроизведение останавливалось идеально.</string>
-    <string name="settings_tip_equalizer_desc_1">Повысьте свой опыт. Усильте басы и отрегулируйте частоты с помощью эквалайзера.</string>
-    <string name="settings_tip_equalizer_desc_2">Надежно настройте звук в наушниках с помощью наших усовершенствованных звуковых эффектов.</string>
-    <string name="settings_tip_backup_active_desc_1">Автоматическое резервное копирование активно. Проверьте разделы резервной копии, чтобы восстановления оставались чистыми.</string>
-    <string name="settings_tip_backup_active_desc_2">Защита включена: расписание выглядит хорошо. Перед серьезными изменениями выполните резервное копирование вручную.</string>
-    <string name="settings_tip_backup_inactive_desc_1">Автоматическое резервное копирование отключено. Включите его, чтобы защитить плейлисты и статистику Rhythm Guard.</string>
-    <string name="settings_tip_backup_inactive_desc_2">Никакой системы безопасности пока нет. Включите резервное копирование, чтобы не потерять настройки.</string>
-    <string name="settings_tip_updates_active_desc_1">Обновления включены. Оставьте их включенными для исправлений и улучшения производительности.</string>
-    <string name="settings_tip_updates_active_desc_2">Вы настроены на получение обновлений. Проверьте настройки канала на предмет стабильности и свежести.</string>
-    <string name="settings_tip_updates_inactive_desc_1">Обновления отключены. Снова включите их, чтобы они оставались защищенными и актуальными.</string>
-    <string name="settings_tip_updates_inactive_desc_2">Вы привязаны к текущей сборке. Когда будете готовы, снова включите обновления.</string>
-    <string name="settings_tip_queue_active_desc_1">Проведение пальцем по экрану для пропуска плеера активно. Настройте правила очереди для более плавных переходов.</string>
-    <string name="settings_tip_queue_active_desc_2">Пропуск жестов включен. Сопоставьте поведение очереди с потоком прослушивания.</string>
-    <string name="settings_tip_queue_inactive_desc_1">Функция пропуска по экрану отключена. Элементы управления очередью могут помочь обеспечить эффективность воспроизведения.</string>
-    <string name="settings_tip_queue_inactive_desc_2">Предпочитаете явный контроль? Точная настройка поведения очереди для предсказуемого воспроизведения.</string>
-    <string name="settings_tip_controls_active_desc_1">Кнопки перемотки видны. Настройте элементы управления плеера, чтобы уменьшить беспорядок.</string>
-    <string name="settings_tip_controls_active_desc_2">Включен проигрыватель с расширенными возможностями управления. Настройте макет так, чтобы вы могли дотянуться до него большим пальцем.</string>
-    <string name="settings_tip_controls_inactive_desc_1">Включено минимальное управление плеером. Добавьте кнопки перемотки, если вы пропустите точные прыжки.</string>
-    <string name="settings_tip_controls_inactive_desc_2">Чистая планировка активна. Снова включите элементы управления поиском для более точной обработки воспроизведения.</string>
-    <string name="settings_tip_miniplayer_active_desc_1">Виден прогресс мини-плеера. Выберите стиль, соответствующий вашей теме.</string>
-    <string name="settings_tip_miniplayer_active_desc_2">На мини-плеере активен индикатор выполнения. Затем попробуйте изменить форму и углы.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_1">Прогресс мини-плеера скрыт. Включите его для быстрого отслеживания.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_2">Компактный режим теперь минимален. Включите прогресс для лучшей видимости.</string>
     <!-- Lyrics Source Dialog -->
     <string name="lyrics_source_embedded_first">Сначала встраивается</string>
     <string name="lyrics_source_embedded_first_desc">Попробуйте метаданные аудиофайла → Онлайн API → файлы .lrc</string>
@@ -2534,7 +2387,6 @@
     <string name="nearby_server_discovery_scanning">Сканирование ближайших серверов…</string>
     <string name="nearby_server_discovery_empty">Ближайшие серверы не найдены. Убедитесь, что ваш сервер работает и подключен к той же сети Wi-Fi.</string>
     <string name="nearby_server_discovery_rescan">Повторное сканирование</string>
-    <string name="settings_metadata_editing">Редактирование метаданных</string>
     <string name="settings_enable_album_editing">Включить редактирование альбома</string>
     <string name="settings_enable_album_editing_desc">Разрешить пакетное редактирование метаданных и иллюстраций для целых альбомов.</string>
     <!-- F-Droid Update Warning -->
@@ -2636,9 +2488,24 @@
     <string name="widget_stats_range_all_time_desc">Время прослушивания за всё время</string>
     <string name="settings_queue_autofill">Авто добавление</string>
     <string name="settings_queue_display">Отображение очереди</string>
-    <string name="settings_min_duration_minutes">%1$d мин %2$d сек</string>
-    <string name="settings_min_duration_seconds">%1$d секунд</string>
-    <string name="settings_min_duration_minutes_only">%1$d минут</string>
+    <plurals name="settings_min_duration_minutes">
+        <item quantity="one">%1$d мин %2$d сек</item>
+        <item quantity="few">%1$d мин %2$d сек</item>
+        <item quantity="many">%1$d мин %2$d сек</item>
+        <item quantity="other">%1$d мин %2$d сек</item>
+    </plurals>
+    <plurals name="settings_min_duration_seconds">
+        <item quantity="one">%1$d секунда</item>
+        <item quantity="few">%1$d секунды</item>
+        <item quantity="many">%1$d секунд</item>
+        <item quantity="other">%1$d секунд</item>
+    </plurals>
+    <plurals name="settings_min_duration_minutes_only">
+        <item quantity="one">%1$d минута</item>
+        <item quantity="few">%1$d минуты</item>
+        <item quantity="many">%1$d минут</item>
+        <item quantity="other">%1$d минут</item>
+    </plurals>
     <string name="folder_blocked_success">Заблокированые папки: %1$s</string>
     <string name="folder_whitelisted_success">Разрешённые папки: %1$s</string>
     <string name="error_folder_add_failed">Не удалось найти путь к папке. Пожалуйста, выберите другую папку.</string>

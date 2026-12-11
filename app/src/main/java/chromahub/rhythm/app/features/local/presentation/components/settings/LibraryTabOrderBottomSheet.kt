@@ -6,6 +6,7 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 package chromahub.rhythm.app.features.local.presentation.components.settings
 
+import chromahub.rhythm.app.core.domain.library.LibraryTabPolicy
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.RhythmAdaptiveModalSheet
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SheetAdaptiveType
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.StandardBottomSheetHeader
@@ -98,18 +99,8 @@ fun LibraryTabOrderBottomSheet(
     val scope = rememberCoroutineScope()
     
     // Helper function to get display name and icon for tab
-    fun getTabInfo(tabId: String): Pair<String, MaterialSymbolIcon> {
-        return when (tabId) {
-            "SONGS" -> Pair(context.getString(R.string.settings_tab_songs), RhythmIcons.HeadphonesFilled)
-            "LIKED" -> Pair(context.getString(R.string.settings_tab_liked), RhythmIcons.FavoriteFilled)
-            "PLAYLISTS" -> Pair(context.getString(R.string.settings_tab_playlists), RhythmIcons.PlaylistFilled)
-            "ALBUMS" -> Pair(context.getString(R.string.settings_tab_albums), RhythmIcons.Music.Album)
-            "ARTISTS" -> Pair(context.getString(R.string.settings_tab_artists), RhythmIcons.Artist)
-            "ALBUM_ARTISTS" -> Pair(context.getString(R.string.settings_tab_album_artists), MaterialSymbolIcon("person_pin"))
-            "EXPLORER" -> Pair(context.getString(R.string.settings_tab_explorer), RhythmIcons.Folder)
-            else -> Pair(tabId, RhythmIcons.Music.Song)
-        }
-    }
+    fun getTabInfo(tabId: String): Pair<String, MaterialSymbolIcon> =
+        resolveLibraryTabDisplayInfo(context, tabId)
     
     val lazyListState = rememberLazyListState()
 
@@ -280,7 +271,7 @@ fun LibraryTabOrderBottomSheet(
                             HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
                             appSettings.resetLibraryTabOrder()
                             appSettings.setHiddenLibraryTabs(emptySet())
-                            reorderableList = listOf("SONGS", "LIKED", "PLAYLISTS", "ALBUMS", "ARTISTS", "EXPLORER")
+                            reorderableList = LibraryTabPolicy.DEFAULT_TAB_ORDER
                             hiddenTabsSet = emptySet()
                             Toast.makeText(context, R.string.library_tab_order_reset, Toast.LENGTH_SHORT).show()
                         },

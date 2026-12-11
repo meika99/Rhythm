@@ -63,8 +63,6 @@ import androidx.compose.material3.*
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
@@ -131,6 +129,9 @@ import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveShap
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveShapes
 import chromahub.rhythm.app.shared.presentation.components.common.buildSplashBackdropShapes
 import chromahub.rhythm.app.shared.presentation.components.common.SplashBackgroundOrbs
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeRegistry
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeSelectionMode
+import java.time.LocalDate
 import chromahub.rhythm.app.ui.theme.getFontPreviewStyle
 import chromahub.rhythm.app.ui.theme.getFontFamilyByName
 import kotlinx.coroutines.launch
@@ -156,7 +157,6 @@ import chromahub.rhythm.app.shared.presentation.components.common.rememberExpres
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationProgressDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationResultDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.AppRestartDialog
-import chromahub.rhythm.app.shared.presentation.components.player.PlayerChipOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.HomeSectionOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.LibraryTabOrderBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
@@ -227,7 +227,10 @@ fun FontSource.getDescription(context: Context): String {
 
 
 @Composable
-fun ThemeCustomizationSettingsScreen(onBackClick: () -> Unit) {
+fun ThemeCustomizationSettingsScreen(
+    onBackClick: () -> Unit,
+    onNavigateToRhythmThemes: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val appSettings = AppSettings.getInstance(context)
     val haptic = LocalHapticFeedback.current
@@ -243,6 +246,48 @@ fun ThemeCustomizationSettingsScreen(onBackClick: () -> Unit) {
     val expressiveColors by appSettings.expressiveColors.collectAsState()
     val themeIntensity by appSettings.themeIntensity.collectAsState()
     val floatingNavigationBar by appSettings.floatingNavigationBar.collectAsState()
+    val bottomNavIconOnly by appSettings.bottomNavIconOnly.collectAsState()
+    val floatingNavSearchLeft by appSettings.floatingNavSearchLeft.collectAsState()
+
+    val uiPrefs = remember(appSettings) { appSettings.uiPrefs }
+    val rhythmThemesMode by uiPrefs.rhythmThemesMode.collectAsState()
+    val rhythmThemesSelectedId by uiPrefs.rhythmThemesSelectedId.collectAsState()
+    val today = remember { LocalDate.now() }
+    val resolvedRhythmThemeMode = RhythmThemeSelectionMode.fromStorage(rhythmThemesMode)
+    val activeRhythmThemePack = remember(resolvedRhythmThemeMode, rhythmThemesSelectedId, today) {
+        RhythmThemeRegistry.resolvePack(
+            today = today,
+            mode = resolvedRhythmThemeMode,
+            manualPackId = rhythmThemesSelectedId
+        )
+    }
+    val nextUpcomingRhythmPack = remember(today) {
+        RhythmThemeRegistry.findNextUpcomingPack(today)
+    }
+    val rhythmThemesStatusDesc = when (resolvedRhythmThemeMode) {
+        RhythmThemeSelectionMode.OFF -> stringResource(R.string.exp_rhythm_themes_status_off)
+        RhythmThemeSelectionMode.MANUAL -> {
+            val packTitle = activeRhythmThemePack?.let { stringResource(it.titleRes) }
+                ?: stringResource(R.string.rhythm_theme_doom_title)
+            stringResource(R.string.exp_rhythm_themes_status_manual, packTitle)
+        }
+        RhythmThemeSelectionMode.AUTO -> {
+            if (activeRhythmThemePack != null) {
+                stringResource(
+                    R.string.exp_rhythm_themes_status_auto_active,
+                    stringResource(activeRhythmThemePack.titleRes)
+                )
+            } else if (nextUpcomingRhythmPack != null) {
+                stringResource(
+                    R.string.exp_rhythm_themes_status_auto_waiting,
+                    stringResource(nextUpcomingRhythmPack.titleRes),
+                    nextUpcomingRhythmPack.scheduleLabel
+                )
+            } else {
+                stringResource(R.string.exp_rhythm_themes_mode_auto)
+            }
+        }
+    }
 
     // Font states
     val fontSource by appSettings.fontSource.collectAsState()
@@ -361,19 +406,6 @@ fun ThemeCustomizationSettingsScreen(onBackClick: () -> Unit) {
     var showRestartDialog by remember { mutableStateOf(false) }
     var restartDialogMessage by remember { mutableStateOf("") }
     
-    // Festive theme states
-    val festiveThemeEnabled by appSettings.festiveThemeEnabled.collectAsState()
-    val festiveThemeAutoDetect by appSettings.festiveThemeAutoDetect.collectAsState()
-    val festiveThemeType by appSettings.festiveThemeType.collectAsState()
-    val festiveThemeIntensity by appSettings.festiveThemeIntensity.collectAsState()
-    val festiveSnowflakeSize by appSettings.festiveSnowflakeSize.collectAsState()
-    val festiveSnowflakeArea by appSettings.festiveSnowflakeArea.collectAsState()
-    val festiveShowTopLights by appSettings.festiveShowTopLights.collectAsState()
-    val festiveShowSideGarland by appSettings.festiveShowSideGarland.collectAsState()
-    val festiveShowBottomSnow by appSettings.festiveShowBottomSnow.collectAsState()
-    val festiveShowSnowfall by appSettings.festiveShowSnowfall.collectAsState()
-    var showFestivalSelectionDialog by remember { mutableStateOf(false) }
-    
     // Handle navigation to Expressive Shapes screen with proper animation
     AnimatedContent(
         targetState = navigateToExpressiveShapes,
@@ -480,6 +512,13 @@ fun ThemeCustomizationSettingsScreen(onBackClick: () -> Unit) {
                         context.getString(R.string.settings_amoled_theme_desc),
                         toggleState = amoledTheme,
                         onToggleChange = { appSettings.setAmoledTheme(it) }
+                    ),
+                    SettingItem(
+                        MaterialSymbolIcon("auto_awesome", filled = resolvedRhythmThemeMode != RhythmThemeSelectionMode.OFF),
+                        context.getString(R.string.exp_rhythm_themes),
+                        rhythmThemesStatusDesc,
+                        onClick = { onNavigateToRhythmThemes?.invoke() },
+                        settingKey = "rhythm_themes"
                     )
                 )
             ),
@@ -579,47 +618,23 @@ fun ThemeCustomizationSettingsScreen(onBackClick: () -> Unit) {
                         context.getString(R.string.settings_floating_navigation_desc),
                         toggleState = floatingNavigationBar,
                         onToggleChange = { appSettings.setFloatingNavigationBar(it) }
+                    ),
+                    SettingItem(
+                        MaterialSymbolIcon("label_off"),
+                        context.getString(R.string.settings_bottom_nav_icon_only),
+                        context.getString(R.string.settings_bottom_nav_icon_only_desc),
+                        toggleState = bottomNavIconOnly,
+                        onToggleChange = { appSettings.setBottomNavIconOnly(it) }
+                    ),
+                    SettingItem(
+                        MaterialSymbolIcon("dock_to_right"),
+                        context.getString(R.string.settings_floating_nav_search_left),
+                        context.getString(R.string.settings_floating_nav_search_left_desc),
+                        toggleState = floatingNavSearchLeft,
+                        onToggleChange = { appSettings.setFloatingNavSearchLeft(it) },
+                        enabled = floatingNavigationBar
                     )
                 )
-            ),
-
-            SettingGroup(
-                title = context.getString(R.string.settings_festive_themes),
-                items = buildList {
-                    add(
-                        SettingItem(
-                            MaterialSymbolIcon("celebration"),
-                            context.getString(R.string.settings_enable_festive),
-                            context.getString(R.string.settings_enable_festive_desc),
-                            toggleState = festiveThemeEnabled,
-                            onToggleChange = { appSettings.setFestiveThemeEnabled(it) }
-                        )
-                    )
-                    if (festiveThemeEnabled) {
-                        add(
-                            SettingItem(
-                                MaterialSymbolIcon("event_available"),
-                                context.getString(R.string.settings_auto_detect_holidays),
-                                context.getString(R.string.settings_auto_detect_holidays_desc),
-                                toggleState = festiveThemeAutoDetect,
-                                onToggleChange = { appSettings.setFestiveThemeAutoDetect(it) }
-                            )
-                        )
-                        if (!festiveThemeAutoDetect) {
-                            add(
-                                SettingItem(
-                                    RhythmIcons.AutoAwesome,
-                                    context.getString(R.string.settings_select_festival),
-                                    getFestivalDisplayName(festiveThemeType),
-                                    onClick = {
-                                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                        showFestivalSelectionDialog = true
-                                    }
-                                )
-                            )
-                        }
-                    }
-                }
             )
         )
 
@@ -685,6 +700,16 @@ fun ThemeCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                     toMaterial3SettingsItem(
                                         context = context,
                                         item = group.items[1],
+                                        hapticFeedback = haptic
+                                    )
+                                )
+                            }
+
+                            group.items.firstOrNull { it.settingKey == "rhythm_themes" }?.let { item ->
+                                add(
+                                    toMaterial3SettingsItem(
+                                        context = context,
+                                        item = item,
                                         hapticFeedback = haptic
                                     )
                                 )
@@ -879,264 +904,6 @@ fun ThemeCustomizationSettingsScreen(onBackClick: () -> Unit) {
         context = context,
         haptic = haptic
     )
-
-    // Festival Selection Dialog with Intensity Controls
-    if (showFestivalSelectionDialog) {
-        val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-        
-        RhythmAdaptiveModalSheet(
-            adaptiveType = SheetAdaptiveType.AUTO_DIALOG,
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
-            onDismissRequest = { showFestivalSelectionDialog = false },
-            sheetState = sheetState,
-            dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary) },
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            StandardBottomSheetHeader(
-                title = context.getString(R.string.theme_festive_settings),
-                subtitle = context.getString(R.string.settings_choose_festive_theme),
-                visible = true
-            )
-
-            val festivalListState = rememberLazyListState()
-
-            AdaptiveSheetScrollContainer(
-                lazyListState = festivalListState,
-                modifier = Modifier.fillMaxWidth()
-            ) { endPadding ->
-                LazyColumn(
-                    state = festivalListState,
-                    contentPadding = PaddingValues(
-                        start = 24.dp,
-                        end = 24.dp + endPadding,
-                        bottom = 24.dp + LocalMiniPlayerPadding.current.calculateBottomPadding()
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Text(
-                                text = context.getString(R.string.settings_select_festival),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-
-                            val festivals = listOf(
-                                "CHRISTMAS" to context.getString(R.string.settings_festival_christmas),
-                                "NEW_YEAR" to context.getString(R.string.settings_festival_new_year)
-                            )
-
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                festivals.forEachIndexed { index, (id, name) ->
-                                    val isSelected = id == festiveThemeType
-                                    Card(
-                                        onClick = {
-                                            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                            appSettings.setFestiveThemeType(id)
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = groupedBottomSheetItemShape(index, festivals.size),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = if (isSelected)
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            else
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
-                                        ),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(16.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = name,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected)
-                                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                                else
-                                                    MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = RhythmIcons.CheckCircle,
-                                                    contentDescription = context.getString(R.string.ui_selected),
-                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            Text(
-                                text = context.getString(R.string.settings_decoration_intensity),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(bottom = 12.dp)
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = context.getString(R.string.settings_intensity),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = "${(festiveThemeIntensity * 100).toInt()}%",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val festiveThemeIntensitySliderState = remember(festiveThemeIntensity) {
-                                SliderState(
-                                    value = festiveThemeIntensity,
-                                    trackRange = 0.1f..1f
-                                )
-                            }
-                            festiveThemeIntensitySliderState.value = festiveThemeIntensity
-                            Slider(
-                                state = festiveThemeIntensitySliderState,
-                                onValueChange = { appSettings.setFestiveThemeIntensity(it) },
-                                modifier = Modifier.fillMaxWidth(),
-                                onValueChangeFinished = {
-                                    HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                }
-                            )
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = context.getString(R.string.settings_snowflake_size),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = "${(festiveSnowflakeSize * 100).toInt()}%",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val festiveSnowflakeSizeSliderState = remember(festiveSnowflakeSize) {
-                                SliderState(
-                                    value = festiveSnowflakeSize,
-                                    trackRange = 0.5f..2.0f
-                                )
-                            }
-                            festiveSnowflakeSizeSliderState.value = festiveSnowflakeSize
-                            Slider(
-                                state = festiveSnowflakeSizeSliderState,
-                                onValueChange = { appSettings.setFestiveSnowflakeSize(it) },
-                                modifier = Modifier.fillMaxWidth(),
-                                onValueChangeFinished = {
-                                    HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                }
-                            )
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Text(
-                                text = context.getString(R.string.settings_snowflake_display_area),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FilterChip(
-                                    selected = festiveSnowflakeArea == "FULL_SCREEN",
-                                    onClick = { appSettings.setFestiveSnowflakeArea("FULL_SCREEN") },
-                                    label = { Text(context.getString(R.string.settings_area_full)) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                FilterChip(
-                                    selected = festiveSnowflakeArea == "HEADER_ONLY",
-                                    onClick = { appSettings.setFestiveSnowflakeArea("HEADER_ONLY") },
-                                    label = { Text(context.getString(R.string.settings_area_top_third)) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            Text(
-                                text = context.getString(R.string.settings_decoration_elements),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DecorationToggleCard(
-                                    title = context.getString(R.string.settings_snowfall),
-                                    description = context.getString(R.string.settings_snowfall_desc),
-                                    icon = MaterialSymbolIcon("ac_unit", filled = true),
-                                    isEnabled = festiveShowSnowfall,
-                                    onToggle = { appSettings.setFestiveShowSnowfall(it) }
-                                )
-                                DecorationToggleCard(
-                                    title = context.getString(R.string.settings_top_lights),
-                                    description = context.getString(R.string.settings_top_lights_desc),
-                                    icon = MaterialSymbolIcon("lightbulb", filled = true),
-                                    isEnabled = festiveShowTopLights,
-                                    onToggle = { appSettings.setFestiveShowTopLights(it) }
-                                )
-                                DecorationToggleCard(
-                                    title = context.getString(R.string.settings_side_garland),
-                                    description = context.getString(R.string.settings_side_garland_desc),
-                                    icon = MaterialSymbolIcon("park", filled = true),
-                                    isEnabled = festiveShowSideGarland,
-                                    onToggle = { appSettings.setFestiveShowSideGarland(it) }
-                                )
-                                DecorationToggleCard(
-                                    title = context.getString(R.string.settings_snow_pile),
-                                    description = context.getString(R.string.settings_snow_pile_desc),
-                                    icon = MaterialSymbolIcon("terrain", filled = true),
-                                    isEnabled = festiveShowBottomSnow,
-                                    onToggle = { appSettings.setFestiveShowBottomSnow(it) }
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 

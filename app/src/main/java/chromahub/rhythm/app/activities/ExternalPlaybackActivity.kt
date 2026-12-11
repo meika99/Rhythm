@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.material3.SliderState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +42,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.graphics.Color
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.LocalSongShareHandler
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.RhythmAdaptiveModalSheet
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongShareHost
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongShareRequest
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.shareSongAudioFile
 import chromahub.rhythm.app.shared.presentation.components.lyrics.ActiveLyricLine
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
@@ -57,6 +60,7 @@ import chromahub.rhythm.app.shared.presentation.components.common.RhythmDetailAc
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveShapeTarget
 import chromahub.rhythm.app.shared.presentation.components.common.rememberExpressiveShapeFor
 import chromahub.rhythm.app.shared.presentation.components.common.WaveSlider
+import chromahub.rhythm.app.shared.presentation.components.common.rememberSyncedSliderState
 import chromahub.rhythm.app.shared.presentation.components.common.M3CircularLoader
 import chromahub.rhythm.app.ui.theme.RhythmTheme
 import chromahub.rhythm.app.util.MediaUtils
@@ -93,23 +97,42 @@ class ExternalPlaybackActivity : ComponentActivity() {
 
     private fun handleDismiss() {
         val appSettings = chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(this)
-        if (!appSettings.externalPlayerContinuePlaybackOnClose.value && !openedInRhythm) {
+        val preview = previewController
+        val usingIsolatedPreview = preview != null && (
+            chromahub.rhythm.app.infrastructure.service.player.ExternalPreviewHandoffPlan.shouldUseIsolatedPreview(
+                isolatePreviewEnabled = appSettings.externalPlayerIsolatePreview.value,
+                previewControllerAvailable = true
+            ) || preview.currentSong.value != null
+        )
+        if (usingIsolatedPreview) {
+            if (!appSettings.externalPlayerContinuePlaybackOnClose.value && !openedInRhythm) {
+                preview.pause()
+            }
+        } else if (!appSettings.externalPlayerContinuePlaybackOnClose.value && !openedInRhythm) {
             musicViewModel.pauseMusic()
         }
         finish()
     }
 
+    private var previewController: chromahub.rhythm.app.infrastructure.service.player.ExternalPreviewPlayerController? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        
-        // Connect eagerly and handle the incoming intent immediately for snappier startup.
-        lifecycleScope.launch {
-            musicViewModel.connectToMediaService()
-            handleIntent(intent)
-        }
-        
+
         val appSettings = chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(this)
+        musicViewModel.suppressStartupAutoPlay()
+        val preview = chromahub.rhythm.app.infrastructure.service.player.ExternalPreviewPlayerController(
+            context = applicationContext,
+            scope = lifecycleScope
+        )
+        previewController = preview
+
+        if (!appSettings.externalPlayerIsolatePreview.value) {
+            musicViewModel.connectToMediaService()
+        }
+
+        handleIntent(intent)
 
         setContent {
             val useSystemTheme by themeViewModel.useSystemTheme.collectAsState()
@@ -124,6 +147,9 @@ class ExternalPlaybackActivity : ComponentActivity() {
             val extractedAlbumColors by appSettings.extractedAlbumColors.collectAsState()
             val expressiveColors by appSettings.expressiveColors.collectAsState()
             val themeIntensity by appSettings.themeIntensity.collectAsState()
+            val rhythmThemesMode by appSettings.uiPrefs.rhythmThemesMode.collectAsState()
+            val rhythmThemesSelectedId by appSettings.uiPrefs.rhythmThemesSelectedId.collectAsState()
+            val rhythmThemesBlendMode by appSettings.uiPrefs.rhythmThemesBlendMode.collectAsState()
             val isDarkTheme = if (useSystemTheme) isSystemInDarkTheme() else darkMode
 
             RhythmTheme(
@@ -137,13 +163,28 @@ class ExternalPlaybackActivity : ComponentActivity() {
                 colorSource = colorSource,
                 extractedAlbumColorsJson = extractedAlbumColors,
                 expressiveColors = expressiveColors,
-                themeIntensity = themeIntensity
+                themeIntensity = themeIntensity,
+                enableDynamicEventTheme = true,
+                enableThemeEffects = false,
+                dynamicThemeMode = rhythmThemesMode,
+                dynamicThemeSelectedId = rhythmThemesSelectedId,
+                dynamicThemeBlendMode = rhythmThemesBlendMode
             ) {
                 ExternalPlaybackBottomSheet(
                     musicViewModel = musicViewModel,
+                    previewController = preview,
                     onDismiss = { handleDismiss() },
                     onOpenFullPlayer = {
                         openedInRhythm = true
+                        if (preview.currentSong.value != null) {
+                            val handoff = preview.createOpenInAppHandoff()
+                            preview.pause()
+                            val handoffSong = handoff.song
+                            if (handoff.shouldHandOffToMainService && handoffSong != null) {
+                                musicViewModel.connectToMediaService()
+                                musicViewModel.playExternalAudioFile(handoffSong, handoff.startPositionMs)
+                            }
+                        }
                         val intent = Intent(this, MainActivity::class.java).apply {
                             flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                             putExtra(MainActivity.EXTRA_OPEN_PLAYER, true)
@@ -168,16 +209,33 @@ class ExternalPlaybackActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        musicViewModel.connectToMediaService()
+        musicViewModel.suppressStartupAutoPlay()
+        val appSettings = chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(this)
+        if (!appSettings.externalPlayerIsolatePreview.value) {
+            musicViewModel.connectToMediaService()
+        }
         handleIntent(intent)
     }
 
     override fun onDestroy() {
         playbackRequestJob?.cancel()
         val appSettings = chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(this)
-        if (!appSettings.externalPlayerContinuePlaybackOnClose.value && !openedInRhythm) {
+        val preview = previewController
+        if (preview != null && preview.currentSong.value != null) {
+            val closeHandoff = preview.createCloseHandoff(
+                continueOnClose = appSettings.externalPlayerContinuePlaybackOnClose.value,
+                alreadyOpenedInRhythm = openedInRhythm
+            )
+            val handoffSong = closeHandoff.song
+            if (closeHandoff.shouldHandOffToMainService && handoffSong != null) {
+                musicViewModel.connectToMediaService()
+                musicViewModel.playExternalAudioFile(handoffSong, closeHandoff.startPositionMs)
+            }
+        } else if (!appSettings.externalPlayerContinuePlaybackOnClose.value && !openedInRhythm) {
             musicViewModel.pauseMusic()
         }
+        preview?.release()
+        previewController = null
         super.onDestroy()
     }
 
@@ -209,7 +267,6 @@ class ExternalPlaybackActivity : ComponentActivity() {
         lastHandledUri = uriKey
         playbackRequestJob?.cancel()
         playbackRequestJob = lifecycleScope.launch {
-            musicViewModel.connectToMediaService()
             playExternalFile(uri)
         }
     }
@@ -284,12 +341,34 @@ class ExternalPlaybackActivity : ComponentActivity() {
             Log.d(TAG, "Resolved external song: title=${targetSong.title}, artist=${targetSong.artist}, uri=${targetSong.uri}")
 
             withContext(Dispatchers.Main) {
-                Log.d(TAG, "Calling playExternalAudioFile")
-                musicViewModel.playExternalAudioFile(targetSong)
-
-                // Small delay to let playback start, then check state
-                delay(500)
-                Log.d(TAG, "After playback start - isPlaying=${musicViewModel.isPlaying.value}, currentSong=${musicViewModel.currentSong.value?.title}")
+                val preview = previewController
+                val isolatePreview = chromahub.rhythm.app.shared.data.model.AppSettings
+                    .getInstance(this@ExternalPlaybackActivity)
+                    .externalPlayerIsolatePreview
+                    .value
+                if (chromahub.rhythm.app.infrastructure.service.player.ExternalPreviewHandoffPlan
+                        .shouldUseIsolatedPreview(isolatePreview, preview != null) && preview != null
+                ) {
+                    preview.loadSong(
+                        song = targetSong,
+                        fetchLyrics = { musicViewModel.fetchLyricsForPreviewSong(it) },
+                        autoPlay = true
+                    )
+                    delay(500)
+                    Log.d(
+                        TAG,
+                        "After isolated preview start - isPlaying=${preview.isPlaying.value}, currentSong=${preview.currentSong.value?.title}"
+                    )
+                } else {
+                    preview?.clear()
+                    musicViewModel.connectToMediaService()
+                    musicViewModel.playExternalAudioFile(targetSong)
+                    delay(500)
+                    Log.d(
+                        TAG,
+                        "After direct service playback start - isPlaying=${musicViewModel.isPlaying.value}, currentSong=${musicViewModel.currentSong.value?.title}"
+                    )
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error playing external file", e)
@@ -304,6 +383,7 @@ class ExternalPlaybackActivity : ComponentActivity() {
 @Composable
 fun ExternalPlaybackBottomSheet(
     musicViewModel: MusicViewModel,
+    previewController: chromahub.rhythm.app.infrastructure.service.player.ExternalPreviewPlayerController,
     onDismiss: () -> Unit,
     onOpenFullPlayer: () -> Unit,
     onOpenSettings: () -> Unit
@@ -314,18 +394,35 @@ fun ExternalPlaybackBottomSheet(
     val hapticSetting by appSettings.externalPlayerHapticFeedback.collectAsState()
     val globalHaptics by appSettings.isHapticEnabled.collectAsState()
     val hapticEnabled = hapticSetting && globalHaptics
+    val isolatePreview by appSettings.externalPlayerIsolatePreview.collectAsState()
     val showLyrics by appSettings.externalPlayerShowLyrics.collectAsState()
     val showAudioDetails by appSettings.externalPlayerShowAudioDetails.collectAsState()
     val showWaveSeeker by appSettings.externalPlayerShowWaveSeeker.collectAsState()
     val autoCloseOnFinish by appSettings.externalPlayerAutoCloseOnFinish.collectAsState()
 
-    val currentSong by musicViewModel.currentSong.collectAsState()
-    val isPlaying by musicViewModel.isPlaying.collectAsState()
-    val isBuffering by musicViewModel.isBuffering.collectAsState()
-    val isSeeking by musicViewModel.isSeeking.collectAsState()
-    val progress by musicViewModel.progress.collectAsState()
-    val lyrics by musicViewModel.currentLyrics.collectAsState()
-    val lyricsTimeOffset by musicViewModel.lyricsTimeOffset.collectAsState()
+    val previewSong by previewController.currentSong.collectAsState()
+    val previewPlaying by previewController.isPlaying.collectAsState()
+    val previewBuffering by previewController.isBuffering.collectAsState()
+    val previewSeeking by previewController.isSeeking.collectAsState()
+    val previewProgress by previewController.progress.collectAsState()
+    val previewLyrics by previewController.currentLyrics.collectAsState()
+
+    val serviceSong by musicViewModel.currentSong.collectAsState()
+    val servicePlaying by musicViewModel.isPlaying.collectAsState()
+    val serviceBuffering by musicViewModel.isBuffering.collectAsState()
+    val serviceSeeking by musicViewModel.isSeeking.collectAsState()
+    val serviceProgress by musicViewModel.progress.collectAsState()
+    val serviceLyrics by musicViewModel.currentLyrics.collectAsState()
+    val serviceLyricsOffset by musicViewModel.lyricsTimeOffset.collectAsState()
+
+    val usePreview = isolatePreview || previewSong != null
+    val currentSong = if (usePreview) previewSong else serviceSong
+    val isPlaying = if (usePreview) previewPlaying else servicePlaying
+    val isBuffering = if (usePreview) previewBuffering else serviceBuffering
+    val isSeeking = if (usePreview) previewSeeking else serviceSeeking
+    val progress = if (usePreview) previewProgress else serviceProgress
+    val lyrics = if (usePreview) previewLyrics else serviceLyrics
+    val lyricsTimeOffset = if (usePreview) 0L else serviceLyricsOffset.toLong()
 
     var showContent by remember { mutableStateOf(false) }
     var awaitingSong by remember { mutableStateOf(true) }
@@ -378,12 +475,14 @@ fun ExternalPlaybackBottomSheet(
         if (!awaitingSong && !isBuffering && !isSeeking) {
             // Avoid dismissing on transient nulls during controller/service churn.
             delay(1200)
-            if (currentSong == null && !isBuffering && !isSeeking) {
-                dismissSmoothly()
-            }
+            dismissSmoothly()
         }
     }
-    RhythmAdaptiveModalSheet(
+    SongShareHost(
+        lyricsResolver = { song -> musicViewModel.fetchLyricsForPreviewSong(song) }
+    ) {
+        val songShareHandler = LocalSongShareHandler.current
+        RhythmAdaptiveModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -459,15 +558,16 @@ fun ExternalPlaybackBottomSheet(
                                 if (hapticEnabled) {
                                     HapticUtils.performHapticFeedback(context, haptics, HapticType.MEDIUM)
                                 }
-                                try {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "audio/*"
-                                        putExtra(Intent.EXTRA_STREAM, song.uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(shareIntent, song.title))
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, R.string.materialplayerscreen_unable_to_share_file, Toast.LENGTH_SHORT).show()
+                                val posMs = ((if (isScrubbing) scrubProgress else progress).coerceIn(0f, 1f) * song.duration).toLong()
+                                val req = SongShareRequest(
+                                    song = song,
+                                    lyrics = lyrics,
+                                    currentPositionMs = posMs
+                                )
+                                if (songShareHandler != null) {
+                                    songShareHandler(req)
+                                } else {
+                                    shareSongAudioFile(context, song)
                                 }
                             },
                             isEnd = true,
@@ -512,11 +612,11 @@ fun ExternalPlaybackBottomSheet(
                             target = ExpressiveShapeTarget.PLAYER_ART,
                             fallbackShape = RoundedCornerShape(24.dp)
                         )
-                        val artUri = currentSong?.artworkUri
+                        val artUri = currentSong.artworkUri
                         if (artUri != null) {
                             AsyncImage(
                                 model = artUri,
-                                contentDescription = currentSong?.title,
+                                contentDescription = currentSong.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(88.dp)
@@ -545,7 +645,7 @@ fun ExternalPlaybackBottomSheet(
                             modifier = Modifier.weight(1f)
                         ) {
                             AutoScrollingTextOnDemand(
-                                text = currentSong?.title ?: "Unknown Title",
+                                text = currentSong.title,
                                 style = MaterialTheme.typography.titleLarge.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -554,7 +654,7 @@ fun ExternalPlaybackBottomSheet(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             AutoScrollingTextOnDemand(
-                                text = currentSong?.artist ?: "Unknown Artist",
+                                text = currentSong.artist,
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -563,7 +663,7 @@ fun ExternalPlaybackBottomSheet(
                             if (showAudioDetails) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 AutoScrollingTextOnDemand(
-                                    text = currentSong?.album ?: "Unknown album",
+                                    text = currentSong.album,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                     ),
@@ -621,7 +721,11 @@ fun ExternalPlaybackBottomSheet(
                                         val currentPositionMs =
                                             (song.duration * progress.coerceIn(0f, 1f)).toLong()
                                         if (abs(targetPositionMs - currentPositionMs) >= 750L) {
-                                            musicViewModel.seekTo(targetPositionMs)
+                                            if (usePreview) {
+                                                previewController.seekTo(targetPositionMs)
+                                            } else {
+                                                musicViewModel.seekTo(targetPositionMs)
+                                            }
                                         }
                                         if (hapticEnabled) {
                                             HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
@@ -634,8 +738,7 @@ fun ExternalPlaybackBottomSheet(
                                     isPlaying = isPlaying
                                 )
                             } else {
-                                val seekSliderState = remember { SliderState(value = displayedProgress) }
-                                seekSliderState.value = displayedProgress
+                                val seekSliderState = rememberSyncedSliderState(value = displayedProgress)
                                 Slider(
                                     state = seekSliderState,
                                     onValueChange = { newProgress ->
@@ -650,7 +753,11 @@ fun ExternalPlaybackBottomSheet(
                                         val currentPositionMs =
                                             (song.duration * progress.coerceIn(0f, 1f)).toLong()
                                         if (abs(targetPositionMs - currentPositionMs) >= 750L) {
-                                            musicViewModel.seekTo(targetPositionMs)
+                                            if (usePreview) {
+                                                previewController.seekTo(targetPositionMs)
+                                            } else {
+                                                musicViewModel.seekTo(targetPositionMs)
+                                            }
                                         }
                                         if (hapticEnabled) {
                                             HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
@@ -697,21 +804,33 @@ fun ExternalPlaybackBottomSheet(
                         if (hapticEnabled) {
                             HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
                         }
-                        musicViewModel.skipToPrevious()
+                        if (usePreview) {
+                            previewController.restartOrZero()
+                        } else {
+                            musicViewModel.skipToPrevious()
+                        }
                     },
                     onPlayPause = {
                         if (hapticEnabled) {
                             HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
                         }
                         if (!isBuffering) {
-                            musicViewModel.togglePlayPause()
+                            if (usePreview) {
+                                previewController.togglePlayPause()
+                            } else {
+                                musicViewModel.togglePlayPause()
+                            }
                         }
                     },
                     onNext = {
                         if (hapticEnabled) {
                             HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
                         }
-                        musicViewModel.skipToNext()
+                        if (usePreview) {
+                            previewController.restartOrZero()
+                        } else {
+                            musicViewModel.skipToNext()
+                        }
                     },
                     onSeekBack = {},
                     onSeekForward = {},
@@ -772,6 +891,7 @@ fun ExternalPlaybackBottomSheet(
                 }
             }
         }
+    }
     }
     }
 }

@@ -35,7 +35,6 @@
     <string name="settings_rhythm_pulse_notifications">Rhythm Notificaciones de propinas</string>
     <string name="settings_rhythm_pulse_notifications_desc">Reciba recordatorios amigables y consejos para escuchar.</string>
     <string name="settings_rhythm_pulse_interval">Intervalo de consejos</string>
-    <string name="settings_rhythm_pulse_interval_dialog_title">Rhythm Intervalo de propinas</string>
     <!-- Settings - Queue & Playback -->
     <!-- Settings - Queue -->
     <string name="settings_queue">Cola</string>
@@ -480,12 +479,6 @@
     <string name="onboarding_rhythm_guard_age_hint">El perfil de edad ayuda a Rhythm Guard a recomendar límites de escucha más seguros.</string>
     <string name="onboarding_rhythm_guard_tip_1">El modo automático aplica valores predeterminados más seguros con una configuración mínima.</string>
     <string name="onboarding_rhythm_guard_tip_3">El modo manual le brinda control total sobre las advertencias y los umbrales.</string>
-    <string name="onboarding_full_tour_prompt_title">¿Continuar con el recorrido completo de instalación?</string>
-    <string name="onboarding_full_tour_prompt_desc">La configuración principal está completa. Continúe para una personalización avanzada o finalice ahora y explore el resto más tarde desde Configuración.</string>
-    <string name="onboarding_full_tour_prompt_tip_1">El recorrido completo incluye opciones de reproducción, tema, gestos y escaneo de medios.</string>
-    <string name="onboarding_full_tour_prompt_tip_3">Nada aquí es permanente. Todas las opciones se pueden cambiar más tarde.</string>
-    <string name="onboarding_continue_full_tour">Continuar recorrido completo</string>
-    <string name="onboarding_finish_now">Finalizar la configuración ahora</string>
     <string name="onboarding_step_progress">%1$d de %2$d</string>
     <string name="onboarding_media_scan_title">Filtra tu biblioteca de música</string>
     <string name="onboarding_media_scan_desc">Controla qué archivos de audio aparecen en tu biblioteca. Utilice el modo Lista negra para ocultar archivos no deseados (tonos de llamada, notificaciones) o el modo Lista blanca para mostrar solo carpetas de música específicas.</string>
@@ -494,10 +487,6 @@
     <string name="onboarding_media_scan_whitelist">Modo de lista blanca: muestra solo canciones de carpetas seleccionadas</string>
     <string name="onboarding_complete_title">¡Ya está todo listo!</string>
     <string name="onboarding_complete_desc">¡Rhythm está listo para reproducir! Tu biblioteca de música se está escaneando en segundo plano. Esto es lo que está configurado:</string>
-    <string name="onboarding_whats_next">¿Qué sigue?</string>
-    <string name="onboarding_next_browse">Explora tus canciones, álbumes y artistas</string>
-    <string name="onboarding_next_create">Crea tu primera lista de reproducción</string>
-    <string name="onboarding_next_finetune">Afina el audio con el ecualizador</string>
     <string name="onboarding_settings_change">Todas las configuraciones se pueden cambiar en cualquier momento en Configuración</string>
     <!-- Onboarding Navigation -->
     <string name="onboarding_back">Volver</string>
@@ -567,13 +556,6 @@
     <string name="option_library">Biblioteca</string>
     <!-- Onboarding Media Scan -->
     <string name="onboarding_how_it_works">Cómo funciona</string>
-    <!-- Onboarding Setup Complete -->
-    <string name="onboarding_library_configured">Biblioteca configurada</string>
-    <string name="onboarding_library_configured_desc">Se establecen las preferencias de organización de su biblioteca musical</string>
-    <string name="onboarding_theme_applied">Tema aplicado</string>
-    <string name="onboarding_theme_applied_desc">Su tema personalizado y su configuración de apariencia están listos</string>
-    <string name="onboarding_backup_options">Opciones de copia de seguridad</string>
-    <string name="onboarding_backup_options_desc">Configuraciones de restauración y copia de seguridad automática configuradas</string>
     <!-- Onboarding Update Status UI -->
     <string name="onboarding_in_progress">En progreso</string>
     <string name="onboarding_dismiss">Descartar</string>
@@ -626,16 +608,7 @@
     <string name="miniplayer_swipe_right_hint">← Anterior</string>
     <string name="miniplayer_no_song">No se reproduce ninguna canción</string>
     <string name="badge_live">EN VIVO</string>
-    <!-- Festive Greetings -->
     <!-- Settings -->
-    <string name="settings_tip_theme">Personaliza tu tema con colores, fuentes y efectos festivos</string>
-    <string name="settings_tip_gestures">Controle la reproducción más rápido con toques y deslizamientos intuitivos, sin necesidad de menús adicionales.</string>
-    <string name="settings_tip_gestures_swipe">Desliza el dedo hacia arriba en el minirreproductor para abrir el reproductor completo, luego deslízalo hacia abajo para descartarlo cuando hayas terminado.</string>
-    <string name="settings_tip_gestures_artwork">Desliza la ilustración para cambiar de pista y toca dos veces la carátula del álbum para reproducirla o pausarla rápidamente.</string>
-    <string name="settings_tip_media_scan">Utilice el escaneo de medios para ocultar archivos no deseados de su biblioteca</string>
-    <string name="settings_tip_rhythm_guard_off">Proteja su audición habilitando Rhythm Guard</string>
-    <string name="settings_tip_rhythm_guard_auto">Rhythm Guard gestiona automáticamente los límites de escucha segura</string>
-    <string name="settings_tip_rhythm_guard_manual">Estás controlando manualmente Rhythm Límites de guardia</string>
     <string name="settings_default_screen">Pantalla de inicio predeterminada</string>
     <string name="settings_default_screen_desc">Elige tu pantalla de inicio</string>
     <string name="settings_home_desc">Descubre nueva música y recomendaciones</string>
@@ -647,8 +620,8 @@
     <string name="cache_max_size_desc">Establecer el tamaño máximo para los datos almacenados en caché</string>
     <string name="cache_about">Acerca de la caché</string>
     <string name="cache_size_limit">Límite de tamaño de caché</string>
-    <string name="cache_auto_trim">Recorte automático al 90%</string>
-    <string name="cache_auto_trim_desc">La caché se recorta automáticamente cuando el uso alcanza el 90 %% del límite</string>
+    <string name="cache_auto_trim" formatted="false">Recorte automático al 90%</string>
+    <string name="cache_auto_trim_desc" formatted="false">La caché se recorta automáticamente cuando el uso alcanza el 90 % del límite</string>
     <!-- Lyrics -->
     <string name="lyrics_source_priority">Prioridad de fuente de letras</string>
     <string name="lyrics_choose_source">Elige dónde buscar letras</string>
@@ -689,12 +662,8 @@
     <!-- Components: Licenses -->
     <string name="licenses_title">Licencias de código abierto</string>
     <string name="licenses_desc">Construido con increíbles proyectos de código abierto</string>
-    <string name="licenses_apache">Licencias de código abierto</string>
     <string name="licenses_attribution">Esta aplicación tiene licencia GPL-3.0. Las bibliotecas tienen licencia Apache 2.0 o licencias compatibles</string>
     <!-- Components: Player Chip Order -->
-    <string name="player_chip_order_title">Orden de fichas del reproductor</string>
-    <string name="player_chip_order_desc">Personalizar fichas del reproductor</string>
-    <string name="player_chip_order_saved">Se guardó el orden y visibilidad de las fichas del reproductor</string>
     <!-- Components: Library Tab Order -->
     <string name="library_tab_order_title">Orden de pestañas de la biblioteca</string>
     <string name="library_tab_order_desc">Reordenar y alternar visibilidad</string>
@@ -920,11 +889,6 @@
     <string name="cd_create_playlist">Crear lista de reproducción</string>
     <string name="cd_song_info">Información de la canción</string>
     <string name="cd_no_song_playing">No se reproduce ninguna canción</string>
-    <string name="cd_show_actions">Mostrar acciones</string>
-    <string name="cd_toggle_favorite">Alternar favorito</string>
-    <string name="cd_show_album">Mostrar álbum</string>
-    <string name="cd_show_artist">Mostrar artista</string>
-    <string name="cd_reorder_chips">Reordenar fichas</string>
     <string name="cd_search">Buscar</string>
     <string name="cd_view_all">Ver todo</string>
     <string name="cd_rhythm_splash">Rhythm</string>
@@ -1239,8 +1203,6 @@
     <string name="player_chip_equalizer">Ecualizador</string>
     <string name="player_chip_album">Álbum</string>
     <string name="player_chip_artist">Artista</string>
-    <string name="player_chip_one_visible">Al menos un chip debe ser visible</string>
-    <string name="player_chip_order_reset">Restablecer el orden y la visibilidad predeterminados</string>
     <!-- AutoEQ & Device Configuration -->
     <string name="autoeq_manage">Administrar AutoEQ</string>
     <string name="autoeq_configure_desc">Configure sus dispositivos de audio con perfiles AutoEQ optimizados para obtener la mejor experiencia auditiva.</string>
@@ -1312,32 +1274,21 @@
     <!-- Additional PlaceholderScreens UI Strings -->
     <string name="settings_about_lyrics_sources">Acerca de las fuentes de letras</string>
     <string name="settings_about_multi_artist">Acerca del análisis de varios artistas</string>
-    <string name="settings_adjust_snowflake_size">Ajustar el tamaño del copo de nieve (tamaño más pequeño = más copos de nieve)</string>
-    <string name="settings_adjust_festive_decorations">Ajusta la cantidad de decoraciones festivas que se muestran</string>
     <string name="settings_adjust_artwork_corners">Ajusta la redondez de las esquinas de las carátulas del álbum</string>
     <string name="settings_always_start_collapsed">Iniciar siempre colapsado</string>
     <string name="settings_artwork">Obra de arte</string>
     <string name="settings_bass_boost">Refuerzo de graves</string>
     <string name="settings_carousel_style">Estilo carrusel</string>
-    <string name="settings_choose_festive_theme">Elige un tema festivo</string>
     <string name="settings_choose_header_content">Elige qué mostrar en el encabezado</string>
     <string name="settings_configure_delimiters">Configurar delimitadores</string>
     <string name="settings_customize_home_layout">Personalizar el diseño de la pantalla de inicio</string>
     <string name="settings_customize_miniplayer">Personaliza el reproductor compacto que aparece en la parte inferior de tu pantalla.</string>
-    <string name="settings_decoration_elements">Elementos decorativos</string>
-    <string name="settings_decoration_intensity">Intensidad de decoración</string>
     <string name="settings_disable_unused_gestures">Desactive los gestos no utilizados para una respuesta más rápida</string>
     <string name="settings_disable_unused_sections">Desactive las secciones no utilizadas para una carga más rápida</string>
     <string name="settings_discover_carousel">Descubre el carrusel</string>
     <string name="settings_discover_carousel_info">El carrusel Discover muestra álbumes destacados</string>
     <string name="settings_display_options">Opciones de visualización</string>
     <string name="settings_examples">Ejemplos</string>
-    <string name="settings_intensity">Intensidad</string>
-    <string name="settings_more_festivals">Se agregarán más festivales en futuras actualizaciones</string>
-    <string name="settings_select_festival">Seleccionar festival</string>
-    <string name="settings_snowflake_display_area">Área de visualización del copo de nieve</string>
-    <string name="settings_snowflake_size">Tamaño del copo de nieve</string>
-    <string name="settings_toggle_decoration_elements">Alternar elementos decorativos individuales por posición</string>
     <string name="settings_multi_artist_parsing_info">Cuando esté habilitado, Rhythm dividirá automáticamente las etiquetas de artista que contengan varios artistas. Esto es útil para canciones descargadas con yt-dlp u otras herramientas que usan delimitadores como \'/\' para separar artistas.\n\nLa barra invertida (\\) se puede utilizar para escapar de los delimitadores.</string>
     <!-- Format Strings with Placeholders -->
     <string name="settings_cache_size_2gb">2GB</string>
@@ -1540,12 +1491,6 @@
     <string name="settings_tablet_layout">Diseño de tableta en el teléfono</string>
     <string name="settings_tablet_layout_desc">Utilice un minirreproductor estilo tableta en teléfonos</string>
     <!-- Player Customization -->
-    <string name="settings_chip_order">Orden y visibilidad de los chips</string>
-    <string name="settings_chip_order_desc">Personaliza y reordena las fichas de acción del reproductor</string>
-    <string name="settings_artwork_overlay">Superposición de ilustraciones</string>
-    <string name="settings_artwork_overlay_desc">Mostrar superposición en la carátula del álbum</string>
-    <string name="settings_song_info_artwork">Información de la canción en la obra de arte</string>
-    <string name="settings_song_info_artwork_desc">Mostrar título y artista superpuestos en la carátula del álbum</string>
     <string name="settings_audio_quality_badges">Insignias de calidad de audio</string>
     <string name="settings_audio_quality_badges_desc">Mostrar información de códec y tasa de bits</string>
     <string name="settings_show_lyrics_player">Mostrar letras</string>
@@ -1584,26 +1529,9 @@
     <string name="settings_import_custom_font">Importar fuente personalizada</string>
     <string name="settings_font_imported_name">Importado: %1$s</string>
     <string name="settings_import_font_desc">Importe su propio archivo de fuente (.ttf, .otf)</string>
-    <string name="settings_festive_themes">Temas festivos</string>
-    <string name="settings_enable_festive">Habilitar tema festivo</string>
-    <string name="settings_enable_festive_desc">Muestra decoraciones festivas en toda la aplicación</string>
-    <string name="settings_auto_detect_holidays">Detección automática de días festivos</string>
-    <string name="settings_auto_detect_holidays_desc">Mostrar automáticamente decoraciones para días festivos</string>
     <string name="settings_theme_system">Sistema</string>
     <string name="settings_theme_light">Luz</string>
     <string name="settings_theme_dark">Oscuro</string>
-    <string name="settings_festival_christmas">Navidad</string>
-    <string name="settings_festival_new_year">Año nuevo</string>
-    <string name="settings_area_full">Completo</string>
-    <string name="settings_area_top_third">⅓ superior</string>
-    <string name="settings_snowfall">Nevadas</string>
-    <string name="settings_snowfall_desc">Copos de nieve que caen animados</string>
-    <string name="settings_top_lights">Luces superiores</string>
-    <string name="settings_top_lights_desc">Luces navideñas en la parte superior</string>
-    <string name="settings_side_garland">Guirnalda lateral</string>
-    <string name="settings_side_garland_desc">Adornos en los laterales</string>
-    <string name="settings_snow_pile">Pila de nieve</string>
-    <string name="settings_snow_pile_desc">Nieve en el fondo</string>
     <!-- Crash Log History -->
     <string name="settings_crash_log_details">Detalles del registro de fallos</string>
     <string name="settings_log_copied">Registro copiado al portapapeles</string>
@@ -1620,7 +1548,6 @@
     <!-- Expressive Shapes -->
     <string name="settings_shapes_album_art">Carátula del álbum</string>
     <string name="settings_shapes_player_controls">Controles del reproductor</string>
-    <string name="settings_shapes_mini_player">Minirreproductor</string>
     <!-- Lyrics Source -->
 
     <!-- API Management / Integrations -->
@@ -1654,10 +1581,6 @@
     <string name="settings_queue_hours_format">Usar horas en formato de hora</string>
     <string name="settings_queue_hours_format_desc">Horas en formato de hora</string>
     <!-- Experimental Features Search Strings -->
-    <string name="settings_exp_festive_theme">Tema festivo</string>
-    <string name="settings_exp_festive_theme_desc">Decoraciones festivas</string>
-    <string name="settings_exp_auto_detect_holidays">Detección automática de días festivos</string>
-    <string name="settings_exp_auto_detect_holidays_desc">Temas de vacaciones de exhibición automática</string>
     <string name="settings_exp_ignore_mediastore">Mostrar la carátula de la canción en lugar de la carátula del álbum</string>
     <string name="settings_exp_ignore_mediastore_desc">Preferir las carátulas incrustadas de cada canción</string>
     <string name="settings_exp_codec_monitoring">Monitoreo de códec</string>
@@ -1735,8 +1658,6 @@
     <string name="settings_theme_import_font">Importar fuente personalizada</string>
     <string name="settings_theme_import_font_desc">Importe su propio archivo de fuente (.ttf, .otf)</string>
     <!-- Player Customization Search Strings -->
-    <string name="settings_player_chip_order">Orden y visibilidad de los chips</string>
-    <string name="settings_player_chip_order_desc">Personaliza y reordena las fichas de acción del reproductor</string>
     <string name="settings_lyrics_show_translation">Mostrar traducción</string>
     <string name="settings_lyrics_show_translation_desc">Mostrar letras traducidas cuando estén disponibles</string>
     <string name="settings_lyrics_show_romanization">Mostrar romanización</string>
@@ -1784,7 +1705,6 @@
     <string name="exp_cellular_streaming">Permitir transmisión celular</string>
     <string name="exp_codec_monitoring">Monitoreo de códec</string>
     <string name="exp_codec_monitoring_desc">Registrar códec de audio e información de formato para depuración</string>
-    <string name="exp_developer_debugging">Desarrollador y depuración</string>
     <string name="exp_test_crash">Fallo de prueba</string>
     <string name="exp_test_crash_desc">Bloquee la aplicación a la fuerza para probar el manejo y los informes de fallas</string>
     <string name="exp_force_player_compact_mode">Forzar el modo compacto del reproductor</string>
@@ -1806,9 +1726,6 @@
     <string name="settings_home_screen">Inicio</string>
     <string name="settings_lyrics_source">Letras</string>
     <string name="settings_theme">Tema</string>
-    <string name="theme_auto_detect">Detección automática de días festivos</string>
-    <string name="theme_enable_festive">Habilitar tema festivo</string>
-    <string name="theme_festive_settings">Configuración del tema festivo</string>
     <string name="theme_font_import_failed">No se pudo importar el archivo de fuente</string>
     <string name="theme_font_imported">Fuente importada exitosamente</string>
     <string name="theme_font_invalid">Formato de archivo de fuente no válido</string>
@@ -1820,7 +1737,6 @@
     <string name="externalplaybackactivity_unable_to_open_audio">No se puede abrir el archivo de audio</string>
     <string name="externalplaybackactivity_unsupported_or_unreadable_audio">Archivo de audio no compatible o ilegible</string>
     <string name="externalplaybackactivity_failed_to_play_audio">No se pudo reproducir el archivo de audio</string>
-    <string name="externalplaybackactivity_open_rhythm">Abrir Rhythm</string>
     <string name="mainactivity_error_opening_file">Error al abrir el archivo</string>
     <string name="mainactivity_unsupported_file_format">Formato de archivo no compatible</string>
     <string name="mainactivity_failed_to_initialize_media">No se pudo inicializar el reproductor multimedia</string>
@@ -1852,7 +1768,6 @@
     <string name="multiselectionbottomsheet_go_to_artist">Ir al artista</string>
     <string name="multiselectionbottomsheet_edit_tags">Editar etiquetas</string>
     <string name="multiselectionbottomsheet_multiselection">Selección múltiple</string>
-    <string name="playlistsongoptionsbottomsheet_song_options">Opciones de canción</string>
     <string name="animatedplaybackcontrols_previous">Anterior</string>
     <string name="homesectionorderbottomsheet_fixed_position">Posición fija</string>
     <string name="homesectionorderbottomsheet_section_order_and_visibility">Orden de las secciones y visibilidad restablecidas a los valores predeterminados</string>
@@ -1892,7 +1807,6 @@
     <string name="onboardingscreen_enter_server_password">Ingrese la contraseña del servidor</string>
     <string name="onboardingscreen_successfully_connected">¡Conectado exitosamente!</string>
     <string name="onboardingscreen_connecting">Conectando…</string>
-    <string name="onboardingscreen_connect_verify">Conectar y verificar</string>
     <string name="splashscreen_go">Go</string>
     <string name="musicviewmodel_failed_to_add_to">No se pudo agregar a la cola: el reproductor no se inicializó</string>
     <string name="musicviewmodel_failed_to_play_next">No se pudo reproducir la siguiente pista: el reproductor no se inicializó</string>
@@ -2003,9 +1917,6 @@
     <string name="expressiveshapessettingsscreen_choose_a_preset">Elija un preajuste</string>
     <string name="expressiveshapessettingsscreen_select_a_theme_for">Seleccione un tema para todos los componentes</string>
     <string name="expressiveshapessettingsscreen_choose_an_expressive_shape">Elige una forma expresiva</string>
-    <string name="festivesettingsscreen_festive_theme_type">Tipo de tema festivo</string>
-    <string name="festivesettingsscreen_about_festive_themes">Acerca de los temas festivos</string>
-    <string name="festivesettingsscreen_festive_decorations_add_a">Las decoraciones festivas añaden un toque de celebración a tu experiencia musical. Cuando la detección automática está habilitada, las decoraciones aparecen automáticamente durante días festivos como Navidad (del 15 al 31 de diciembre).</string>
     <string name="homescreencustomizationsettingsscreen_immersive_mode_is_active">El modo inmersivo está activo. Solo se muestran los controles de descubrimiento admitidos.</string>
     <string name="homescreencustomizationsettingsscreen_album_count">Conteo de álbumes</string>
     <string name="librarysettingsscreen_autofetch_artwork">Recuperar ilustraciones automáticamente</string>
@@ -2034,10 +1945,7 @@
     <string name="rhythmguardsettingsscreen_library_data">Datos de la biblioteca</string>
     <string name="rhythmguardsettingsscreen_stats_rhythm_guard">Estadísticas y Rhythm Guardia</string>
     <string name="settingsscreen_audio_offload">Descarga de audio</string>
-    <string name="settingsscreen_personalization">Personalización</string>
-    <string name="settingsscreen_library_focus">Enfoque de biblioteca</string>
     <string name="settingsscreen_audio_equalizer">Ecualizador de audio</string>
-    <string name="settingsscreen_library_settings">Configuración de la biblioteca</string>
     <string name="settingssearch_settings_suggestions">Sugerencias de configuración</string>
     <string name="updatessettingsscreen_simulating_update_installation_success">Simulando la instalación de una actualización (¡Éxito!)</string>
     <string name="updatessettingsscreen_unable_to_open_release">No se puede abrir la página de lanzamiento</string>
@@ -2047,24 +1955,6 @@
     <string name="widgetsettingsscreen_widget_theme">Tema de widgets</string>
     <string name="widgetsettingsscreen_applies_to_glance_widgets">Se aplica solo a Glance widgets</string>
     <string name="widgetsettingsscreen_personalize_home_screen_widgets">Personalizar los widgets de la pantalla de inicio</string>
-    <string name="festivesplashgreeting_merry_christmas">¡Feliz Navidad!</string>
-    <string name="festivesplashgreeting_seasons_greetings">🎅 Saludos navideños 🎁</string>
-    <string name="festivesplashgreeting_happy_new_year">¡Feliz año nuevo!</string>
-    <string name="festivesplashgreeting_happy_halloween">¡Feliz Halloween!</string>
-    <string name="festivesplashgreeting_spooky_season">👻 Temporada espeluznante 🦇</string>
-    <string name="festivesplashgreeting_happy_valentines">¡Feliz San Valentín!</string>
-    <string name="festivesplashgreeting_love_is_in_the">💖 El amor está en el aire 💗</string>
-    <string name="festivethemeexamples_custom_festive_theme">Tema festivo personalizado</string>
-    <string name="festivethemeexamples_autodetected_theme">Tema detectado automáticamente</string>
-    <string name="festivethemeexamples_adjust_snowfall">Ajustar nevadas</string>
-    <string name="festivethemeexamples_medium">Medio</string>
-    <string name="festivethemeexamples_heavy">Pesado</string>
-    <string name="festivethemeexamples_performance_mode">⚡ Modo de rendimiento</string>
-    <string name="festivethemeexamples_optimized_for_lowerend_devices">Optimizado para dispositivos de gama baja</string>
-    <string name="festivethemeexamples_select_theme">Seleccionar tema</string>
-    <string name="festivethemeexamples_christmas">🎄 Navidad</string>
-    <string name="festivethemeexamples_new_year">🎉 Año nuevo</string>
-    <string name="festivethemeexamples_using_app_settings">Uso de la configuración de la aplicación</string>
     <string name="playback_paused_zero_volume">La reproducción se pausó porque el volumen llegó a cero. Suba el volumen para continuar escuchando.</string>
     <string name="zero_volume_raise_volume">Subir volumen</string>
     <!-- New UI strings for translation -->
@@ -2121,43 +2011,6 @@
     <string name="settings_suggestions">Sugerencias de configuración</string>
     <string name="settings_suggestions_desc">Mostrar sugerencias contextuales en la parte superior</string>
     <string name="settings_performance_desc_optimized">Optimice la háptica, la decodificación, el marco y la recuperación de ilustraciones para reducir el retraso</string>
-    <string name="moment_morning">esta mañana</string>
-    <string name="moment_afternoon">esta tarde</string>
-    <string name="moment_evening">esta noche</string>
-    <string name="moment_night">esta noche</string>
-    <string name="pulse_fresh">Energía fresca de la sesión</string>
-    <string name="pulse_steady">Ranura constante</string>
-    <string name="pulse_heavy">Escucha intensa</string>
-    <string name="pulse_marathon">Modo maratón</string>
-    <!-- Settings Tips Details -->
-    <string name="settings_tip_theme_desc_1">Actualiza tu reproductor de música con un animado negro AMOLED y hermosos colores pastel.</string>
-    <string name="settings_tip_theme_desc_2">Haz que Rhythm sea realmente tuyo haciendo coincidir el acento de la aplicación con tu sistema.</string>
-    <string name="settings_tip_media_scan_desc_1">Evite clips de audio no deseados. Defina explícitamente qué carpetas debemos escanear en busca de música.</string>
-    <string name="settings_tip_media_scan_desc_2">Mantenga las notas de voz y los tonos de llamada alejados de sus listas de reproducción utilizando carpetas de enfoque.</string>
-    <string name="settings_tip_sleep_timer_desc_1">Quedate dormido mientras suena tu música. Lo pausaremos automáticamente.</string>
-    <string name="settings_tip_sleep_timer_desc_2">Configure un temporizador de apagado automático antes de acostarse para que la reproducción se detenga perfectamente.</string>
-    <string name="settings_tip_equalizer_desc_1">Eleva tu experiencia. Aumente los graves y ajuste las frecuencias usando el ecualizador.</string>
-    <string name="settings_tip_equalizer_desc_2">Sintoniza el sonido de tus auriculares de forma segura con nuestros efectos de audio avanzados.</string>
-    <string name="settings_tip_backup_active_desc_1">La copia de seguridad automática está activa. Verifique las secciones de su copia de seguridad para que las restauraciones se mantengan limpias.</string>
-    <string name="settings_tip_backup_active_desc_2">Protección habilitada: el cronograma se ve bien. Ejecute una copia de seguridad manual antes de realizar grandes ediciones.</string>
-    <string name="settings_tip_backup_inactive_desc_1">La copia de seguridad automática está desactivada. Habilítelo para proteger listas de reproducción y estadísticas de guardia Rhythm.</string>
-    <string name="settings_tip_backup_inactive_desc_2">Aún no hay red de seguridad. Active las copias de seguridad para evitar perder su configuración.</string>
-    <string name="settings_tip_updates_active_desc_1">Las actualizaciones están habilitadas. Manténgalos activados para realizar correcciones y mejoras de rendimiento.</string>
-    <string name="settings_tip_updates_active_desc_2">Estás configurado para recibir actualizaciones. Verifique las preferencias del canal para determinar la estabilidad frente a la frescura.</string>
-    <string name="settings_tip_updates_inactive_desc_1">Las actualizaciones están deshabilitadas. Vuelva a habilitarlos para que permanezcan protegidos y actualizados.</string>
-    <string name="settings_tip_updates_inactive_desc_2">Estás anclado a la compilación actual. Vuelva a activar las actualizaciones cuando esté listo.</string>
-    <string name="settings_tip_queue_active_desc_1">El gesto de deslizar para omitir pistas está activado. Ajuste las reglas de la cola para lograr transiciones más fluidas.</string>
-    <string name="settings_tip_queue_active_desc_2">El salto de gestos está activado. Haga coincidir el comportamiento de la cola con su flujo de escucha.</string>
-    <string name="settings_tip_queue_inactive_desc_1">Deslizar para omitir está desactivado. Los controles de cola pueden ayudar a mantener la reproducción eficiente.</string>
-    <string name="settings_tip_queue_inactive_desc_2">¿Prefiere controles explícitos? Ajuste el comportamiento de la cola para una reproducción predecible.</string>
-    <string name="settings_tip_controls_active_desc_1">Los botones de búsqueda están visibles. Personaliza los controles del reproductor para reducir el desorden.</string>
-    <string name="settings_tip_controls_active_desc_2">Reproductor rico en control habilitado. Modifique el diseño para que alcance el pulgar.</string>
-    <string name="settings_tip_controls_inactive_desc_1">Controles mínimos del reproductor habilitados. Agregue botones de búsqueda si pierde saltos precisos.</string>
-    <string name="settings_tip_controls_inactive_desc_2">Diseño limpio activo. Vuelva a habilitar los controles de búsqueda para un mejor manejo de la reproducción.</string>
-    <string name="settings_tip_miniplayer_active_desc_1">El progreso del minirreproductor es visible. Elija un estilo que coincida con su tema.</string>
-    <string name="settings_tip_miniplayer_active_desc_2">La barra de progreso está activa en el minirreproductor. A continuación, prueba los ajustes de forma y esquinas.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_1">El progreso del minirreproductor está oculto. Actívelo para ver rápidamente el progreso de la pista.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_2">El modo compacto es mínimo ahora. Active el progreso para mejorar la visibilidad.</string>
     <!-- Lyrics Source Dialog -->
     <string name="lyrics_source_embedded_first">Integrado primero</string>
     <string name="lyrics_source_embedded_first_desc">Pruebe metadatos de archivos de audio → API en línea → archivos .lrc</string>
@@ -2513,7 +2366,6 @@
     <string name="nearby_server_discovery_scanning">Buscando servidores cercanos…</string>
     <string name="nearby_server_discovery_empty">No se encontraron servidores cercanos. Asegúrese de que su servidor esté funcionando y conectado a la misma red Wi-Fi.</string>
     <string name="nearby_server_discovery_rescan">Volver a escanear</string>
-    <string name="settings_metadata_editing">Edición de metadatos</string>
     <string name="settings_enable_album_editing">Habilitar edición de álbum</string>
     <string name="settings_enable_album_editing_desc">Permitir la edición por lotes de metadatos e ilustraciones de álbumes completos.</string>
     <!-- F-Droid Update Warning -->
@@ -2612,29 +2464,31 @@
     <string name="device_mono_audio_desc">Fuerza la mezcla a mono cuando este dispositivo de audio esté activo.</string>
     <string name="settings_show_remaining_time">Mostrar tiempo restante</string>
     <string name="settings_show_remaining_time_desc">Mostrar la duración restante de reproducción en las pantallas del reproductor</string>
-    <string name="settings_audio_formats">Formatos de audio</string>
     <string name="settings_allowed_formats">Formatos permitidos</string>
-    <string name="settings_allowed_formats_desc">%1$d de %2$d formatos habilitados</string>
     <string name="settings_allowed_formats_open_desc">Selecciona qué tipos de archivos de audio se analizarán para incluirlos en tu biblioteca. Los cambios provocarán un nuevo análisis completo la próxima vez que se inicie la aplicación.</string>
-    <string name="settings_formats_at_least_one">Al menos un formato debe permanecer habilitado</string>
-    <string name="settings_formats_video_note">Los formatos MP4 y MKV están desactivados por defecto; actívalos para incluir pistas de audio de los archivos de vídeo.</string>
-    <string name="settings_formats_group_common">Común</string>
-    <string name="settings_formats_group_lossless">Sin pérdidas y de alta resolución</string>
-    <string name="settings_formats_group_surround">Sonido envolvente y de alta definición</string>
-    <string name="settings_formats_group_containers">Contenedores</string>
-    <string name="settings_formats_group_legacy">Legado</string>
     <string name="settings_min_duration">Duración mínima de la canción</string>
     <string name="settings_min_duration_desc">Filtrar archivos de audio más cortos que una duración específica</string>
     <string name="settings_min_duration_none">Sin filtro (todos los archivos de audio)</string>
-    <string name="settings_min_duration_seconds">%1$d segundos</string>
-    <string name="settings_min_duration_minutes">%1$d min %2$d seg</string>
-    <string name="settings_min_duration_minutes_only">%1$d minutos</string>
+    <plurals name="settings_min_duration_seconds">
+        <item quantity="one">%1$d segundo</item>
+        <item quantity="many">%1$d segundos</item>
+        <item quantity="other">%1$d segundos</item>
+    </plurals>
+    <plurals name="settings_min_duration_minutes">
+        <item quantity="one">%1$d min %2$d seg</item>
+        <item quantity="many">%1$d min %2$d seg</item>
+        <item quantity="other">%1$d min %2$d seg</item>
+    </plurals>
+    <plurals name="settings_min_duration_minutes_only">
+        <item quantity="one">%1$d minuto</item>
+        <item quantity="many">%1$d minutos</item>
+        <item quantity="other">%1$d minutos</item>
+    </plurals>
     <string name="settings_min_duration_tip">Establezca el valor en 0 para incluir pistas cortas como fragmentos de ópera, efectos de sonido o interludios. Aumente el valor para filtrar tonos de llamada y notas de voz.</string>
     <string name="default_playback_speed">Velocidad de reproducción predeterminada</string>
     <string name="default_playback_speed_desc">Velocidad personalizada que se aplicará automáticamente a las nuevas pistas</string>
     <string name="use_default_playback_speed">Usar la velocidad predeterminada para nuevas canciones</string>
     <string name="use_default_playback_speed_desc">Siempre inicie nuevas pistas a la velocidad de reproducción predeterminada en lugar de recordar la última velocidad</string>
-    <string name="onboarding_streaming_setup_later">Configure el servidor más tarde en la configuración</string>
     <string name="onboardingscreen_choose_streaming_provider">Elija el servicio de transmisión</string>
     <string name="onboardingscreen_choose_streaming_provider_desc">Seleccione su proveedor de servidor para transmitir su biblioteca de música remota</string>
     <string name="onboardingscreen_configure_provider">Configurar %1$s</string>
@@ -2766,10 +2620,6 @@
     <string name="backup_restore_completed_message">Restauración completada con éxito.\n\nSecciones restauradas:\n%1$s</string>
     <string name="backup_completed_message">Copia de seguridad completada con éxito.\n\nSecciones incluidas:\n%1$s</string>
     <string name="settings_cache_size_mb">%1$s MB</string>
-    <string name="festive_enabled_desc">Muestra decoraciones festivas en toda la aplicación</string>
-    <string name="festive_auto_detect_desc">Mostrar automáticamente las decoraciones para las fiestas</string>
-    <string name="festive_christmas_desc">decoraciones de nevadas</string>
-    <string name="festive_new_year_desc">Nevadas festivas y destellos</string>
     <plurals name="settings_count_songs">
         <item quantity="one">Canción %1$d</item>
         <item quantity="many">Canciones %1$d</item>
@@ -2825,8 +2675,6 @@
     <string name="player_ambient_desc">La portada del álbum está borrosa detrás de los controles</string>
     <string name="player_ambient_motion_zoom">Movimiento ambiental infinito</string>
     <string name="player_ambient_motion_zoom_desc">Haz zoom y anima lentamente la obra de arte ambiental de forma continua</string>
-    <string name="player_accent_background">Fondo de acento</string>
-    <string name="player_accent_background_desc">El color exacto de la portada del álbum es igual al del fondo</string>
     <string name="player_merge_controls">Fusionar letras y favoritos en la barra inferior</string>
     <string name="player_merge_controls_desc">Mueve las letras y los favoritos a la barra inferior</string>
     <string name="expressiveplayerscreen_lyrics">Mostrar/ocultar letra</string>
@@ -2847,7 +2695,6 @@
     <string name="content_desc_edit_image">Editar imagen</string>
     <string name="content_desc_artwork_preview">Vista previa de la obra de arte</string>
     <string name="materialplayerscreen_canvas">Lienzo</string>
-    <string name="materialplayerscreen_share_song_cd">Comparte la canción</string>
     <string name="expressiveplayerscreen_artwork_auto_fetched">Obra de arte obtenida automáticamente</string>
     <string name="expressiveplayerscreen_artwork_auto_fetched_msg">Se ha aplicado automáticamente una imagen digital a tu biblioteca por \'%1$s\'. ¿Deseas incrustar esta imagen en el archivo de audio en tu disco?</string>
     <string name="expressiveplayerscreen_embed_in_file">Incrustar en archivo</string>
@@ -2862,13 +2709,14 @@
     <string name="settings_smart_playlist_on_repeat">En bucle</string>
     <string name="settings_smart_playlist_forgotten_favorites_desc">Canciones favoritas que no has escuchado recientemente</string>
     <string name="settings_save_top_songs_as_playlist">Guardar en lista de reproducción</string>
-    <string name="playlist_on_repeat">En bucle</string>
-    <string name="playlist_recently_played">Recientemente escuchadas</string>
     <string name="settings_crossfade_configuration">Configuración</string>
     <string name="settings_smart_playlist_most_played">Más Escuchado</string>
     <string name="settings_smart_playlist_most_played_desc">Tus canciones más reproducidas de todos los tiempos</string>
-    <string name="settings_saved_top_songs_playlist">Creada lista de reproducción \'%1$s con %2$d canciones</string>
-    <string name="playlist_forgotten_favorites">Favoritos olvidados</string>
+    <plurals name="settings_saved_top_songs_playlist">
+        <item quantity="one">Creada lista de reproducción \'%1$s\' con %2$d canción</item>
+        <item quantity="many">Creada lista de reproducción \'%1$s\' con %2$d canciones</item>
+        <item quantity="other">Creada lista de reproducción \'%1$s\' con %2$d canciones</item>
+    </plurals>
     <string name="folder_blocked_success">Carpeta bloqueada: %1$s</string>
     <string name="action_pause">Pausar</string>
     <string name="action_resume">Reanudar</string>

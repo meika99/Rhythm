@@ -37,17 +37,23 @@ import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import chromahub.rhythm.app.infrastructure.service.player.QueueTimelinePolicy
 import chromahub.rhythm.app.R
+import chromahub.rhythm.app.RhythmApplication
 import chromahub.rhythm.app.activities.MainActivity
 import chromahub.rhythm.app.activities.RhythmGuardTimeoutActivity
 import chromahub.rhythm.app.shared.data.model.Album
 import chromahub.rhythm.app.shared.data.model.AppSettings
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeEffectTrigger
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.RhythmThemeGlitchAction
 import chromahub.rhythm.app.shared.data.model.Artist
 import chromahub.rhythm.app.shared.data.model.LyricsSourcePreference
 import chromahub.rhythm.app.shared.data.model.MediaScanMode
 import chromahub.rhythm.app.shared.data.model.ScanPhase
 import chromahub.rhythm.app.features.local.data.repository.MusicRepository
+import chromahub.rhythm.app.features.local.data.database.entity.AudioBookmarkEntity
 import chromahub.rhythm.app.features.local.data.database.entity.toSong
 import chromahub.rhythm.app.features.local.data.database.entity.toEntity
 import chromahub.rhythm.app.shared.data.model.PlaybackLocation
@@ -75,6 +81,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -135,6 +142,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     data class QueuedRestore(
         val backupJson: String,
         val sections: AppSettings.BackupRestoreSections,
+        val passphrase: String? = null,
         val onResult: (Boolean) -> Unit
     )
 
@@ -181,9 +189,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         private const val OPERATION_NOTIFICATION_AUTO_DISMISS_MS = 6000L
 
         private const val DEFAULT_BLUETOOTH_LYRIC_LINE = "No lyrics"
-        private const val METADATA_EXTRA_ORIGINAL_TITLE = "chromahub.rhythm.app.extra.original_title"
-        private const val METADATA_EXTRA_ORIGINAL_ARTIST = "chromahub.rhythm.app.extra.original_artist"
-        private const val METADATA_EXTRA_ORIGINAL_ALBUM = "chromahub.rhythm.app.extra.original_album"
+
+        private val processStartupAutoPlayHandled = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 
     private val repository = MusicRepository(application)
@@ -354,6 +361,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingQueueRestore: Pair<List<String>, Int>? = null
     @Volatile
     private var isRestoringQueue: Boolean = false
+    @Volatile
+    private var isExtendingInfiniteShuffle: Boolean = false
     
     // Scan job for cancellation support
     private var scanJob: Job? = null
@@ -938,6 +947,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _duration = MutableStateFlow(0L)
     val duration: StateFlow<Long> = _duration.asStateFlow()
 
+    private val _currentPositionMs = MutableStateFlow(0L)
+    val currentPositionMs: StateFlow<Long> = _currentPositionMs.asStateFlow()
+
     // Media loading and seeking states
     private val _isBuffering = MutableStateFlow(false)
     val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
@@ -1212,6 +1224,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         TITLE_DESC,
         ARTIST_ASC,
         ARTIST_DESC,
+        ARTIST_YEAR_ASC,
+        ARTIST_YEAR_DESC,
         ALBUM_ASC,
         ALBUM_DESC,
         YEAR_ASC,
@@ -1306,25 +1320,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     // Update media controller metadata if currently playing
                     _currentSong.value?.let { currentSong ->
                         mediaController?.let { controller ->
-                            try {
-                                val currentIndex = controller.currentMediaItemIndex
-                                if (currentIndex != C.INDEX_UNSET &&
-                                    currentIndex in 0 until controller.mediaItemCount
-                                ) {
-                                    val currentItem = controller.getMediaItemAt(currentIndex)
-                                    if (currentItem.mediaId == currentSong.id) {
-                                        val updatedMetadata = currentItem.mediaMetadata.buildUpon()
-                                            .setArtworkUri(currentSong.artworkUri)
-                                            .build()
-                                        val updatedItem = currentItem.buildUpon()
-                                            .setMediaMetadata(updatedMetadata)
-                                            .build()
-                                        controller.replaceMediaItem(currentIndex, updatedItem)
-                                    }
-                                }
-                            } catch (e: Exception) {
-                                Log.w(TAG, "Failed to update current media item artwork on settings change", e)
-                            }
+                            sendCurrentMediaItemMetadataUpdate(
+                                controller = controller,
+                                payload = QueueTimelinePolicy.MetadataUpdatePayload(
+                                    expectedMediaId = currentSong.id,
+                                    artworkUri = currentSong.artworkUri,
+                                    updateArtwork = true
+                                ),
+                                errorLogMessage = "Failed to update current media item artwork on settings change"
+                            )
                         }
 
                         val isFav = _favoriteSongs.value.contains(currentSong.id)
@@ -1848,12 +1852,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 Log.d(TAG, "Queue restored successfully, ready to continue playback from ${savedPosition}ms")
                             } finally {
                                 isRestoringQueue = false
+                                isPendingQueueRestoreInFlight = false
                             }
 
                             _currentSong.value?.let { song ->
                                 fetchLyricsForCurrentSong(forceRefresh = true)
                                 extractColorsFromAlbumArt(song)
                             }
+                            maybeAutoPlayOnLaunch(source = "restoreSavedQueue")
                         } ?: run {
                             Log.w(TAG, "MediaController not available yet, queue will be restored when controller is ready")
                             // Store for later restoration when controller becomes available.
@@ -1874,14 +1880,67 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     Log.w(TAG, "No valid songs found in saved queue, starting with empty queue")
                     pendingQueueRestore = null
+                    markStartupAutoPlayHandled()
                     _currentQueue.value = Queue(emptyList(), -1)
                     appSettings.clearSavedQueue()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error restoring saved queue", e)
+                markStartupAutoPlayHandled()
                 _currentQueue.value = Queue(emptyList(), -1)
+            } finally {
+                isPendingQueueRestoreInFlight = false
             }
         }
+    }
+
+    private var hasHandledStartupAutoPlay = false
+
+    @Volatile
+    private var isStartupAutoPlaySuppressed = false
+
+    @Volatile
+    private var isPendingQueueRestoreInFlight = false
+
+    fun suppressStartupAutoPlay() {
+        isStartupAutoPlaySuppressed = true
+        hasHandledStartupAutoPlay = true
+    }
+
+    private fun markStartupAutoPlayHandled() {
+        hasHandledStartupAutoPlay = true
+        if (!isStartupAutoPlaySuppressed) {
+            processStartupAutoPlayHandled.set(true)
+        }
+    }
+
+    private fun maybeAutoPlayOnLaunch(source: String) {
+        if (isStartupAutoPlaySuppressed) {
+            hasHandledStartupAutoPlay = true
+            return
+        }
+        if (isRestoringQueue || isPendingQueueRestoreInFlight) {
+            Log.d(TAG, "Deferring startup auto-play (source=$source): queue restore still in flight")
+            return
+        }
+        val controller = mediaController ?: return
+        val shouldPlay = chromahub.rhythm.app.core.domain.playback.StartupAutoPlayPolicy.shouldAutoPlayOnLaunch(
+            autoPlayEnabled = appSettings.autoPlayOnLaunch.value,
+            hasHandledStartupAutoPlay = hasHandledStartupAutoPlay || processStartupAutoPlayHandled.get(),
+            isAlreadyPlaying = controller.isPlaying || _isPlaying.value,
+            hasControllerItems = controller.mediaItemCount > 0,
+            isRhythmGuardBlocked = isRhythmGuardTimeoutActive(),
+            isStartupAutoPlaySuppressed = isStartupAutoPlaySuppressed,
+            isRestoringQueue = isRestoringQueue || isPendingQueueRestoreInFlight
+        )
+        markStartupAutoPlayHandled()
+        if (!shouldPlay) return
+        if (!canStartPlayback("autoPlayOnLaunch:$source")) return
+
+        Log.d(TAG, "Auto-play on app launch active (source=$source); resuming playback")
+        controller.play()
+        _isPlaying.value = true
+        startProgressUpdates()
     }
     
     /**
@@ -1893,6 +1952,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             // Check if queue persistence is enabled
             if (!appSettings.queuePersistenceEnabled.value) {
                 Log.d(TAG, "Queue persistence is disabled, skipping restoration")
+                markStartupAutoPlayHandled()
                 return
             }
             
@@ -1903,20 +1963,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val controllerItemCount = mediaController?.mediaItemCount ?: 0
             val hasActiveQueue = _currentQueue.value.songs.isNotEmpty() && _currentQueue.value.currentIndex >= 0
 
-            if (pendingRestore == null && hasActiveQueue && controllerItemCount > 0) {
+            if (pendingRestore == null && controllerItemCount > 0) {
                 Log.d(TAG, "Active queue already present in controller, skipping persisted queue restore")
+                if (!hasActiveQueue) {
+                    syncQueueWithMediaController()
+                }
+                maybeAutoPlayOnLaunch(source = "controllerAlreadyLoaded")
                 return
             }
             
             if (savedQueueIds.isNotEmpty() && savedIndex >= 0) {
                 Log.d(TAG, "Restoring saved queue after controller ready: ${savedQueueIds.size} songs, index: $savedIndex")
                 pendingQueueRestore = null
+                isPendingQueueRestoreInFlight = true
                 restoreSavedQueue(savedQueueIds, savedIndex)
             } else {
                 Log.d(TAG, "No saved queue to restore")
                 pendingQueueRestore = null
+                markStartupAutoPlayHandled()
             }
         } catch (e: Exception) {
+            isPendingQueueRestoreInFlight = false
             Log.e(TAG, "Error in restoreQueueAfterControllerReady", e)
         }
     }
@@ -1982,40 +2049,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val lastScan = appSettings.lastScanTimestamp.value
                 val cachedCount = _songs.value.size
-                if (cachedCount == 0 || repository.isLibraryStale(lastScan, cachedCount)) {
+                val manualScanOnly = appSettings.manualLibraryScanOnly.value
+                val shouldCheckStaleness = !manualScanOnly || (cachedCount == 0 && lastScan <= 0L)
+                val isStale = if (shouldCheckStaleness) {
+                    repository.isLibraryStale(lastScan, cachedCount)
+                } else {
+                    false
+                }
+                if (chromahub.rhythm.app.core.domain.library.LibraryScanPolicy.shouldRunAutoStartupScan(
+                        manualScanOnly = manualScanOnly,
+                        cachedSongCount = cachedCount,
+                        lastScanTimestampMs = lastScan,
+                        isStale = isStale
+                    )
+                ) {
                     Log.d(TAG, "Library is empty or stale on startup (count=$cachedCount), triggering background refresh")
                     performMediaStoreRefresh()
+                } else if (manualScanOnly) {
+                    Log.d(TAG, "Manual library scan mode active; skipped automatic startup scan (count=$cachedCount)")
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error during startup staleness check", e)
             }
         }
-        
-        // Register ContentObserver for automatic MediaStore updates
-        // Use a full refresh instead of incremental scan to detect removed/re-added songs.
-        // Cancel any pending refresh job before scheduling a new one (debounce pattern).
-        mediaStoreObserverRegisteredTimeMs = SystemClock.elapsedRealtime()
-        repository.registerMediaStoreObserver {
-            val timeSinceRegistration = SystemClock.elapsedRealtime() - mediaStoreObserverRegisteredTimeMs
-            if (timeSinceRegistration < 5000) {
-                Log.d(TAG, "Ignoring false-positive startup MediaStore observer callback ($timeSinceRegistration ms since registration)")
-                return@registerMediaStoreObserver
-            }
-            Log.d(TAG, "MediaStore changed, scheduling debounce check for refresh")
-            mediaStoreRefreshJob?.cancel()
-            mediaStoreRefreshJob = viewModelScope.launch {
-                delay(2000) // Debounce window
-                val lastScan = appSettings.lastScanTimestamp.value
-                val cachedCount = _songs.value.size
-                if (repository.isLibraryStale(lastScan, cachedCount)) {
-                    Log.d(TAG, "MediaStore changed and library is stale. Performing full refresh.")
-                    performMediaStoreRefresh()
-                } else {
-                    Log.d(TAG, "MediaStore callback received, but library is up-to-date. Skipping refresh.")
-                }
-            }
-        }
-        
+
+        registerDebouncedMediaStoreObserver()
+
         // Start artwork fetching in background after a delay
         viewModelScope.launch {
             delay(1500) // Wait 1.5 seconds for UI to fully settle
@@ -2162,16 +2221,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     
-    // Keep old method for library refresh which needs immediate execution
-    private suspend fun startBackgroundTasks() {
-        armLibrarySetupCompletionNotification()
-
-        // Register ContentObserver for automatic MediaStore updates
+    private fun registerDebouncedMediaStoreObserver() {
         mediaStoreObserverRegisteredTimeMs = SystemClock.elapsedRealtime()
         repository.registerMediaStoreObserver {
             val timeSinceRegistration = SystemClock.elapsedRealtime() - mediaStoreObserverRegisteredTimeMs
             if (timeSinceRegistration < 5000) {
                 Log.d(TAG, "Ignoring false-positive startup MediaStore observer callback ($timeSinceRegistration ms since registration)")
+                return@registerMediaStoreObserver
+            }
+            if (appSettings.manualLibraryScanOnly.value) {
+                Log.d(TAG, "Manual library scan mode active; ignoring MediaStore observer change")
                 return@registerMediaStoreObserver
             }
             Log.d(TAG, "MediaStore changed, scheduling debounce check for refresh")
@@ -2180,14 +2239,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 delay(2000) // Debounce window
                 val lastScan = appSettings.lastScanTimestamp.value
                 val cachedCount = _songs.value.size
-                if (repository.isLibraryStale(lastScan, cachedCount)) {
+                val isStale = repository.isLibraryStale(lastScan, cachedCount)
+                if (chromahub.rhythm.app.core.domain.library.LibraryScanPolicy.shouldHandleMediaStoreObserverChange(
+                        manualScanOnly = appSettings.manualLibraryScanOnly.value,
+                        isStale = isStale
+                    )
+                ) {
                     Log.d(TAG, "MediaStore changed and library is stale. Performing full refresh.")
                     performMediaStoreRefresh()
                 } else {
-                    Log.d(TAG, "MediaStore callback received, but library is up-to-date. Skipping refresh.")
+                    Log.d(TAG, "MediaStore callback received, skipping refresh.")
                 }
             }
         }
+    }
+
+    // Keep old method for library refresh which needs immediate execution
+    private suspend fun startBackgroundTasks() {
+        armLibrarySetupCompletionNotification()
+
+        registerDebouncedMediaStoreObserver()
         
         // Start artwork fetching in background without blocking initialization
         viewModelScope.launch {
@@ -2659,7 +2730,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (queued != null) {
                     pendingRestore = null
                     Log.d(TAG, "Executing queued restore operation...")
-                    val success = repository.backupRestoreManager.restoreFromBackupPayload(queued.backupJson, queued.sections)
+                    val success = repository.backupRestoreManager.restoreFromBackupPayload(
+                        queued.backupJson,
+                        queued.sections,
+                        queued.passphrase
+                    )
                     if (success) {
                         reloadPlaylistsFromSettings()
                     }
@@ -2981,28 +3056,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
 
             mediaController?.let { controller ->
-                try {
-                    val currentIndex = controller.currentMediaItemIndex
-                    if (currentIndex != C.INDEX_UNSET &&
-                        currentIndex in 0 until controller.mediaItemCount
-                    ) {
-                        val currentItem = controller.getMediaItemAt(currentIndex)
-                        if (currentItem.mediaId == updatedSong.id) {
-                            val updatedMetadata = currentItem.mediaMetadata.buildUpon()
-                                .setTitle(updatedSong.title)
-                                .setArtist(updatedSong.artist)
-                                .setAlbumTitle(updatedSong.album)
-                                .setArtworkUri(updatedSong.artworkUri)
-                                .build()
-                            val updatedItem = currentItem.buildUpon()
-                                .setMediaMetadata(updatedMetadata)
-                                .build()
-                            controller.replaceMediaItem(currentIndex, updatedItem)
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to update media item metadata in mediaController", e)
-                }
+                sendCurrentMediaItemMetadataUpdate(
+                    controller = controller,
+                    payload = QueueTimelinePolicy.MetadataUpdatePayload(
+                        expectedMediaId = updatedSong.id,
+                        title = updatedSong.title,
+                        artist = updatedSong.artist,
+                        albumTitle = updatedSong.album,
+                        artworkUri = updatedSong.artworkUri,
+                        updateArtwork = true,
+                        originalTitle = updatedSong.title,
+                        originalArtist = updatedSong.artist,
+                        originalAlbum = updatedSong.album
+                    ),
+                    errorLogMessage = "Failed to update media item metadata in mediaController"
+                )
             }
             
             // Update in any playlists
@@ -3286,34 +3354,59 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         metadataManagerHelper.cancelPendingBatchMetadataWrite()
     }
     
+    suspend fun createBackupPayload(
+        sections: AppSettings.BackupRestoreSections = AppSettings.BackupRestoreSections(),
+        passphrase: String? = null
+    ): String {
+        ensurePlaylistsSaved()
+        return repository.backupRestoreManager.createBackupPayload(sections, passphrase)
+    }
+
+    fun hasSafetyRollbackSnapshot(): Boolean = repository.backupRestoreManager.hasSafetySnapshot()
+
+    fun restoreLastSafetyRollback() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val success = repository.backupRestoreManager.restoreLastSafetySnapshot()
+            withContext(Dispatchers.Main) {
+                if (success) {
+                    reloadPlaylistsFromSettings()
+                    _restoreResult.value = RestoreResult.Success(wasQueued = false)
+                } else {
+                    _restoreResult.value = RestoreResult.Failure("No valid pre-restore safety snapshot available")
+                }
+            }
+        }
+    }
+
     /**
      * Restores app data from a backup JSON string. If a media scan is active,
      * the restore is queued until the scan finishes.
      */
     fun restoreFromBackup(
         backupJson: String,
-        sections: AppSettings.BackupRestoreSections = AppSettings.BackupRestoreSections()
+        sections: AppSettings.BackupRestoreSections = AppSettings.BackupRestoreSections(),
+        passphrase: String? = null
     ) {
         if (_isLibraryRefreshing.value || _isMediaScanning.value) {
             Log.d(TAG, "Media scan is active. Queueing backup restore.")
-            pendingRestore = QueuedRestore(backupJson, sections) { success ->
+            pendingRestore = QueuedRestore(backupJson, sections, passphrase) { success ->
                 if (success) {
                     _restoreResult.value = RestoreResult.Success(wasQueued = true)
                 } else {
-                    _restoreResult.value = RestoreResult.Failure("Invalid backup format or corrupted data")
+                    _restoreResult.value = RestoreResult.Failure("Invalid backup format, wrong passphrase, or corrupted data")
                 }
             }
             _restoreResult.value = RestoreResult.Queued
         } else {
             Log.d(TAG, "No active scan. Applying non-blocking atomic backup restore.")
             viewModelScope.launch(Dispatchers.IO) {
-                val success = repository.backupRestoreManager.restoreFromBackupPayload(backupJson, sections)
+                val success = repository.backupRestoreManager.restoreFromBackupPayload(backupJson, sections, passphrase)
                 withContext(Dispatchers.Main) {
                     if (success) {
                         reloadPlaylistsFromSettings()
                         _restoreResult.value = RestoreResult.Success(wasQueued = false)
                     } else {
-                        _restoreResult.value = RestoreResult.Failure("Invalid backup format or corrupted data")
+                        _restoreResult.value = RestoreResult.Failure("Invalid backup format, wrong passphrase, or corrupted data")
                     }
                 }
             }
@@ -3845,6 +3938,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 Log.d(TAG, "Successfully saved ${currentPlaylists.size} playlists to Room")
+                if (!appSettings.playlistSyncUri.value.isNullOrBlank()) {
+                    chromahub.rhythm.app.infrastructure.worker.M3uSyncWorker.enqueue(getApplication())
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Error saving playlists to Room", e)
             }
@@ -4104,7 +4200,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         try {
-            controllerFuture = MediaController.Builder(context, sessionToken).buildAsync()
+            controllerFuture = MediaController.Builder(context, sessionToken)
+                .setListener(object : MediaController.Listener {
+                    override fun onDisconnected(controller: MediaController) {
+                        Log.d(TAG, "MediaController disconnected from service")
+                        if (mediaController === controller) {
+                            mediaController?.removeListener(playerListener)
+                            mediaController = null
+                            progressUpdateJob?.cancel()
+                            stopPlaybackWatchdog()
+                            _serviceConnected.value = false
+                        }
+                    }
+                })
+                .buildAsync()
             controllerFuture?.addListener({
                 try {
                     mediaController = controllerFuture?.get()
@@ -4209,6 +4318,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
                         // Restore queue if persistence is enabled and queue exists
                         restoreQueueAfterControllerReady()
+
+                        if (!hasHandledStartupAutoPlay && !processStartupAutoPlayHandled.get() && !isPendingQueueRestoreInFlight && (mediaController?.mediaItemCount ?: 0) > 0) {
+                            maybeAutoPlayOnLaunch(source = "controllerConnected")
+                        }
 
                         // Debug the queue state after initialization
                         debugQueueState()
@@ -4387,10 +4500,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             
             // Update isPlaying based on both playbackState and controller.isPlaying
             mediaController?.let { controller ->
-                // The isPlaying value should be true only when both:
-                // 1. The player is in STATE_READY
-                // 2. controller.isPlaying is true
-                val shouldBePlaying = playbackState == Player.STATE_READY && controller.isPlaying
+                val shouldBePlaying = (playbackState == Player.STATE_READY && controller.isPlaying) ||
+                    (playbackState == Player.STATE_BUFFERING && controller.playWhenReady)
                 
                 if (_isPlaying.value != shouldBePlaying) {
                     Log.d(TAG, "Updating isPlaying from ${_isPlaying.value} to $shouldBePlaying")
@@ -4420,10 +4531,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     _progress.value = 1.0f
                     progressUpdateJob?.cancel()
                     Log.d(TAG, "Playback completed")
-                    
-                    // If repeat mode is off and we're at the end of the queue, stop playback
-                    if (controller.repeatMode == Player.REPEAT_MODE_OFF && 
-                        controller.currentMediaItemIndex == controller.mediaItemCount - 1) {
+
+                    if (controller.repeatMode == Player.REPEAT_MODE_OFF &&
+                        !controller.hasNextMediaItem()
+                    ) {
+                        if (controller.playWhenReady &&
+                            maybeExtendInfiniteShuffle(controller, playIfEnded = true)
+                        ) {
+                            return
+                        }
                         controller.pause()
                         _isPlaying.value = false
                     }
@@ -4464,8 +4580,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 mediaItem?.mediaId != null &&
                 mediaItem.mediaId == _currentSong.value?.id
             ) {
-                Log.d(TAG, "Ignoring playlist change transition for same song: ${mediaItem.mediaId}")
-                return
+                val isRepeatOneSwap = mediaController?.repeatMode == Player.REPEAT_MODE_ONE &&
+                    (mediaController?.currentPosition ?: Long.MAX_VALUE) < 2000L
+                if (!isRepeatOneSwap) {
+                    Log.d(TAG, "Ignoring playlist change transition for same song: ${mediaItem.mediaId}")
+                    return
+                }
             }
 
             // Restart/reset watchdog for the new song
@@ -4498,7 +4618,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     // Apply default playback speed if enabled for new songs
                     if (appSettings.useDefaultPlaybackSpeed.value) {
                         val defaultSpeed = appSettings.defaultPlaybackSpeed.value
-                        setPlaybackSpeed(defaultSpeed)
+                        val currentSpeed = mediaController?.playbackParameters?.speed
+                        if (currentSpeed == null || kotlin.math.abs(currentSpeed - defaultSpeed) > 0.001f) {
+                            setPlaybackSpeed(defaultSpeed)
+                        }
                     }
                     
                     // Update favorite status
@@ -4531,6 +4654,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             // Fallback if controller duration not yet available
                             _duration.value = resolvePlaybackDuration(controller)
                         }
+                        maybeExtendInfiniteShuffle(controller, playIfEnded = false)
                     }
                 }
             }
@@ -4544,7 +4668,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             
-            // Only update if the value is different to avoid unnecessary UI updates
             if (_isPlaying.value != isPlaying) {
                 Log.d(TAG, "Updating isPlaying state from ${_isPlaying.value} to $isPlaying")
                 _isPlaying.value = isPlaying
@@ -4630,6 +4753,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             isPlaying.collectLatest { playing ->
                 if (playing) {
                     while (isActive) {
+                        val needsBackgroundTicks =
+                            !RhythmApplication.isForegroundTrackingActive ||
+                                RhythmApplication.isUiForeground.value ||
+                                !_currentLyrics.value?.syncedLyrics.isNullOrBlank() ||
+                                (appSettings.broadcastStatusEnabled.value && appSettings.bluetoothLyricsEnabled.value)
+                        if (!needsBackgroundTicks) {
+                            RhythmApplication.isUiForeground.first { it }
+                        }
                         updateProgress()
                         delay(100) // Update every 100ms for smooth progress
                     }
@@ -4668,6 +4799,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 lastMonotonicPositionMs
             }
 
+            _currentPositionMs.value = effectivePosition.coerceAtLeast(0L)
+
             val playbackDuration = resolvePlaybackDuration(controller)
             if (playbackDuration > 0) {
                 val currentProgress = effectivePosition.toFloat() / playbackDuration.toFloat()
@@ -4676,6 +4809,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             maybeBroadcastBluetoothLyricsLine(controller)
         }
+    }
+
+    fun currentPositionSnapshot(): Long {
+        val controller = mediaController ?: return _currentPositionMs.value
+        if (!controller.isConnected) return _currentPositionMs.value
+        return runCatching { controller.currentPosition }.getOrDefault(_currentPositionMs.value)
     }
 
     private fun resolvePlaybackDuration(controller: MediaController): Long {
@@ -4780,11 +4919,44 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             queueSize = controller.mediaItemCount,
             queuePosition = controller.currentMediaItemIndex,
             bluetoothLyricsMode = true,
-            currentLyricLine = lyricLine
+            currentLyricLine = lyricLine,
+            isPlaying = controller.isPlaying ||
+                (controller.playWhenReady &&
+                    controller.playbackState != Player.STATE_ENDED &&
+                    controller.playbackState != Player.STATE_IDLE)
         )
         applyBluetoothLyricsNowPlayingMetadata(controller, song, lyricLine)
         lastBroadcastLyricSongId = song.id
         lastBroadcastLyricLine = lyricLine
+    }
+
+    /**
+     * Routes single-item metadata edits through [MediaPlaybackService] instead of
+     * `MediaController.replaceMediaItem` to avoid Media3's Repeat-One index-0 masking jump.
+     */
+    private fun sendCurrentMediaItemMetadataUpdate(
+        controller: MediaController,
+        payload: QueueTimelinePolicy.MetadataUpdatePayload,
+        errorLogMessage: String
+    ): Boolean {
+        return try {
+            val currentIndex = controller.currentMediaItemIndex
+            if (currentIndex == C.INDEX_UNSET || currentIndex !in 0 until controller.mediaItemCount) {
+                return false
+            }
+            val currentItem = controller.getMediaItemAt(currentIndex)
+            if (currentItem.mediaId != payload.expectedMediaId) {
+                return false
+            }
+            controller.sendCustomCommand(
+                SessionCommand(MediaPlaybackService.UPDATE_CURRENT_ITEM_METADATA, Bundle.EMPTY),
+                payload.writeToBundle(Bundle())
+            )
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, errorLogMessage, e)
+            false
+        }
     }
 
     private fun applyBluetoothLyricsNowPlayingMetadata(
@@ -4796,35 +4968,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        try {
-            val currentIndex = controller.currentMediaItemIndex
-            if (currentIndex == C.INDEX_UNSET || currentIndex !in 0 until controller.mediaItemCount) {
-                return
-            }
+        val currentIndex = controller.currentMediaItemIndex
+        if (currentIndex == C.INDEX_UNSET || currentIndex !in 0 until controller.mediaItemCount) {
+            return
+        }
+        val currentItem = controller.getMediaItemAt(currentIndex)
+        if (currentItem.mediaId != song.id) {
+            return
+        }
 
-            val currentItem = controller.getMediaItemAt(currentIndex)
-            if (currentItem.mediaId != song.id) {
-                return
-            }
-
-            val updatedMetadata = currentItem.mediaMetadata
-                .buildUpon()
-                .setTitle(lyricLine?.takeIf { it.isNotBlank() } ?: DEFAULT_BLUETOOTH_LYRIC_LINE)
-                .setArtist(mergeSongTitleAndArtist(song))
-                .setAlbumTitle(song.album)
-                .setArtworkUri(song.artworkUri ?: currentItem.mediaMetadata.artworkUri)
-                .setExtras(buildCanonicalMetadataExtras(song, currentItem.mediaMetadata.extras))
-                .build()
-
-            val updatedItem = currentItem.buildUpon()
-                .setMediaMetadata(updatedMetadata)
-                .build()
-
-            controller.replaceMediaItem(currentIndex, updatedItem)
+        val artworkUri = song.artworkUri ?: currentItem.mediaMetadata.artworkUri
+        val updated = sendCurrentMediaItemMetadataUpdate(
+            controller = controller,
+            payload = QueueTimelinePolicy.MetadataUpdatePayload(
+                expectedMediaId = song.id,
+                title = lyricLine?.takeIf { it.isNotBlank() } ?: DEFAULT_BLUETOOTH_LYRIC_LINE,
+                artist = mergeSongTitleAndArtist(song),
+                albumTitle = song.album,
+                artworkUri = artworkUri,
+                updateArtwork = artworkUri != null,
+                originalTitle = song.title,
+                originalArtist = song.artist,
+                originalAlbum = song.album
+            ),
+            errorLogMessage = "Failed to apply Bluetooth lyrics metadata to current media item"
+        )
+        if (updated) {
             lastAppliedBluetoothLyricSongId = song.id
             lastAppliedBluetoothLyricLine = lyricLine
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to apply Bluetooth lyrics metadata to current media item", e)
         }
     }
 
@@ -4854,20 +5025,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
 
-            val restoredMetadata = currentMetadata
-                .buildUpon()
-                .setTitle(targetSong.title)
-                .setArtist(targetSong.artist)
-                .setAlbumTitle(targetSong.album)
-                .setArtworkUri(targetSong.artworkUri ?: currentMetadata.artworkUri)
-                .setExtras(buildCanonicalMetadataExtras(targetSong, currentMetadata.extras))
-                .build()
-
-            val restoredItem = currentItem.buildUpon()
-                .setMediaMetadata(restoredMetadata)
-                .build()
-
-            controller.replaceMediaItem(currentIndex, restoredItem)
+            val artworkUri = targetSong.artworkUri ?: currentMetadata.artworkUri
+            sendCurrentMediaItemMetadataUpdate(
+                controller = controller,
+                payload = QueueTimelinePolicy.MetadataUpdatePayload(
+                    expectedMediaId = targetSong.id,
+                    title = targetSong.title,
+                    artist = targetSong.artist,
+                    albumTitle = targetSong.album,
+                    artworkUri = artworkUri,
+                    updateArtwork = artworkUri != null,
+                    originalTitle = targetSong.title,
+                    originalArtist = targetSong.artist,
+                    originalAlbum = targetSong.album
+                ),
+                errorLogMessage = "Failed to restore standard metadata after Bluetooth lyrics"
+            )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to restore standard metadata after Bluetooth lyrics", e)
         } finally {
@@ -4886,9 +5059,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun buildCanonicalMetadataExtras(song: Song, existingExtras: Bundle?): Bundle {
         val extras = Bundle(existingExtras ?: Bundle())
-        extras.putString(METADATA_EXTRA_ORIGINAL_TITLE, song.title)
-        extras.putString(METADATA_EXTRA_ORIGINAL_ARTIST, song.artist)
-        extras.putString(METADATA_EXTRA_ORIGINAL_ALBUM, song.album)
+        extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_TITLE, song.title)
+        extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_ARTIST, song.artist)
+        extras.putString(QueueTimelinePolicy.EXTRA_ORIGINAL_ALBUM, song.album)
         return extras
     }
 
@@ -5229,6 +5402,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (!canStartPlayback("playSong")) {
             return
         }
+        RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.PLAY_TRACK)
 
         // Clear current lyrics to prevent showing stale lyrics from previous song
         _currentLyrics.value = null
@@ -5592,7 +5766,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         currentPlaybackSongId = songId
         currentPlaybackAccumulatedTime = 0L
         
-        // Report playback start for streaming items
+        val startedSong = _songs.value.find { it.id == songId } ?: _recentlyPlayed.value.find { it.id == songId }
+        if (startedSong != null) {
+            chromahub.rhythm.app.infrastructure.network.scrobble.MultiScrobblerManager
+                .getInstance(getApplication())
+                .nowPlaying(startedSong)
+        }
         if (songId.startsWith("streaming://") || songId.contains("::")) {
             viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 try {
@@ -5661,6 +5840,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 song = song,
                                 durationMs = actualDuration
                             )
+                            chromahub.rhythm.app.infrastructure.network.scrobble.MultiScrobblerManager
+                                .getInstance(getApplication())
+                                .submit(song, actualDuration, System.currentTimeMillis())
                             if (appSettings.defaultPlaylistsEnabled.value) {
                                 if (appSettings.smartPlaylistRecentlyPlayed.value) {
                                     populateRecentlyPlayedPlaylist()
@@ -6071,6 +6253,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (!canStartPlayback("playQueue")) {
             return
         }
+        RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.PLAY_TRACK)
         
         // Clear current lyrics to prevent showing stale lyrics from previous song
         _currentLyrics.value = null
@@ -6094,22 +6277,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val isManualShuffle = enableShuffle == true && !useExoPlayerShuffle
                 val shouldPinStart = pinStartIndex || (enableShuffle == true && validStartIndex > 0)
 
-                // If manual shuffle is requested, pre-shuffle the list
                 val finalSongs = if (isManualShuffle) {
-                    val listToShuffle = songs.toMutableList()
-                    if (shouldPinStart) {
-                        val startingSong = listToShuffle.getOrNull(validStartIndex)
-                        if (startingSong != null) {
-                            listToShuffle.removeAt(validStartIndex)
-                            listToShuffle.shuffle()
-                            listToShuffle.add(0, startingSong)
-                        } else {
-                            listToShuffle.shuffle()
-                        }
-                    } else {
-                        listToShuffle.shuffle()
-                    }
-                    listToShuffle
+                    QueueBoard.buildShuffledQueue(songs, validStartIndex, shouldPinStart).songs
                 } else {
                     songs
                 }
@@ -6296,16 +6465,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         Log.d(TAG, "Toggle play/pause, current state: ${_isPlaying.value}")
         mediaController?.let { controller ->
             if (controller.isPlaying) {
+                markStartupAutoPlayHandled()
                 controller.pause()
                 _isPlaying.value = false
                 progressUpdateJob?.cancel()
+                RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.PLAY_PAUSE)
             } else {
                 pausedByZeroVolume = false
                 _showZeroVolumePauseDialog.value = false
                 if (!canStartPlayback("togglePlayPause")) return
+                markStartupAutoPlayHandled()
                 controller.play()
                 _isPlaying.value = true
                 startProgressUpdates()
+                RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.PLAY_PAUSE)
             }
         }
     }
@@ -6313,6 +6486,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // Sleep Timer Functions
     fun pauseMusic() {
         Log.d(TAG, "Pausing music via sleep timer")
+        markStartupAutoPlayHandled()
         mediaController?.let { controller ->
             controller.pause()
             _isPlaying.value = false
@@ -6378,6 +6552,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         mediaController?.let { controller ->
             // Check if there are more songs in the queue
             if (controller.hasNextMediaItem()) {
+                RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.SKIP_NEXT)
                 val nextIndex = controller.nextMediaItemIndex
                 if (nextIndex != androidx.media3.common.C.INDEX_UNSET && nextIndex in 0 until controller.mediaItemCount) {
                     val nextMediaItem = controller.getMediaItemAt(nextIndex)
@@ -6386,8 +6561,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     // Update the current queue position first for immediate UI feedback
                     val currentQueue = _currentQueue.value
                     if (currentQueue.songs.isNotEmpty() && nextSong != null) {
-                        val newIndex = currentQueue.songs.indexOfFirst { it.id == nextSong.id }.takeIf { it >= 0 }
-                            ?: ((currentQueue.currentIndex + 1) % currentQueue.songs.size)
+                        val newIndex = if (!controller.shuffleModeEnabled && nextIndex in currentQueue.songs.indices) {
+                            nextIndex
+                        } else {
+                            currentQueue.songs.indexOfFirst { it.id == nextSong.id }.takeIf { it >= 0 }
+                                ?: ((currentQueue.currentIndex + 1) % currentQueue.songs.size)
+                        }
                         _currentQueue.value = currentQueue.copy(currentIndex = newIndex)
                         
                         // Reset progress to 0 for immediate UI feedback
@@ -6419,6 +6598,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         Log.d(TAG, "Skip to previous")
         mediaController?.let { controller ->
+            RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.SKIP_PREVIOUS)
             // If current position is past the threshold, restart current song
             if (controller.currentPosition > REWIND_THRESHOLD_MS) {
                 Log.d(TAG, "Current position (${controller.currentPosition}ms) > threshold (${REWIND_THRESHOLD_MS}ms), restarting current song.")
@@ -6434,8 +6614,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
                         val currentQueue = _currentQueue.value
                         if (currentQueue.songs.isNotEmpty() && prevSong != null) {
-                            val newIndex = currentQueue.songs.indexOfFirst { it.id == prevSong.id }.takeIf { it >= 0 }
-                                ?: (if (currentQueue.currentIndex > 0) currentQueue.currentIndex - 1 else currentQueue.songs.size - 1)
+                            val newIndex = if (!controller.shuffleModeEnabled && prevIndex in currentQueue.songs.indices) {
+                                prevIndex
+                            } else {
+                                currentQueue.songs.indexOfFirst { it.id == prevSong.id }.takeIf { it >= 0 }
+                                    ?: (if (currentQueue.currentIndex > 0) currentQueue.currentIndex - 1 else currentQueue.songs.size - 1)
+                            }
                             _currentQueue.value = currentQueue.copy(currentIndex = newIndex)
 
                             _progress.value = 0f
@@ -6538,6 +6722,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 Log.w(TAG, "Cannot toggle shuffle - queue is empty")
                 return@executeCommand
             }
+            RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.SHUFFLE)
 
             val currentSongs = _currentQueue.value.songs
             val currentSong = _currentSong.value
@@ -6808,6 +6993,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 else -> Player.REPEAT_MODE_OFF
             }
             Log.d(TAG, "Toggle repeat mode from $currentMode to $newMode")
+            RhythmThemeEffectTrigger.onPlaybackAction(RhythmThemeGlitchAction.REPEAT)
             
             // Update the player's repeat mode
             controller.repeatMode = newMode
@@ -6924,6 +7110,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _isPlaying.value = false
         _progress.value = 0f
         _duration.value = 0L
+        _currentPositionMs.value = 0L
         _currentQueue.value = Queue(emptyList(), -1)
         progressUpdateJob?.cancel()
         // Clear the persisted queue so it won't be restored on screen navigation or app restart
@@ -6949,8 +7136,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         Log.d(TAG, "Starting on-demand device monitoring")
         deviceMonitoringJob = viewModelScope.launch {
             while (isActive) {
-                // Refresh devices every 5 seconds when actively monitoring
-                // AudioNoisyReceiver handles urgent changes (e.g., headphones unplugged)
+                if (RhythmApplication.isForegroundTrackingActive && !RhythmApplication.isUiForeground.value) {
+                    RhythmApplication.isUiForeground.first { it }
+                }
                 audioDeviceManager.refreshDevices()
                 delay(5000)
             }
@@ -7674,6 +7862,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 
                 result.fold(
                     onSuccess = { file ->
+                        Log.d(TAG, "Successfully exported playlist: ${playlist.name}")
                         val message = "Playlist '${playlist.name}' exported to ${file.absolutePath}"
                         onResult(Result.success(message))
                         showOperationResultNotification(
@@ -7682,9 +7871,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             content = context.getString(R.string.notification_playlist_export_complete),
                             isError = false
                         )
-                        Log.d(TAG, "Successfully exported playlist: ${playlist.name}")
                     },
                     onFailure = { exception ->
+                        Log.e(TAG, "Failed to export playlist: ${playlist.name}", exception)
                         onResult(Result.failure(exception))
                         showOperationResultNotification(
                             notificationId = PLAYLIST_EXPORT_NOTIFICATION_ID,
@@ -7693,7 +7882,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             isError = true,
                             autoDismissMs = 8000L
                         )
-                        Log.e(TAG, "Failed to export playlist: ${playlist.name}", exception)
                     }
                 )
             } catch (e: Exception) {
@@ -7934,7 +8122,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         )
                         
                         // Recommend app restart for imported playlists to ensure proper UI update
-                        onRestartRequired?.invoke()
+                        if (onRestartRequired != null) {
+                            onRestartRequired()
+                        }
                     },
                     onFailure = { exception ->
                         Log.e(TAG, "Failed to import playlist from $uri", exception)
@@ -7986,7 +8176,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 content = message,
                                 isError = false
                             )
-                            onRestartRequired?.invoke()
+                            if (onRestartRequired != null) {
+                                onRestartRequired()
+                            }
                         },
                         onFailure = { exception ->
                             Log.e(TAG, "Failed batch import from Rhythm backup", exception)
@@ -8055,6 +8247,40 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return PlaylistImportExportUtils.PlaylistExportFormat.values().toList()
     }
     
+    private fun sortSongsByOrder(songsList: List<Song>, order: SortOrder): List<Song> = when (order) {
+        SortOrder.TITLE_ASC -> songsList.sortedWith(NaturalSortComparator.comparator<Song> { it.title })
+        SortOrder.TITLE_DESC -> songsList.sortedWith(NaturalSortComparator.comparator<Song> { it.title }.reversed())
+        SortOrder.ARTIST_ASC -> songsList.sortedWith(NaturalSortComparator.comparator<Song> { it.artist })
+        SortOrder.ARTIST_DESC -> songsList.sortedWith(NaturalSortComparator.comparator<Song> { it.artist }.reversed())
+        SortOrder.ARTIST_YEAR_ASC -> chromahub.rhythm.app.core.domain.library.AlbumSortPolicy.sortSongsByArtistThenYear(songsList, ascending = true)
+        SortOrder.ARTIST_YEAR_DESC -> chromahub.rhythm.app.core.domain.library.AlbumSortPolicy.sortSongsByArtistThenYear(songsList, ascending = false)
+        SortOrder.ALBUM_ASC -> songsList.sortedWith(NaturalSortComparator.comparator<Song> { it.album })
+        SortOrder.ALBUM_DESC -> songsList.sortedWith(NaturalSortComparator.comparator<Song> { it.album }.reversed())
+        SortOrder.YEAR_ASC -> songsList.sortedBy { it.year }
+        SortOrder.YEAR_DESC -> songsList.sortedByDescending { it.year }
+        SortOrder.DATE_ADDED_ASC -> songsList.sortedBy { it.dateAdded }
+        SortOrder.DATE_ADDED_DESC -> songsList.sortedByDescending { it.dateAdded }
+        SortOrder.DATE_MODIFIED_ASC -> songsList.sortedBy { it.dateModified }
+        SortOrder.DATE_MODIFIED_DESC -> songsList.sortedByDescending { it.dateModified }
+    }
+
+    private fun sortAlbumsByOrder(albumsList: List<Album>, order: SortOrder): List<Album> = when (order) {
+        SortOrder.TITLE_ASC -> albumsList.sortedWith(NaturalSortComparator.comparator<Album> { it.title })
+        SortOrder.TITLE_DESC -> albumsList.sortedWith(NaturalSortComparator.comparator<Album> { it.title }.reversed())
+        SortOrder.ARTIST_ASC,
+        SortOrder.ARTIST_YEAR_ASC -> chromahub.rhythm.app.core.domain.library.AlbumSortPolicy.sortAlbumsByArtistThenYear(albumsList, ascending = true)
+        SortOrder.ARTIST_DESC,
+        SortOrder.ARTIST_YEAR_DESC -> chromahub.rhythm.app.core.domain.library.AlbumSortPolicy.sortAlbumsByArtistThenYear(albumsList, ascending = false)
+        SortOrder.ALBUM_ASC -> albumsList.sortedWith(NaturalSortComparator.comparator<Album> { it.title })
+        SortOrder.ALBUM_DESC -> albumsList.sortedWith(NaturalSortComparator.comparator<Album> { it.title }.reversed())
+        SortOrder.YEAR_ASC -> albumsList.sortedBy { it.year }
+        SortOrder.YEAR_DESC -> albumsList.sortedByDescending { it.year }
+        SortOrder.DATE_ADDED_ASC -> albumsList.sortedBy { it.id.toLongOrNull() ?: 0L }
+        SortOrder.DATE_ADDED_DESC -> albumsList.sortedByDescending { it.id.toLongOrNull() ?: 0L }
+        SortOrder.DATE_MODIFIED_ASC -> albumsList.sortedBy { it.dateModified }
+        SortOrder.DATE_MODIFIED_DESC -> albumsList.sortedByDescending { it.dateModified }
+    }
+
     // Sort library functionality
     fun sortLibrary() {
         viewModelScope.launch {
@@ -8063,7 +8289,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 SortOrder.TITLE_ASC -> SortOrder.TITLE_DESC
                 SortOrder.TITLE_DESC -> SortOrder.ARTIST_ASC
                 SortOrder.ARTIST_ASC -> SortOrder.ARTIST_DESC
-                SortOrder.ARTIST_DESC -> SortOrder.ALBUM_ASC
+                SortOrder.ARTIST_DESC -> SortOrder.ARTIST_YEAR_ASC
+                SortOrder.ARTIST_YEAR_ASC -> SortOrder.ARTIST_YEAR_DESC
+                SortOrder.ARTIST_YEAR_DESC -> SortOrder.ALBUM_ASC
                 SortOrder.ALBUM_ASC -> SortOrder.ALBUM_DESC
                 SortOrder.ALBUM_DESC -> SortOrder.YEAR_ASC
                 SortOrder.YEAR_ASC -> SortOrder.YEAR_DESC
@@ -8073,42 +8301,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 SortOrder.DATE_MODIFIED_ASC -> SortOrder.DATE_MODIFIED_DESC
                 SortOrder.DATE_MODIFIED_DESC -> SortOrder.TITLE_ASC
             }
-            
-            // Sort songs based on current sort order
-            _songs.value = when (_sortOrder.value) {
-                SortOrder.TITLE_ASC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.title })
-                SortOrder.TITLE_DESC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.title }.reversed())
-                SortOrder.ARTIST_ASC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.artist })
-                SortOrder.ARTIST_DESC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.artist }.reversed())
-                SortOrder.ALBUM_ASC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.album })
-                SortOrder.ALBUM_DESC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.album }.reversed())
-                SortOrder.YEAR_ASC -> _songs.value.sortedBy { it.year }
-                SortOrder.YEAR_DESC -> _songs.value.sortedByDescending { it.year }
-                SortOrder.DATE_ADDED_ASC -> _songs.value.sortedBy { it.dateAdded }
-                SortOrder.DATE_ADDED_DESC -> _songs.value.sortedByDescending { it.dateAdded }
-                SortOrder.DATE_MODIFIED_ASC -> _songs.value.sortedBy { it.dateModified }
-                SortOrder.DATE_MODIFIED_DESC -> _songs.value.sortedByDescending { it.dateModified }
-            }
-            
-            // Sort albums based on current sort order
-            _albums.value = when (_sortOrder.value) {
-                SortOrder.TITLE_ASC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.title })
-                SortOrder.TITLE_DESC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.title }.reversed())
-                SortOrder.ARTIST_ASC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.artist })
-                SortOrder.ARTIST_DESC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.artist }.reversed())
-                SortOrder.ALBUM_ASC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.title })
-                SortOrder.ALBUM_DESC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.title }.reversed())
-                SortOrder.YEAR_ASC -> _albums.value.sortedBy { it.year }
-                SortOrder.YEAR_DESC -> _albums.value.sortedByDescending { it.year }
-                SortOrder.DATE_ADDED_ASC -> _albums.value.sortedBy { it.id.toLongOrNull() ?: 0L } // Placeholder for date added
-                SortOrder.DATE_ADDED_DESC -> _albums.value.sortedByDescending { it.id.toLongOrNull() ?: 0L } // Placeholder for date added
-                SortOrder.DATE_MODIFIED_ASC -> _albums.value.sortedBy { it.dateModified }
-                SortOrder.DATE_MODIFIED_DESC -> _albums.value.sortedByDescending { it.dateModified }
-            }
+
+            _songs.value = sortSongsByOrder(_songs.value, _sortOrder.value)
+            _albums.value = sortAlbumsByOrder(_albums.value, _sortOrder.value)
             
             // Sort playlists by name, keeping the default playlists at the top
             val isDescending = when (_sortOrder.value) {
-                SortOrder.TITLE_DESC, SortOrder.ARTIST_DESC, SortOrder.ALBUM_DESC,
+                SortOrder.TITLE_DESC, SortOrder.ARTIST_DESC, SortOrder.ARTIST_YEAR_DESC, SortOrder.ALBUM_DESC,
                 SortOrder.YEAR_DESC, SortOrder.DATE_ADDED_DESC, SortOrder.DATE_MODIFIED_DESC -> true
                 else -> false
             }
@@ -8141,38 +8340,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _sortOrder.value = newSortOrder
                 // Save sort order to AppSettings for persistence
                 appSettings.setSongsSortOrder(newSortOrder.name)
-                
-                // Sort songs based on new sort order
-                _songs.value = when (newSortOrder) {
-                    SortOrder.TITLE_ASC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.title })
-                    SortOrder.TITLE_DESC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.title }.reversed())
-                    SortOrder.ARTIST_ASC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.artist })
-                    SortOrder.ARTIST_DESC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.artist }.reversed())
-                    SortOrder.ALBUM_ASC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.album })
-                    SortOrder.ALBUM_DESC -> _songs.value.sortedWith(NaturalSortComparator.comparator<Song> { it.album }.reversed())
-                    SortOrder.YEAR_ASC -> _songs.value.sortedBy { it.year }
-                    SortOrder.YEAR_DESC -> _songs.value.sortedByDescending { it.year }
-                    SortOrder.DATE_ADDED_ASC -> _songs.value.sortedBy { it.dateAdded }
-                    SortOrder.DATE_ADDED_DESC -> _songs.value.sortedByDescending { it.dateAdded }
-                    SortOrder.DATE_MODIFIED_ASC -> _songs.value.sortedBy { it.dateModified }
-                    SortOrder.DATE_MODIFIED_DESC -> _songs.value.sortedByDescending { it.dateModified }
-                }
-                
-                // Sort albums based on new sort order
-                _albums.value = when (newSortOrder) {
-                    SortOrder.TITLE_ASC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.title })
-                    SortOrder.TITLE_DESC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.title }.reversed())
-                    SortOrder.ARTIST_ASC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.artist })
-                    SortOrder.ARTIST_DESC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.artist }.reversed())
-                    SortOrder.ALBUM_ASC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.title })
-                    SortOrder.ALBUM_DESC -> _albums.value.sortedWith(NaturalSortComparator.comparator<Album> { it.title }.reversed())
-                    SortOrder.YEAR_ASC -> _albums.value.sortedBy { it.year }
-                    SortOrder.YEAR_DESC -> _albums.value.sortedByDescending { it.year }
-                    SortOrder.DATE_ADDED_ASC -> _albums.value.sortedBy { it.id.toLongOrNull() ?: 0L } // Placeholder for date added
-                    SortOrder.DATE_ADDED_DESC -> _albums.value.sortedByDescending { it.id.toLongOrNull() ?: 0L } // Placeholder for date added
-                    SortOrder.DATE_MODIFIED_ASC -> _albums.value.sortedBy { it.dateModified }
-                    SortOrder.DATE_MODIFIED_DESC -> _albums.value.sortedByDescending { it.dateModified }
-                }
+
+                _songs.value = sortSongsByOrder(_songs.value, newSortOrder)
+                _albums.value = sortAlbumsByOrder(_albums.value, newSortOrder)
                 
                 // Sort playlists, keeping the default playlists at the top
                 val newBaseComparator = compareBy<Playlist> { 
@@ -8187,9 +8357,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 val newPlaylistComparator = when (newSortOrder) {
-                    SortOrder.TITLE_ASC, SortOrder.ARTIST_ASC, SortOrder.ALBUM_ASC ->
+                    SortOrder.TITLE_ASC, SortOrder.ARTIST_ASC, SortOrder.ARTIST_YEAR_ASC, SortOrder.ALBUM_ASC ->
                         newBaseComparator.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                    SortOrder.TITLE_DESC, SortOrder.ARTIST_DESC, SortOrder.ALBUM_DESC ->
+                    SortOrder.TITLE_DESC, SortOrder.ARTIST_DESC, SortOrder.ARTIST_YEAR_DESC, SortOrder.ALBUM_DESC ->
                         newBaseComparator.thenByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
                     SortOrder.YEAR_ASC, SortOrder.DATE_ADDED_ASC ->
                         newBaseComparator.thenBy { it.dateCreated }
@@ -8446,22 +8616,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val currentItem = controller.getMediaItemAt(currentIndex)
         val targetPos = if (seekPositionMs >= 0) seekPositionMs else controller.currentPosition
 
-        try {
-            val updatedMetadata = currentItem.mediaMetadata.buildUpon()
-                .setMediaType(currentItem.mediaMetadata.mediaType)
-                .build()
-            val updatedItem = currentItem.buildUpon()
-                .setMediaMetadata(updatedMetadata)
-                .build()
-            controller.replaceMediaItem(currentIndex, updatedItem)
-            controller.seekTo(currentIndex, targetPos)
-            controller.prepare()
-            if (shouldPlay) {
-                controller.play()
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to refresh playing media item", e)
-        }
+        sendCurrentMediaItemMetadataUpdate(
+            controller = controller,
+            payload = QueueTimelinePolicy.MetadataUpdatePayload(
+                expectedMediaId = currentItem.mediaId,
+                forcePrepare = true,
+                seekPositionMs = targetPos,
+                shouldPlay = shouldPlay
+            ),
+            errorLogMessage = "Failed to refresh playing media item"
+        )
     }
 
     /**
@@ -8977,20 +9141,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         syncQueueWithMediaController()
                     }
                 } else {
-                    // When shuffle is disabled, we can safely update the queue manually
-                    val currentQueueSongs = _currentQueue.value.songs.toMutableList()
-                    val currentQueueIndex = controller.currentMediaItemIndex.coerceAtLeast(0) // Use MediaController index
-                    val queueInsertIndex = if (currentQueueIndex >= 0 && currentQueueIndex < currentQueueSongs.size) {
-                        currentQueueIndex + 1
-                    } else {
-                        0
-                    }
-                    currentQueueSongs.add(queueInsertIndex, song)
-                    
-                    // Keep current index pointing to the currently playing song
-                    _currentQueue.value = Queue(currentQueueSongs, currentQueueIndex)
-                    
-                    Log.d(TAG, "Successfully added '${song.title}' to play next at position $queueInsertIndex. Queue now has ${currentQueueSongs.size} songs, current index: $currentQueueIndex")
+                    val currentQueueIndex = controller.currentMediaItemIndex.coerceAtLeast(0)
+                    val update = QueueBoard.insertPlayNext(_currentQueue.value.songs, currentQueueIndex, song)
+                    _currentQueue.value = Queue(update.songs, currentQueueIndex.coerceAtMost(update.songs.lastIndex.coerceAtLeast(0)))
+
+                    Log.d(TAG, "Successfully added '${song.title}' to play next at position ${update.targetIndex}. Queue now has ${update.songs.size} songs, current index: $currentQueueIndex")
                 }
                 
                 // Verify queue sync
@@ -9087,18 +9242,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     throw IndexOutOfBoundsException("Media item index out of bounds: $controllerIndex, controller has ${controller.mediaItemCount} items")
                 }
                 
-                // Update the local queue state - this ensures UI is still updated even if controller fails
-                val updatedSongs = currentQueue.songs.toMutableList().apply {
-                    removeAt(songIndex)
-                }
-                
-                // Adjust current index if needed
-                val newIndex = when {
-                    songIndex < currentQueue.currentIndex -> currentQueue.currentIndex - 1
-                    songIndex == currentQueue.currentIndex -> currentQueue.currentIndex // Should not happen (can't remove current)
-                    else -> currentQueue.currentIndex
-                }.coerceIn(0, updatedSongs.size - 1)
-                
+                val removeUpdate = QueueBoard.removeAt(currentQueue.songs, songIndex, currentQueue.currentIndex)
+                val updatedSongs = removeUpdate.songs.toMutableList()
+                val newIndex = removeUpdate.targetIndex
+
                 _currentQueue.value = Queue(updatedSongs, newIndex)
                 
                 // Save queue to persistence
@@ -9159,27 +9306,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             // Store original state for rollback
             val originalSongs = songs.toList()
             val originalCurrentIndex = currentQueue.currentIndex
-            
-            // Apply the move in the local queue
-            val song = songs.removeAt(fromIndex)
-            songs.add(toIndex, song)
-            
-            // Calculate new current index with better logic
-            val newCurrentIndex = when {
-                // If we moved the current song
-                fromIndex == currentQueue.currentIndex -> toIndex
-                // If we moved a song from before the current song to after it
-                fromIndex < currentQueue.currentIndex && toIndex >= currentQueue.currentIndex -> 
-                    currentQueue.currentIndex - 1
-                // If we moved a song from after the current song to before it
-                fromIndex > currentQueue.currentIndex && toIndex <= currentQueue.currentIndex -> 
-                    currentQueue.currentIndex + 1
-                // Otherwise, current index doesn't change
-                else -> currentQueue.currentIndex
-            }.coerceIn(0, songs.size - 1) // Ensure index is always valid
-            
+
+            val moveUpdate = QueueBoard.moveItemWithIndex(originalSongs, currentQueue.currentIndex, fromIndex, toIndex)
+            val newCurrentIndex = moveUpdate.targetIndex
+
             // Update local state optimistically
-            _currentQueue.value = Queue(songs, newCurrentIndex)
+            _currentQueue.value = Queue(moveUpdate.songs, newCurrentIndex)
             
             // Save queue to persistence
             saveQueueToPersistence()
@@ -9432,10 +9564,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     /**
+     * Resolves lyrics cleanly on IO without attaching to [MediaPlaybackService] for isolated external previews.
+     */
+    suspend fun fetchLyricsForPreviewSong(song: Song): LyricsData? = withContext(Dispatchers.IO) {
+        repository.fetchLyrics(
+            artist = song.artist,
+            title = song.title,
+            songId = song.id,
+            songUri = song.uri,
+            sourcePreference = appSettings.lyricsSourcePreference.value,
+            forceRefresh = false
+        )
+    }
+
+    /**
      * Plays an external audio file that was opened from outside the app
      */
-    fun playExternalAudioFile(song: Song) {
-        Log.d(TAG, "Playing external audio file: ${song.title}, URI: ${song.uri}")
+    fun playExternalAudioFile(song: Song, startPositionMs: Long = 0L) {
+        Log.d(TAG, "Playing external audio file: ${song.title}, URI: ${song.uri}, startPos=$startPositionMs")
         
         // Add to recently played list
         updateRecentlyPlayed(song)
@@ -9471,7 +9617,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 
                 if (mediaController != null) {
-                    actuallyPlayExternalFile(mediaController!!, mediaItem, song)
+                    actuallyPlayExternalFile(mediaController!!, mediaItem, song, startPositionMs)
                 } else {
                     Log.e(TAG, "Failed to obtain media controller after $maxAttempts attempts")
                     // Update UI state to reflect that we have a song but it's not playing
@@ -9482,20 +9628,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             // We have a controller, use it directly
-            actuallyPlayExternalFile(mediaController!!, mediaItem, song)
+            actuallyPlayExternalFile(mediaController!!, mediaItem, song, startPositionMs)
         }
     }
     
     /**
      * Helper method to actually play the external file once we have a valid controller
      */
-    private fun actuallyPlayExternalFile(controller: MediaController, mediaItem: MediaItem, song: Song) {
-        Log.d(TAG, "Using controller to play: ${song.title}")
+    private fun actuallyPlayExternalFile(
+        controller: MediaController,
+        mediaItem: MediaItem,
+        song: Song,
+        startPositionMs: Long = 0L
+    ) {
+        Log.d(TAG, "Using controller to play: ${song.title} at ${startPositionMs}ms")
         
         try {
             // Clear existing queue to avoid conflicts
             controller.clearMediaItems()
-            controller.setMediaItem(mediaItem)
+            if (startPositionMs > 0L) {
+                controller.setMediaItem(mediaItem, startPositionMs)
+            } else {
+                controller.setMediaItem(mediaItem)
+            }
             controller.prepare()
             if (!canStartPlayback("playExternalAudioFile")) {
                 _isPlaying.value = false
@@ -9962,6 +10117,69 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * Appends another randomized batch of library tracks when infinite shuffle is enabled and
+     * playback reaches the final queue item with repeat disabled.
+     */
+    private fun maybeExtendInfiniteShuffle(
+        controller: MediaController,
+        playIfEnded: Boolean
+    ): Boolean {
+        val shouldExtend = chromahub.rhythm.app.core.domain.playback.InfiniteShufflePolicy.shouldExtendQueue(
+            infiniteShuffleEnabled = appSettings.infiniteShuffleEnabled.value,
+            isShuffleEnabled = _isShuffleEnabled.value,
+            repeatMode = controller.repeatMode,
+            hasNextMediaItem = controller.hasNextMediaItem(),
+            hasMediaItems = controller.mediaItemCount > 0,
+            isRhythmGuardBlocked = isRhythmGuardTimeoutActive(),
+            isAlreadyExtending = isExtendingInfiniteShuffle
+        )
+        if (!shouldExtend) return false
+
+        val currentSongId = controller.currentMediaItem?.mediaId ?: _currentSong.value?.id
+        val nextSongs = chromahub.rhythm.app.core.domain.playback.InfiniteShufflePolicy.selectNextBatch(
+            librarySongs = _songs.value,
+            currentQueueSongs = _currentQueue.value.songs,
+            currentSongId = currentSongId
+        )
+        if (nextSongs.isEmpty()) return false
+        if (playIfEnded && !canStartPlayback("infiniteShuffle.ended")) return false
+
+        isExtendingInfiniteShuffle = true
+        return try {
+            val previousCount = controller.mediaItemCount
+            val mediaItems = nextSongs.map { it.toMediaItem() }
+            controller.addMediaItems(mediaItems)
+            if (playIfEnded) {
+                controller.seekTo(previousCount, 0L)
+                controller.prepare()
+                controller.play()
+            } else if (controller.shuffleModeEnabled) {
+                viewModelScope.launch {
+                    delay(100)
+                    syncQueueWithMediaController()
+                    saveQueueToPersistence()
+                }
+            } else {
+                val updatedSongs = _currentQueue.value.songs + nextSongs
+                val currentIndex = if (controller.currentMediaItemIndex >= 0) {
+                    controller.currentMediaItemIndex
+                } else {
+                    _currentQueue.value.currentIndex
+                }
+                _currentQueue.value = Queue(updatedSongs, currentIndex)
+                saveQueueToPersistence()
+            }
+            Log.d(TAG, "Infinite shuffle appended ${nextSongs.size} songs (playIfEnded=$playIfEnded)")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error extending infinite shuffle queue", e)
+            false
+        } finally {
+            isExtendingInfiniteShuffle = false
+        }
+    }
+
+    /**
      * Remove any blacklisted or unwhitelisted songs from the active playback queue.
      */
     fun removeBlacklistedSongsFromQueue() {
@@ -10310,7 +10528,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (currentPreset.startsWith("AutoEQ:") || currentPreset != "Custom") {
             appSettings.setEqualizerPreset("Custom")
             appSettings.setAutoEQProfile("")
+            appSettings.presetsPrefs.setAutoEqProfileId(null)
             Log.d(TAG, "Switched to Custom preset as user manually adjusted EQ band")
+        }
+
+        val currentLevels = appSettings.equalizerBandLevels.value
+            .split(",").mapNotNull { it.toFloatOrNull() }
+        if (currentLevels.isNotEmpty()) {
+            val peq = chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                bandGainsDb = currentLevels,
+                sourceName = "Custom"
+            )
+            appSettings.presetsPrefs.setParametricEqJson(
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(peq)
+            )
         }
         
         val intent = Intent(context, MediaPlaybackService::class.java).apply {
@@ -10443,6 +10674,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // Clear AutoEQ profile when applying a different preset (unless it's an AutoEQ preset)
         if (!preset.startsWith("AutoEQ:")) {
             appSettings.setAutoEQProfile("")
+            appSettings.presetsPrefs.setAutoEqProfileId(null)
+            val directPeq = chromahub.rhythm.app.infrastructure.audio.peq.PeqFitter.from10BandDirect(
+                bandGainsDb = levels,
+                sourceName = preset
+            )
+            appSettings.presetsPrefs.setParametricEqJson(
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(directPeq)
+            )
             Log.d(TAG, "Cleared AutoEQ profile as user selected preset: $preset")
         }
         
@@ -10490,6 +10729,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (profile.name.isBlank() || profile.name.equals("None", ignoreCase = true)) {
             Log.d(TAG, "Disabling AutoEQ profile")
             appSettings.setAutoEQProfile("")
+            appSettings.presetsPrefs.setAutoEqProfileId(null)
+            appSettings.presetsPrefs.setParametricEqJson("[]")
+            val activeDeviceKey = chromahub.rhythm.app.infrastructure.audio.peq.AutoEqController.resolveActiveDeviceKey(getApplication())
+            appSettings.presetsPrefs.setDeviceAutoEqMapJson(
+                chromahub.rhythm.app.shared.data.model.DeviceAutoEqMap.withBinding(
+                    appSettings.presetsPrefs.deviceAutoEqMapJson.value,
+                    activeDeviceKey,
+                    null
+                )
+            )
             applyEqualizerPreset("Flat", List(10) { 0f })
             return
         }
@@ -10509,8 +10758,31 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         
-        // Save profile name to settings
+        // Save profile name to settings and bind to active audio output route
         appSettings.setAutoEQProfile(profile.name)
+        appSettings.presetsPrefs.setAutoEqProfileId(profile.name)
+        val activeDeviceKey = chromahub.rhythm.app.infrastructure.audio.peq.AutoEqController.resolveActiveDeviceKey(getApplication())
+        appSettings.presetsPrefs.setDeviceAutoEqMapJson(
+            chromahub.rhythm.app.shared.data.model.DeviceAutoEqMap.withBinding(
+                appSettings.presetsPrefs.deviceAutoEqMapJson.value,
+                activeDeviceKey,
+                profile.name
+            )
+        )
+
+        val normalizedProfile = profile.copy(bands = levels)
+        viewModelScope.launch {
+            val bassDb = appSettings.presetsPrefs.peqBassGainDb.value.toDouble()
+            val tiltDb = appSettings.presetsPrefs.peqTiltDbPerOctave.value.toDouble()
+            val fittedPeq = autoEQManager.fitParametricEq(
+                profile = normalizedProfile,
+                bassGainDb = bassDb,
+                tiltDbPerOctave = tiltDb
+            )
+            appSettings.presetsPrefs.setParametricEqJson(
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(fittedPeq)
+            )
+        }
         
         // Enable equalizer first if it's not already enabled
         val wasEnabled = appSettings.equalizerEnabled.value
@@ -10520,14 +10792,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             
             // Wait for equalizer to initialize using coroutine
             viewModelScope.launch {
-                // Increased delay to ensure service has time to initialize equalizer
-                // This is critical because the service needs to:
-                // 1. Process the enable intent
-                // 2. Check if equalizer object exists (may need to reinitialize)
-                // 3. Enable the equalizer
-                delay(300) // Increased from 150ms to 300ms for reliability
-                
-                // Apply the profile as a preset
+                delay(300)
                 applyEqualizerPreset("AutoEQ: ${profile.name}", levels)
                 Log.d(TAG, "AutoEQ profile applied successfully (equalizer was enabled automatically)")
             }
@@ -10536,6 +10801,47 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             applyEqualizerPreset("AutoEQ: ${profile.name}", levels)
             Log.d(TAG, "AutoEQ profile applied successfully (equalizer was already enabled)")
         }
+    }
+
+    fun refitActiveParametricEq(bassGainDb: Float, tiltDbPerOctave: Float) {
+        appSettings.presetsPrefs.setPeqBassGainDb(bassGainDb)
+        appSettings.presetsPrefs.setPeqTiltDbPerOctave(tiltDbPerOctave)
+        viewModelScope.launch {
+            val activeName = appSettings.autoEQProfile.value
+            val currentBands = appSettings.equalizerBandLevels.value
+                .split(",").mapNotNull { it.toFloatOrNull() }
+                .takeIf { it.isNotEmpty() } ?: List(10) { 0f }
+            val profile = if (activeName.isNotBlank() && activeName != "None") {
+                autoEQManager.findProfileByName(activeName)
+                    ?: chromahub.rhythm.app.shared.data.model.AutoEQProfile(activeName, "Custom", "Custom", currentBands)
+            } else {
+                chromahub.rhythm.app.shared.data.model.AutoEQProfile(appSettings.equalizerPreset.value, "Custom", "Custom", currentBands)
+            }
+            val fitted = autoEQManager.fitParametricEq(
+                profile = profile,
+                bassGainDb = bassGainDb.toDouble(),
+                tiltDbPerOctave = tiltDbPerOctave.toDouble()
+            )
+            appSettings.presetsPrefs.setParametricEqJson(
+                chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(fitted)
+            )
+        }
+    }
+
+    fun importEqualizerApoText(rawText: String, profileName: String? = null): Boolean {
+        val parsed = autoEQManager.parseEqualizerApoText(rawText, profileName) ?: return false
+        appSettings.presetsPrefs.setDoublePrecisionPeqEnabled(true)
+        appSettings.presetsPrefs.setParametricEqJson(
+            chromahub.rhythm.app.infrastructure.audio.peq.PeqSettings.toJson(parsed)
+        )
+        val displayTitle = parsed.sourceName?.takeIf { it.isNotBlank() } ?: "ParametricEQ"
+        appSettings.setAutoEQProfile(displayTitle)
+        appSettings.presetsPrefs.setAutoEqProfileId(displayTitle)
+        appSettings.setEqualizerPreset("AutoEQ: $displayTitle")
+        if (!appSettings.equalizerEnabled.value) {
+            setEqualizerEnabled(true)
+        }
+        return true
     }
     
     fun getAutoEQRecommendedProfiles(): List<chromahub.rhythm.app.shared.data.model.AutoEQProfile> {
@@ -10827,6 +11133,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     
     // Sleep timer state is synchronized from service status broadcasts.
     
+    fun observeBookmarksForSong(songId: String): Flow<List<AudioBookmarkEntity>> {
+        return RhythmDatabase.getInstance(getApplication()).audioBookmarkDao().getBookmarksForSongFlow(songId)
+    }
+
+    fun addAudioBookmark(song: Song, label: String = "", fallbackPositionMs: Long = 0L) {
+        val posMs = (mediaController?.currentPosition?.takeIf { it > 0L } ?: fallbackPositionMs).coerceAtLeast(0L)
+        val formattedTime = chromahub.rhythm.app.shared.presentation.components.player.formatDuration(posMs)
+        val resolvedLabel = label.trim().ifEmpty { "Bookmark @ $formattedTime" }
+        viewModelScope.launch(Dispatchers.IO) {
+            RhythmDatabase.getInstance(getApplication()).audioBookmarkDao().upsert(
+                AudioBookmarkEntity(
+                    songId = song.id,
+                    songTitle = song.title,
+                    positionMs = posMs,
+                    label = resolvedLabel,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun deleteAudioBookmark(bookmarkId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            RhythmDatabase.getInstance(getApplication()).audioBookmarkDao().deleteById(bookmarkId)
+        }
+    }
+
     override fun onCleared() {
 
         Log.d(TAG, "ViewModel clearing, cleaning up resources")
@@ -10858,8 +11191,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         lyricsFetchJob?.cancel()
         clearOperationNotifications()
         
-        // Cancel progress updates
         progressUpdateJob?.cancel()
+        stopDeviceMonitoringOnDemand()
         stopPlaybackWatchdog()
         
         // Remove player listener before releasing MediaController
@@ -10871,6 +11204,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         controllerFuture?.let { future ->
             MediaController.releaseFuture(future)
 }
+        if (!isStartupAutoPlaySuppressed) {
+            processStartupAutoPlayHandled.set(false)
+        }
 
 }
 }

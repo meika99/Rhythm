@@ -95,6 +95,7 @@ import kotlinx.coroutines.launch
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.AdaptiveSheetScrollContainer
 import java.io.File
 import chromahub.rhythm.app.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import androidx.compose.ui.text.style.TextAlign
@@ -296,7 +297,7 @@ fun BatchEditTagsSheet(
         ) {
             StandardBottomSheetHeader(
                 title = stringResource(R.string.batchedittagssheet_batch_edit_tags),
-                subtitle = "${selectedSongs.size} songs selected • $enabledFieldCount fields enabled",
+                subtitle = "${pluralStringResource(R.plurals.batch_edit_songs_selected, selectedSongs.size, selectedSongs.size)} • ${pluralStringResource(R.plurals.batch_edit_fields_enabled, enabledFieldCount, enabledFieldCount)}",
                 visible = true
             )
 

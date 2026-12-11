@@ -18,7 +18,11 @@ plugins {
     // support via com.android.application; the baselineProfile() dep below and
     // the baseline-prof.txt file are sufficient.
     id("kotlin-parcelize")
-//    alias(libs.plugins.kotlin.serialization)
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.generateKotlin", "true")
 }
 
 android {
@@ -36,11 +40,11 @@ android {
         
         val overrideVersionCode = project.findProperty("versionCodeOverride")?.toString()?.toIntOrNull()
         val overrideVersionName = project.findProperty("versionNameOverride")?.toString()
-        versionCode = overrideVersionCode ?: 565061360
-        versionName = overrideVersionName ?: "5.6.506.1360"
+        versionCode = overrideVersionCode ?: 575211434
+        versionName = overrideVersionName ?: "5.7.521.1434"
 
         val overrideReleaseDate = project.findProperty("releaseDateOverride")?.toString()
-        buildConfigField("String", "RELEASE_DATE", "\"${overrideReleaseDate ?: "2026-11-24"}\"")
+        buildConfigField("String", "RELEASE_DATE", "\"${overrideReleaseDate ?: "2026-12-09"}\"")
 
         val isNightly = project.findProperty("nightly")?.toString() == "true"
         buildConfigField("boolean", "IS_NIGHTLY", isNightly.toString())
@@ -121,12 +125,8 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = releaseSigning
-//            ndk {
-//                debugSymbolLevel = "SYMBOL_TABLE"
-//            }
             // Reproducible builds: disable build timestamp
             if (System.getenv("CI") == "true" || System.getenv("BUILD_REPRODUCIBLE") == "true") {
-                // Use a fixed timestamp for reproducible builds  
                 tasks.configureEach {
                     // Disable timestamps in bundle reports for reproducible builds
                     if (name.contains("BundleReport", ignoreCase = true)) {
@@ -138,8 +138,6 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            //isMinifyEnabled = false
-            //isDebuggable = true
             signingConfig = releaseSigning
         }
         // Required by the macrobenchmark module for baseline profile generation.
@@ -208,6 +206,12 @@ android {
         )
     }
 
+    sourceSets {
+        getByName("androidTest") {
+            assets.directories.add("$projectDir/schemas")
+        }
+    }
+
 }
 
 androidComponents {
@@ -227,6 +231,12 @@ androidComponents {
 }
 
 dependencies {
+    constraints {
+        implementation(libs.guava) {
+            because("Avoid terminally deprecated sun.misc.Unsafe::objectFieldOffset warnings from Guava 33.3.1-android on modern JDKs")
+        }
+    }
+    implementation(project(":native-audio"))
     implementation(libs.androidx.compose.ui.unit)
     // Desugaring library
     coreLibraryDesugaring(libs.androidx.desugar.jdk.libs)
@@ -278,6 +288,12 @@ dependencies {
     
     // Navigation
     implementation(libs.androidx.navigation.compose)
+
+    // Predictive back: Compose 1.13 routes popup/sheet back handling through navigationevent.
+    // 1.1.x throws "This input is not added to any dispatcher" when a popup is dismissed
+    // mid predictive-back gesture; the disconnected-input fix landed in 1.2.0.
+    implementation(libs.androidx.navigationevent)
+    implementation(libs.androidx.navigationevent.compose)
     
     // Permissions
     implementation(libs.com.google.accompanist.accompanist.permissions)
@@ -302,8 +318,6 @@ dependencies {
     implementation(libs.com.squareup.okhttp3.okhttp)
     implementation(libs.com.squareup.okhttp3.logging.interceptor)
     implementation(libs.com.google.code.gson.gson)
-//    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
-//    implementation("com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter:1.0.0")
 
     // Coroutines for async operations
     implementation(libs.org.jetbrains.kotlinx.coroutines.core)
@@ -334,6 +348,7 @@ dependencies {
     testImplementation(libs.com.squareup.okhttp3.mockwebserver3)
     // Real org.json for JVM tests; android.jar only has stubs.
     testImplementation(libs.org.json)
+    androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

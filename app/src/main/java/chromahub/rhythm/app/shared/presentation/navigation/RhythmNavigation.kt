@@ -19,6 +19,8 @@ import android.content.IntentFilter
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import chromahub.rhythm.app.features.streaming.presentation.viewmodel.StreamingMusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberStreamingMusicViewModel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInOutQuart
@@ -132,9 +134,9 @@ import java.util.Locale
 @Composable
 fun RhythmNavigation(
     modifier: Modifier = Modifier,
-    musicViewModel: MusicViewModel = viewModel(),
+    musicViewModel: MusicViewModel = rememberMusicViewModel(),
     themeViewModel: ThemeViewModel = viewModel(),
-    streamingMusicViewModel: StreamingMusicViewModel = viewModel(),
+    streamingMusicViewModel: StreamingMusicViewModel = rememberStreamingMusicViewModel(),
     navigateToSettingsTrigger: Boolean = false,
     onSettingsNavigationComplete: (() -> Unit)? = null
 ) {
@@ -554,18 +556,28 @@ private fun RhythmGuardWarningHost(
         }
     }
 
-    LaunchedEffect(dailyListeningStats, songsPlayed, listeningTime, currentProgress, currentDurationMs, currentIsPlaying) {
+    var cachedTodayDbDurationMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(auraMode, dailyListeningStats, songsPlayed, listeningTime, currentSong?.id) {
+        if (auraMode == AppSettings.RHYTHM_GUARD_MODE_OFF) {
+            cachedTodayDbDurationMs = 0L
+            return@LaunchedEffect
+        }
         val todaySummary = runCatching {
             playbackStatsRepository.loadSummary(StatsTimeRange.TODAY)
         }.getOrNull()
-        val dbDurationMs = todaySummary?.totalDurationMs ?: 0L
-        val activeSessionDurationMs = if (currentIsPlaying && currentDurationMs > 0) {
-            (currentProgress * currentDurationMs).toLong()
-        } else {
-            0L
-        }
-        val totalMs = dbDurationMs + activeSessionDurationMs
-        todayExposureMinutes = (totalMs / 60000L).toInt().coerceAtLeast(0)
+        cachedTodayDbDurationMs = todaySummary?.totalDurationMs ?: 0L
+    }
+
+    val activeSessionDurationMs = if (currentIsPlaying && currentDurationMs > 0) {
+        (currentProgress * currentDurationMs).toLong()
+    } else {
+        0L
+    }
+    val wholeExposureMinutes = ((cachedTodayDbDurationMs + activeSessionDurationMs) / 60000L)
+        .toInt()
+        .coerceAtLeast(0)
+    LaunchedEffect(wholeExposureMinutes) {
+        todayExposureMinutes = wholeExposureMinutes
     }
 
     LaunchedEffect(auraMode, manualWarningsEnabled, currentSong) {

@@ -36,6 +36,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.widthIn
@@ -116,7 +117,7 @@ private fun getGridItemShape(index: Int, totalItems: Int): RoundedCornerShape {
 fun ExtraControlBottomSheet(
     onDismiss: () -> Unit,
     sheetState: SheetState,
-    hiddenChips: Set<String>,
+    visibleChips: Set<String> = emptySet(),
     equalizerEnabled: Boolean,
     sleepTimerActive: Boolean,
     sleepTimerRemainingSeconds: Long,
@@ -132,6 +133,15 @@ fun ExtraControlBottomSheet(
     onArtist: () -> Unit = {},
     onSongInfo: () -> Unit,
     onShareFile: () -> Unit = {},
+    onBookmarks: (() -> Unit)? = null,
+    onToggleFavorite: (() -> Unit)? = null,
+    isFavorite: Boolean = false,
+    onToggleShuffle: (() -> Unit)? = null,
+    shuffleEnabled: Boolean = false,
+    onToggleRepeat: (() -> Unit)? = null,
+    repeatMode: Int = 0,
+    onToggleLyrics: (() -> Unit)? = null,
+    lyricsVisible: Boolean = false,
     haptic: HapticFeedback,
     isExtraSmallWidth: Boolean = false,
     isCompactWidth: Boolean = false
@@ -153,21 +163,63 @@ fun ExtraControlBottomSheet(
     val onTertiary = MaterialTheme.colorScheme.onTertiaryContainer
 
     val actions = buildList {
-        onEditControls?.let { editControls ->
+        onToggleFavorite?.let { toggleFavorite ->
             add(ControlAction(
-                icon = RhythmIcons.Edit,
-                label = context.getString(R.string.bottomsheet_edit_controls),
+                icon = if (isFavorite) MaterialSymbolIcon("thumb_up", filled = true) else MaterialSymbolIcon("thumb_up"),
+                label = context.getString(R.string.action_like),
                 description = null,
-                containerColor = secondary,
-                iconColor = onSecondary,
+                containerColor = if (isFavorite) tertiary else secondary,
+                iconColor = if (isFavorite) onTertiary else onSecondary,
                 onClick = {
                     HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                    dismissAndDo { editControls() }
+                    dismissAndDo { toggleFavorite() }
                 }
             ))
         }
 
-        add(ControlAction(
+        onToggleShuffle?.takeIf { "SHUFFLE" !in visibleChips }?.let { toggleShuffle ->
+            add(ControlAction(
+                icon = RhythmIcons.Shuffle,
+                label = context.getString(R.string.action_shuffle),
+                description = if (shuffleEnabled) context.getString(R.string.status_enabled) else context.getString(R.string.status_disabled),
+                containerColor = if (shuffleEnabled) tertiary else secondary,
+                iconColor = if (shuffleEnabled) onTertiary else onSecondary,
+                onClick = {
+                    HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                    dismissAndDo { toggleShuffle() }
+                }
+            ))
+        }
+
+        onToggleRepeat?.takeIf { "REPEAT" !in visibleChips }?.let { toggleRepeat ->
+            add(ControlAction(
+                icon = if (repeatMode == 2) RhythmIcons.RepeatOne else RhythmIcons.Repeat,
+                label = context.getString(R.string.player_chip_repeat),
+                description = if (repeatMode == 0) context.getString(R.string.status_disabled) else context.getString(R.string.status_enabled),
+                containerColor = if (repeatMode != 0) tertiary else secondary,
+                iconColor = if (repeatMode != 0) onTertiary else onSecondary,
+                onClick = {
+                    HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                    dismissAndDo { toggleRepeat() }
+                }
+            ))
+        }
+
+        onToggleLyrics?.takeIf { "LYRICS" !in visibleChips }?.let { toggleLyrics ->
+            add(ControlAction(
+                icon = MaterialSymbolIcon("lyrics", filled = lyricsVisible),
+                label = context.getString(R.string.player_chip_lyrics),
+                description = null,
+                containerColor = if (lyricsVisible) tertiary else secondary,
+                iconColor = if (lyricsVisible) onTertiary else onSecondary,
+                onClick = {
+                    HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                    dismissAndDo { toggleLyrics() }
+                }
+            ))
+        }
+
+        if ("ADD_TO_PLAYLIST" !in visibleChips) add(ControlAction(
             icon = RhythmIcons.AddToPlaylist,
             label = context.getString(R.string.bottomsheet_add_to_playlist),
             description = null,
@@ -179,7 +231,7 @@ fun ExtraControlBottomSheet(
             }
         ))
 
-        if ("SPEED" !in hiddenChips || "PITCH" !in hiddenChips) {
+        if ("SPEED" !in visibleChips || "PITCH" !in visibleChips) {
             add(ControlAction(
                 icon = MaterialSymbolIcon("speed", filled = true),
                 label = context.getString(R.string.player_speed_and_pitch),
@@ -193,9 +245,9 @@ fun ExtraControlBottomSheet(
             ))
         }
 
-        if ("EQUALIZER" !in hiddenChips) {
+        if ("EQUALIZER" !in visibleChips) {
             add(ControlAction(
-                icon = MaterialSymbolIcon("graphic_eq", filled = true),
+                icon = RhythmIcons.Equalizer,
                 label = context.getString(R.string.equalizer),
                 description = if (equalizerEnabled) context.getString(R.string.status_enabled) else context.getString(R.string.status_disabled),
                 containerColor = if (equalizerEnabled) tertiary else secondary,
@@ -207,7 +259,7 @@ fun ExtraControlBottomSheet(
             ))
         }
 
-        if ("SLEEP_TIMER" !in hiddenChips) {                val sleepLabel = if (sleepTimerActive) {
+        if ("SLEEP_TIMER" !in visibleChips) {                val sleepLabel = if (sleepTimerActive) {
                 val m = sleepTimerRemainingSeconds / 60
                 val s = sleepTimerRemainingSeconds % 60
                 "${m}:${s.toString().padStart(2, '0')}"
@@ -225,7 +277,21 @@ fun ExtraControlBottomSheet(
             ))
         }
 
-        if ("LYRICS" !in hiddenChips) {
+        onBookmarks?.takeIf { "BOOKMARK" !in visibleChips }?.let { openBookmarks ->
+            add(ControlAction(
+                icon = MaterialSymbolIcon("bookmark", filled = true),
+                label = stringResource(R.string.extra_control_bookmarks_title),
+                description = stringResource(R.string.extra_control_bookmarks_desc),
+                containerColor = secondary,
+                iconColor = onSecondary,
+                onClick = {
+                    HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                    dismissAndDo { openBookmarks() }
+                }
+            ))
+        }
+
+        run {
             val hasLyrics = lyrics != null && lyrics.hasLyrics() && !lyrics.isErrorMessage()
             add(ControlAction(
                 icon = if (hasLyrics) RhythmIcons.Edit else MaterialSymbolIcon("lyrics", filled = true),
@@ -240,7 +306,7 @@ fun ExtraControlBottomSheet(
             ))
         }
 
-        if ("ALBUM" !in hiddenChips) {
+        if ("ALBUM" !in visibleChips) {
             add(ControlAction(
                 icon = RhythmIcons.AlbumFilled,
                 label = context.getString(R.string.multiselectionbottomsheet_go_to_album),
@@ -254,7 +320,7 @@ fun ExtraControlBottomSheet(
             ))
         }
 
-        if ("ARTIST" !in hiddenChips) {
+        if ("ARTIST" !in visibleChips) {
             add(ControlAction(
                 icon = RhythmIcons.ArtistFilled,
                 label = context.getString(R.string.multiselectionbottomsheet_go_to_artist),
@@ -268,7 +334,7 @@ fun ExtraControlBottomSheet(
             ))
         }
 
-        add(ControlAction(
+        if ("SONG_INFO" !in visibleChips) add(ControlAction(
             icon = RhythmIcons.Info,
             label = context.getString(R.string.action_song_info),
             description = null,
@@ -280,9 +346,9 @@ fun ExtraControlBottomSheet(
             }
         ))
 
-        add(ControlAction(
+        if ("SHARE" !in visibleChips) add(ControlAction(
             icon = RhythmIcons.Share,
-            label = context.getString(R.string.extrasheet_share_file),
+            label = context.getString(R.string.action_share),
             description = null,
             containerColor = secondary,
             iconColor = onSecondary,
@@ -314,32 +380,53 @@ fun ExtraControlBottomSheet(
                 .fillMaxWidth()
                 .padding(bottom = 16.dp)
         ) {
-            // Header — matches SongOptionsBottomSheet style
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(R.string.settings_shapes_player_controls),
-                    style = MaterialTheme.typography.displayMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = CircleShape
-                        )
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        text = stringResource(R.string.libraryscreen_more_actions),
+                        text = stringResource(R.string.settings_shapes_player_controls),
+                        style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = CircleShape
+                            )
+                    ) {
+                        Text(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            text = stringResource(R.string.libraryscreen_more_actions),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                onEditControls?.let { editControls ->
+                    FilledTonalIconButton(
+                        onClick = {
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                            dismissAndDo { editControls() }
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .padding(start = 12.dp)
+                            .size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = RhythmIcons.Edit,
+                            contentDescription = context.getString(R.string.bottomsheet_edit_controls),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
@@ -382,9 +469,6 @@ fun ExtraControlBottomSheet(
                                         modifier = Modifier.fillMaxHeight()
                                     )
                                 }
-                            }
-                            if (rowActions.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }

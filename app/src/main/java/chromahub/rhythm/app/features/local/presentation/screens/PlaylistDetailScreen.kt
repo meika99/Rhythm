@@ -16,6 +16,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import chromahub.rhythm.app.shared.presentation.screens.settings.SettingsSearchBar
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -109,6 +110,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongPickerBottomSheet
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -234,12 +236,12 @@ fun PlaylistDetailScreen(
     downloadedSongIds: Set<String> = emptySet(),
     onPlayNext: (Song) -> Unit = {},
     onAddToQueue: (Song) -> Unit = {},
-    onAddToPlaylist: (Song) -> Unit = {},
+    onAddToPlaylist: ((Song) -> Unit)? = null,
     onToggleFavorite: (Song) -> Unit = {},
     onGoToAlbum: (Song) -> Unit = {},
     onGoToArtist: (Song) -> Unit = {},
     onShare: (Song) -> Unit = {},
-    musicViewModel: MusicViewModel = viewModel()
+    musicViewModel: MusicViewModel = rememberMusicViewModel()
 ) {
     // Screen size detection for responsive UI
     val configuration = LocalConfiguration.current
@@ -623,9 +625,11 @@ fun PlaylistDetailScreen(
             onToggleFavorite = {
                 onToggleFavorite(targetSong)
             },
-            onAddToPlaylist = {
-                onAddToPlaylist(targetSong)
-                showSongOptionsSheet = false
+            onAddToPlaylist = onAddToPlaylist?.let { addToPlaylist ->
+                {
+                    addToPlaylist(targetSong)
+                    showSongOptionsSheet = false
+                }
             },
             onGoToAlbum = {
                 onGoToAlbum(targetSong)
@@ -949,7 +953,7 @@ fun PlaylistDetailScreen(
                     if (!isDefault && (onExportPlaylist != null || onExportPlaylistToCustomLocation != null)) {
                         add(
                             RhythmMenuItem(
-                                title = "Export playlist",
+                                title = stringResource(R.string.playlist_action_export),
                                 icon = MaterialSymbolIcon("file_upload"),
                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -965,7 +969,7 @@ fun PlaylistDetailScreen(
                     if (!isDefault && onImportPlaylist != null) {
                         add(
                             RhythmMenuItem(
-                                title = "Import playlist",
+                                title = stringResource(R.string.playlist_action_import),
                                 icon = RhythmIcons.Actions.Download,
                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -981,7 +985,7 @@ fun PlaylistDetailScreen(
                     if (canEditPlaylist) {
                         add(
                             RhythmMenuItem(
-                                title = "Customize image",
+                                title = stringResource(R.string.playlist_action_customize_image),
                                 icon = RhythmIcons.Image,
                                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -997,7 +1001,7 @@ fun PlaylistDetailScreen(
                     if (!isDefault) {
                         add(
                             RhythmMenuItem(
-                                title = "Rename playlist",
+                                title = stringResource(R.string.playlist_action_rename),
                                 icon = RhythmIcons.Edit,
                                 iconContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -1014,7 +1018,7 @@ fun PlaylistDetailScreen(
                     if (!isDefault) {
                         add(
                             RhythmMenuItem(
-                                title = "Delete playlist",
+                                title = stringResource(R.string.playlist_action_delete),
                                 icon = RhythmIcons.Delete,
                                 iconContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
                                 iconTint = MaterialTheme.colorScheme.onErrorContainer,
@@ -2749,6 +2753,7 @@ private fun AnimateIn(
 fun PlaylistSongItem(
     song: Song,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     onRemove: ((String) -> Unit)? = null,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
@@ -2882,10 +2887,14 @@ fun PlaylistSongItem(
     Surface(
         onClick = onClick,
         color = selectionContainerColor,
-        shape = groupedPlaylistDetailItemShape(index, totalCount),
+        shape = if (isCurrentSong || isSelected || isDragging) {
+            ActiveItemShape
+        } else {
+            groupedPlaylistDetailItemShape(index, totalCount)
+        },
         tonalElevation = itemElevation,
         shadowElevation = 0.dp,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .graphicsLayer {

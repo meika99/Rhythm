@@ -32,7 +32,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -50,10 +49,12 @@ import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsItem
 import chromahub.rhythm.app.shared.presentation.components.common.CollapsibleHeaderScreen
+import chromahub.rhythm.app.shared.presentation.components.common.rememberSyncedSliderState
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.util.HapticType
 import chromahub.rhythm.app.util.HapticUtils
 import java.util.Locale
@@ -92,7 +93,7 @@ fun CrossfadeSettingsScreen(
                         MaterialTheme.colorScheme.surfaceContainer
                     }
                 ),
-                shape = RoundedCornerShape(28.dp),
+                shape = ActiveItemShape,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)
@@ -132,7 +133,7 @@ fun CrossfadeSettingsScreen(
                             )
                         } else if (isOffloadEnforced) {
                             Text(
-                                text = "Disabled under Lite Mode to conserve battery.",
+                                text = "Unavailable in Lite Mode",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -190,14 +191,11 @@ fun CrossfadeSettingsScreen(
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     Text(stringResource(R.string.settings_crossfade_duration_help))
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    val crossfadeSliderState = remember(crossfadeDuration) {
-                                        SliderState(
-                                            value = crossfadeDuration,
-                                            steps = 22,
-                                            trackRange = 0.5f..12f
-                                        )
-                                    }
-                                    crossfadeSliderState.value = crossfadeDuration
+                                    val crossfadeSliderState = rememberSyncedSliderState(
+                                        value = crossfadeDuration,
+                                        steps = 22,
+                                        valueRange = 0.5f..12f
+                                    )
                                     Slider(
                                         state = crossfadeSliderState,
                                         onValueChange = {

@@ -26,6 +26,7 @@ import chromahub.rhythm.app.worker.BackupWorker
 import chromahub.rhythm.app.worker.RhythmPulseNotificationWorker
 import chromahub.rhythm.app.worker.UpdateNotificationWorker
 import chromahub.rhythm.app.BuildConfig
+import chromahub.rhythm.app.core.domain.library.LibraryTabPolicy
 import java.io.File
 import java.util.Date // Import Date for timestamp
 import java.util.concurrent.TimeUnit
@@ -137,7 +138,9 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_REPLAY_GAIN_PREAMP_UNTAGGED = "replay_gain_preamp_untagged"
         private const val KEY_SKIP_SILENCE = "skip_silence_enabled"
         private const val KEY_AUDIO_ROUTING_MODE = "audio_routing_mode" // "default", "app", "system"
+        private const val KEY_USB_BIT_PERFECT_MIGRATED = "usb_bit_perfect_migrated"
         private const val KEY_RESUME_ON_DEVICE_RECONNECT = "resume_on_device_reconnect"
+        private const val KEY_AUTO_PLAY_ON_LAUNCH = "auto_play_on_launch"
         private const val KEY_AUDIO_OFFLOAD_ENABLED = "audio_offload_enabled"
 
         private const val KEY_AUDIO_ENGINE_SOFTWARE_ENABLED = "audio_engine_software_enabled"
@@ -182,6 +185,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_AMOLED_THEME = "amoled_theme"
         private const val KEY_FLOATING_NAVIGATION_BAR = "floating_navigation_bar"
+        private const val KEY_FLOATING_NAV_SEARCH_LEFT = "floating_nav_search_left"
         private const val KEY_USE_DYNAMIC_COLORS = "use_dynamic_colors"
         private const val KEY_CUSTOM_COLOR_SCHEME = "custom_color_scheme"
         private const val KEY_CUSTOM_FONT = "custom_font"
@@ -197,6 +201,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_USE_EXPERIMENTAL_PLAYER_UI = "use_experimental_player_ui"
         private const val KEY_ENABLE_ALBUM_EDITING = "enable_album_editing"
 
+        private const val KEY_EXTERNAL_PLAYER_ISOLATE_PREVIEW = "external_player_isolate_preview"
         private const val KEY_EXTERNAL_PLAYER_CONTINUE_PLAYBACK_ON_CLOSE = "external_player_continue_playback_on_close"
         private const val KEY_EXTERNAL_PLAYER_HAPTIC_FEEDBACK = "external_player_haptic_feedback"
         private const val KEY_EXTERNAL_PLAYER_SHOW_LYRICS = "external_player_show_lyrics"
@@ -208,15 +213,22 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_ALBUM_VIEW_TYPE = "album_view_type"
         private const val KEY_ARTIST_VIEW_TYPE = "artist_view_type"
         private const val KEY_PLAYLIST_VIEW_TYPE = "playlist_view_type"
+        private const val KEY_ALBUM_GRID_COLUMNS = "album_grid_columns"
+        private const val KEY_ARTIST_GRID_COLUMNS = "artist_grid_columns"
+        private const val KEY_PLAYLIST_GRID_COLUMNS = "playlist_grid_columns"
         private const val KEY_ALBUM_SORT_ORDER = "album_sort_order"
         private const val KEY_PLAYLIST_SORT_ORDER = "playlist_sort_order"
         private const val KEY_PLAYLIST_DETAIL_SORT_ORDER = "playlist_detail_sort_order"
+        private const val KEY_EXPLORER_SORT_ORDER = "explorer_sort_order"
         private const val KEY_ARTIST_COLLABORATION_MODE = "artist_collaboration_mode"
         private const val KEY_LIBRARY_TAB_ORDER = "library_tab_order"
         private const val KEY_LIBRARY_COMBINE_DISCS = "library_combine_discs"
-        private const val KEY_PLAYER_CHIP_ORDER = "player_chip_order"
         private const val KEY_HIDDEN_LIBRARY_TABS = "hidden_library_tabs"
-        private const val KEY_HIDDEN_PLAYER_CHIPS = "hidden_player_chips"
+        private const val KEY_MATERIAL_TOP_ACTIONS = "material_player_top_actions"
+        private const val KEY_MATERIAL_HIDDEN_TOP_ACTIONS = "material_player_hidden_top_actions"
+        private const val KEY_MATERIAL_MOVE_CONTROLS_UP = "material_move_controls_up"
+        private const val KEY_MATERIAL_AUTO_HIDE_LYRICS_CONTROLS = "material_auto_hide_lyrics_controls"
+        private const val KEY_MATERIAL_AMBIENT_BACKDROP_ENABLED = "material_ambient_backdrop_enabled"
         private const val KEY_EXPRESSIVE_BOTTOM_BUTTONS_NORMAL = "expressive_bottom_buttons_normal"
         private const val KEY_EXPRESSIVE_HIDDEN_BOTTOM_BUTTONS_NORMAL = "expressive_hidden_bottom_buttons_normal"
         private const val KEY_EXPRESSIVE_BOTTOM_BUTTONS_MERGE = "expressive_bottom_buttons_merge"
@@ -232,6 +244,11 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_LOSSLESS_ARTWORK = "lossless_artwork" // Show cover art without downscaling/compression
         private const val KEY_SHOW_LIBRARY_SECTION_HEADERS = "show_library_section_headers"
         private const val KEY_SHOW_LIBRARY_BOTTOM_BAR_ALWAYS = "show_library_bottom_bar_always"
+        private const val KEY_DEFAULT_LIBRARY_TAB = "default_library_tab"
+        private const val KEY_SHOW_LIBRARY_FILTER_CHIPS = "show_library_filter_chips"
+        private const val KEY_BOTTOM_NAV_ICON_ONLY = "bottom_nav_icon_only"
+        private const val KEY_SONG_MENU_HIDE_DELETE = "song_menu_hide_delete"
+        private const val KEY_SONG_MENU_HIDE_BLACKLIST = "song_menu_hide_blacklist"
         
         // Audio Device Settings
         private const val KEY_LAST_AUDIO_DEVICE = "last_audio_device"
@@ -329,7 +346,8 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_RECENTLY_PLAYED_SONG_CACHE = "recently_played_song_cache"
         private const val KEY_LAST_PLAYED_TIMESTAMP = "last_played_timestamp"
         
-        // API Integration
+        private const val DEFAULT_INTEGRATIONS_ENABLED = false
+        private const val DEFAULT_AUTO_FETCH_ARTWORK = DEFAULT_INTEGRATIONS_ENABLED
         private const val KEY_INTEGRATIONS_ENABLED = "integrations_enabled"
         private const val KEY_DEEZER_API_ENABLED = "deezer_api_enabled"
         private const val KEY_LRCLIB_API_ENABLED = "lrclib_api_enabled"
@@ -360,6 +378,12 @@ class AppSettings private constructor(context: Context) {
 
         // Onboarding
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
+        private const val KEY_ONBOARDING_TOUR_PATH = "onboarding_tour_path"
+        private const val KEY_ONBOARDING_RESUME_STEP = "onboarding_resume_step"
+        private const val KEY_ONBOARDING_PROFILE_OUTPUT = "onboarding_profile_output"
+        private const val KEY_ONBOARDING_PROFILE_LYRICS = "onboarding_profile_lyrics"
+        private const val KEY_ONBOARDING_PROFILE_WIDGETS = "onboarding_profile_widgets"
+        private const val KEY_ONBOARDING_PROFILE_BACKUP = "onboarding_profile_backup"
         private const val KEY_INITIAL_MEDIA_SCAN_COMPLETED = "initial_media_scan_completed"
         private const val KEY_GENRE_DETECTION_COMPLETED = "genre_detection_completed"
         private const val KEY_AUDIO_METADATA_EXTRACTION_COMPLETED = "audio_metadata_extraction_completed"
@@ -375,6 +399,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_UPDATE_STATUS_NOTIFICATIONS_ENABLED = "update_status_notifications_enabled" // Notify for no-update/error states
         private const val KEY_MEDIA_SCAN_MODE = "media_scan_mode" // Mode for media scanning: "blacklist" or "whitelist"
         private const val KEY_INCLUDE_HIDDEN_WHITELISTED_MEDIA = "include_hidden_whitelisted_media"
+        private const val KEY_MANUAL_LIBRARY_SCAN_ONLY = "manual_library_scan_only"
         private const val KEY_UPDATE_CHECK_INTERVAL_HOURS = "update_check_interval_hours" // Configurable interval
 
         // Beta Program
@@ -383,6 +408,7 @@ class AppSettings private constructor(context: Context) {
         // Crash Reporting
         private const val KEY_LAST_CRASH_LOG = "last_crash_log"
         private const val KEY_CRASH_LOG_HISTORY = "crash_log_history" // New key for crash log history
+        private const val KEY_MAIN_THREAD_STALL_MONITOR_ENABLED = "main_thread_stall_monitor_enabled"
         
         // Haptic Feedback
         private const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
@@ -413,20 +439,6 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_STUCK_PLAYER_DETECTION_ENABLED = "stuck_player_detection_enabled"
         private const val KEY_TRACK_ERROR_CHECKER_ENABLED = "track_error_checker_enabled"
         
-        // Festive Theme Settings
-        private const val KEY_FESTIVE_THEME_ENABLED = "festive_theme_enabled"
-        private const val KEY_FESTIVE_THEME_TYPE = "festive_theme_type"
-        private const val KEY_FESTIVE_THEME_INTENSITY = "festive_theme_intensity"
-        private const val KEY_FESTIVE_THEME_AUTO_DETECT = "festive_theme_auto_detect"
-        private const val KEY_FESTIVE_SNOWFLAKE_SIZE = "festive_snowflake_size"
-        private const val KEY_FESTIVE_SNOWFLAKE_AREA = "festive_snowflake_area"
-        
-        // Festive Decoration Position Settings
-        private const val KEY_FESTIVE_SHOW_TOP_LIGHTS = "festive_show_top_lights"
-        private const val KEY_FESTIVE_SHOW_SIDE_GARLAND = "festive_show_side_garland"
-        private const val KEY_FESTIVE_SHOW_BOTTOM_SNOW = "festive_show_bottom_snow"
-        private const val KEY_FESTIVE_SHOW_SNOWFALL = "festive_show_snowfall"
-        
         // Blacklisted Songs
         private const val KEY_BLACKLISTED_SONGS = "blacklisted_songs"
         
@@ -448,6 +460,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_LAST_BACKUP_TIMESTAMP = "last_backup_timestamp"
         private const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
         private const val KEY_BACKUP_LOCATION = "backup_location"
+        private const val KEY_PLAYLIST_SYNC_URI = "playlist_sync_uri"
         
         // Sleep Timer
         private const val KEY_SLEEP_TIMER_ACTIVE = "sleep_timer_active"
@@ -479,6 +492,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_ALLOW_CELLULAR_STREAMING = "allow_cellular_streaming"
         private const val KEY_OFFLINE_MODE = "offline_mode"
         private const val KEY_REMEMBER_STREAMING_PASSWORDS = "remember_streaming_passwords"
+        private const val KEY_UNIFIED_LIBRARY_ENABLED = "unified_library_enabled"
         
         // Queue & Playback Behavior
         private const val KEY_SHUFFLE_USES_EXOPLAYER = "shuffle_uses_exoplayer"
@@ -494,6 +508,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_REPEAT_MODE_PERSISTENCE = "repeat_mode_persistence"
         private const val KEY_SHUFFLE_MODE_PERSISTENCE = "shuffle_mode_persistence"
         private const val KEY_KEEP_SHUFFLE_ON_SELECTION = "keep_shuffle_on_selection"
+        private const val KEY_INFINITE_SHUFFLE_ENABLED = "infinite_shuffle_enabled"
         private const val KEY_SAVED_SHUFFLE_STATE = "saved_shuffle_state"
         private const val KEY_SAVED_REPEAT_MODE = "saved_repeat_mode"
         private const val KEY_PLAYBACK_SPEED = "playback_speed"
@@ -605,13 +620,16 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_PLAYER_AMBIENT_BACKDROP_INTENSITY = "player_ambient_backdrop_intensity" // Float 0.0-1.0, controls container transparency
         private const val KEY_PLAYER_AMBIENT_INFINITE_ZOOM = "player_ambient_infinite_zoom" // Boolean, continuous slow zoom on ambient backdrop
         private const val KEY_PLAYER_ACCENT_BACKGROUND_ENABLED = "player_accent_background_enabled" // Use accent color as player bg (normal mode)
+        private const val KEY_PLAYER_ARTWORK_COLOR_IGNORE_THEME = "player_artwork_color_ignore_theme" // Use artwork color irrespective of dark/light theme
         private const val KEY_PLAYER_MERGE_CONTROLS_TO_BOTTOM = "player_merge_controls_to_bottom" // Merge lyrics/favorite into centered bottom icon controls
         private const val KEY_PLAYER_GLASS_INTENSITY = "player_glass_intensity" // Float 0.0-2.0, glass effect opacity multiplier
         private const val KEY_PLAYER_LYRICS_TRANSITION = "player_lyrics_transition" // 0=SlideVertical, 1=Fade, 2=Scale, 3=SlideHorizontal
         private const val KEY_PLAYER_LYRICS_TEXT_SIZE = "player_lyrics_text_size" // Float sp multiplier, default 1.0
         private const val KEY_PLAYER_LYRICS_ALIGNMENT = "player_lyrics_alignment" // "CENTER", "START", "END"
+        private const val KEY_LYRICS_WORD_DISPLAY_STYLE = "lyrics_word_display_style"
         private const val KEY_PLAYER_SHOW_ART_BELOW_LYRICS = "player_show_art_below_lyrics" // Boolean
         private const val KEY_PLAYER_SHOW_SEEK_BUTTONS = "player_show_seek_buttons"
+        private const val KEY_PLAYER_SEEK_INTERVAL_SECONDS = "player_seek_interval_seconds"
         private const val KEY_PLAYER_TEXT_ALIGNMENT = "player_text_alignment" // "START", "CENTER", "END"
         private const val KEY_PLAYER_SHOW_SONG_INFO_ON_ARTWORK = "player_show_song_info_on_artwork"
         private const val KEY_PLAYER_ARTWORK_CORNER_RADIUS = "player_artwork_corner_radius" // 0-40 dp
@@ -637,10 +655,13 @@ class AppSettings private constructor(context: Context) {
         
         // Gesture Settings
         private const val KEY_GESTURE_PLAYER_SWIPE_DISMISS = "gesture_player_swipe_dismiss" // Swipe down to dismiss full player
+        private const val KEY_GESTURE_PLAYER_SWIPE_UP_QUEUE = "gesture_player_swipe_up_queue" // Swipe up to open queue in full player
         private const val KEY_GESTURE_PLAYER_SWIPE_TRACKS = "gesture_player_swipe_tracks" // Swipe left/right to change tracks in full player
         private const val KEY_GESTURE_ARTWORK_DOUBLE_TAP = "gesture_artwork_double_tap" // Double tap on artwork to play/pause
         private const val KEY_GESTURE_ARTWORK_SINGLE_TAP = "gesture_artwork_single_tap" // Tap artwork to toggle lyrics
         private const val KEY_GESTURE_QUEUE_SWIPE_TO_REMOVE = "gesture_queue_swipe_to_remove" // Swipe to remove from queue
+        private const val KEY_GESTURE_SONG_SWIPE_ACTION_ENABLED = "gesture_song_swipe_action_enabled" // Swipe a song row to run a quick action
+        private const val KEY_GESTURE_SONG_SWIPE_ACTION = "gesture_song_swipe_action" // Which quick action a song row swipe runs
         private const val KEY_GESTURE_LIBRARY_SWIPE_TABS = "gesture_library_swipe_tabs" // Swipe between library tabs
         private const val KEY_MINIPLAYER_SWIPE_TRACKS = "miniplayer_swipe_tracks" // Swipe horizontally on miniplayer to change tracks
         private const val KEY_MINIPLAYER_SWIPE_DISMISS = "miniplayer_swipe_dismiss" // Swipe vertically on miniplayer to open/dismiss
@@ -682,6 +703,14 @@ class AppSettings private constructor(context: Context) {
     
     private val context: Context = context.applicationContext
     val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    val playbackPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.PlaybackPreferencesStore(prefs) }
+    val uiPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.UiPreferencesStore(prefs) }
+    val libraryPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.LibraryPreferencesStore(prefs) }
+    val streamingPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.StreamingPreferencesStore(prefs) }
+    val rhythmGuardPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.RhythmGuardPreferencesStore(prefs) }
+    val diagnosticsPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.DiagnosticsPreferencesStore(prefs) }
+    val presetsPrefs by lazy { chromahub.rhythm.app.shared.data.model.settings.PresetsPreferencesStore(prefs) }
 
     private val _pendingTopLevelRoute = MutableStateFlow<String?>(null)
     val pendingTopLevelRoute: StateFlow<String?> = _pendingTopLevelRoute.asStateFlow()
@@ -731,6 +760,9 @@ class AppSettings private constructor(context: Context) {
     
     private val _resumeOnDeviceReconnect = MutableStateFlow(prefs.getBoolean(KEY_RESUME_ON_DEVICE_RECONNECT, false))
     val resumeOnDeviceReconnect: StateFlow<Boolean> = _resumeOnDeviceReconnect.asStateFlow()
+
+    private val _autoPlayOnLaunch = MutableStateFlow(prefs.getBoolean(KEY_AUTO_PLAY_ON_LAUNCH, false))
+    val autoPlayOnLaunch: StateFlow<Boolean> = _autoPlayOnLaunch.asStateFlow()
     
     private val _crossfade = MutableStateFlow(prefs.getBoolean(KEY_CROSSFADE, true))
     val crossfade: StateFlow<Boolean> = _crossfade.asStateFlow()
@@ -765,7 +797,25 @@ class AppSettings private constructor(context: Context) {
     private val _skipSilenceEnabled = MutableStateFlow(prefs.getBoolean(KEY_SKIP_SILENCE, false))
     val skipSilenceEnabled: StateFlow<Boolean> = _skipSilenceEnabled.asStateFlow()
     
-    private val _audioRoutingMode = MutableStateFlow(prefs.getString(KEY_AUDIO_ROUTING_MODE, "default") ?: "default")
+    private val _audioRoutingMode = MutableStateFlow(
+        run {
+            val savedMode = prefs.getString(KEY_AUDIO_ROUTING_MODE, "default") ?: "default"
+            if (!prefs.getBoolean(KEY_USB_BIT_PERFECT_MIGRATED, false)) {
+                val legacyBitPerfectUsb = prefs.getBoolean("usb_bit_perfect_enabled", false)
+                val migratedMode = if (legacyBitPerfectUsb && savedMode == "default") "app" else savedMode
+                prefs.edit {
+                    if (migratedMode != savedMode) {
+                        putString(KEY_AUDIO_ROUTING_MODE, migratedMode)
+                    }
+                    remove("usb_bit_perfect_enabled")
+                    putBoolean(KEY_USB_BIT_PERFECT_MIGRATED, true)
+                }
+                migratedMode
+            } else {
+                savedMode
+            }
+        }
+    )
     val audioRoutingMode: StateFlow<String> = _audioRoutingMode.asStateFlow()
 
     private val _audioEngineSoftwareEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUDIO_ENGINE_SOFTWARE_ENABLED, true))
@@ -871,6 +921,9 @@ class AppSettings private constructor(context: Context) {
 
     private val _floatingNavigationBar = MutableStateFlow(prefs.getBoolean(KEY_FLOATING_NAVIGATION_BAR, true))
     val floatingNavigationBar: StateFlow<Boolean> = _floatingNavigationBar.asStateFlow()
+
+    private val _floatingNavSearchLeft = MutableStateFlow(prefs.getBoolean(KEY_FLOATING_NAV_SEARCH_LEFT, false))
+    val floatingNavSearchLeft: StateFlow<Boolean> = _floatingNavSearchLeft.asStateFlow()
     
     private val _useDynamicColors = MutableStateFlow(prefs.getBoolean(KEY_USE_DYNAMIC_COLORS, true))
     val useDynamicColors: StateFlow<Boolean> = _useDynamicColors.asStateFlow()
@@ -914,11 +967,14 @@ class AppSettings private constructor(context: Context) {
     val customFontFamily: StateFlow<String> = _customFontFamily.asStateFlow()
     
     // Player Theme Settings
-    private val _playerThemeId = MutableStateFlow(prefs.getString(KEY_PLAYER_THEME_ID, "EXPRESSIVE") ?: "EXPRESSIVE")
+    private val _playerThemeId = MutableStateFlow(prefs.getString(KEY_PLAYER_THEME_ID, "MATERIAL") ?: "MATERIAL")
     val playerThemeId: StateFlow<String> = _playerThemeId.asStateFlow()
     
     private val _miniPlayerThemeId = MutableStateFlow(prefs.getString(KEY_MINI_PLAYER_THEME_ID, "EXPRESSIVE") ?: "EXPRESSIVE")
     val miniPlayerThemeId: StateFlow<String> = _miniPlayerThemeId.asStateFlow()
+
+    private val _externalPlayerIsolatePreview = MutableStateFlow(prefs.getBoolean(KEY_EXTERNAL_PLAYER_ISOLATE_PREVIEW, true))
+    val externalPlayerIsolatePreview: StateFlow<Boolean> = _externalPlayerIsolatePreview.asStateFlow()
 
     private val _externalPlayerContinuePlaybackOnClose = MutableStateFlow(prefs.getBoolean(KEY_EXTERNAL_PLAYER_CONTINUE_PLAYBACK_ON_CLOSE, false))
     val externalPlayerContinuePlaybackOnClose: StateFlow<Boolean> = _externalPlayerContinuePlaybackOnClose.asStateFlow()
@@ -953,6 +1009,27 @@ class AppSettings private constructor(context: Context) {
         PlaylistViewType.valueOf(prefs.getString(KEY_PLAYLIST_VIEW_TYPE, PlaylistViewType.LIST.name) ?: PlaylistViewType.LIST.name)
     )
     val playlistViewType: StateFlow<PlaylistViewType> = _playlistViewType.asStateFlow()
+
+    private val _albumGridColumns = MutableStateFlow(
+        chromahub.rhythm.app.core.domain.library.LibraryGridScale.sanitizeColumns(
+            prefs.getInt(KEY_ALBUM_GRID_COLUMNS, chromahub.rhythm.app.core.domain.library.LibraryGridScale.DEFAULT_COLUMNS)
+        )
+    )
+    val albumGridColumns: StateFlow<Int> = _albumGridColumns.asStateFlow()
+
+    private val _artistGridColumns = MutableStateFlow(
+        chromahub.rhythm.app.core.domain.library.LibraryGridScale.sanitizeColumns(
+            prefs.getInt(KEY_ARTIST_GRID_COLUMNS, chromahub.rhythm.app.core.domain.library.LibraryGridScale.DEFAULT_COLUMNS)
+        )
+    )
+    val artistGridColumns: StateFlow<Int> = _artistGridColumns.asStateFlow()
+
+    private val _playlistGridColumns = MutableStateFlow(
+        chromahub.rhythm.app.core.domain.library.LibraryGridScale.sanitizeColumns(
+            prefs.getInt(KEY_PLAYLIST_GRID_COLUMNS, chromahub.rhythm.app.core.domain.library.LibraryGridScale.DEFAULT_COLUMNS)
+        )
+    )
+    val playlistGridColumns: StateFlow<Int> = _playlistGridColumns.asStateFlow()
     
     // Album Sort Order
     private val _albumSortOrder = MutableStateFlow(prefs.getString(KEY_ALBUM_SORT_ORDER, "TRACK_NUMBER") ?: "TRACK_NUMBER")
@@ -965,59 +1042,29 @@ class AppSettings private constructor(context: Context) {
     // Playlist Detail Sort Order (for songs within a playlist)
     private val _playlistDetailSortOrder = MutableStateFlow(prefs.getString(KEY_PLAYLIST_DETAIL_SORT_ORDER, "TITLE_ASC") ?: "TITLE_ASC")
     val playlistDetailSortOrder: StateFlow<String> = _playlistDetailSortOrder.asStateFlow()
+
+    // Explorer Sort Order (independent sort for Explorer tab files)
+    private val _explorerSortOrder = MutableStateFlow(
+        chromahub.rhythm.app.features.local.presentation.screens.ExplorerSortOrder.fromStorage(
+            prefs.getString(KEY_EXPLORER_SORT_ORDER, null)
+        ).name
+    )
+    val explorerSortOrder: StateFlow<String> = _explorerSortOrder.asStateFlow()
     
     // Artist Collaboration Mode
     private val _artistCollaborationMode = MutableStateFlow(prefs.getBoolean(KEY_ARTIST_COLLABORATION_MODE, false))
     val artistCollaborationMode: StateFlow<Boolean> = _artistCollaborationMode.asStateFlow()
     
     // Library Tab Order
-    private val defaultTabOrder = listOf("SONGS", "LIKED", "PLAYLISTS", "ALBUMS", "ARTISTS", "ALBUM_ARTISTS", "EXPLORER")
+    private val defaultTabOrder = LibraryTabPolicy.DEFAULT_TAB_ORDER
     private val _libraryTabOrder = MutableStateFlow(
-        prefs.getString(KEY_LIBRARY_TAB_ORDER, null)
-            ?.split(",")
-            ?.filter { it.isNotBlank() }
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { order ->
-                val withLiked = if ("LIKED" in order) order
-                else {
-                    val songsIndex = order.indexOf("SONGS")
-                    if (songsIndex >= 0) order.toMutableList().apply { add(songsIndex + 1, "LIKED") }
-                    else order + "LIKED"
-                }
-                if ("ALBUM_ARTISTS" in withLiked) withLiked
-                else {
-                    val artistsIndex = withLiked.indexOf("ARTISTS")
-                    if (artistsIndex >= 0) withLiked.toMutableList().apply { add(artistsIndex + 1, "ALBUM_ARTISTS") }
-                    else withLiked + "ALBUM_ARTISTS"
-                }
-            }
-            ?: defaultTabOrder
+        LibraryTabPolicy.normalizeTabOrder(prefs.getString(KEY_LIBRARY_TAB_ORDER, null))
     )
     val libraryTabOrder: StateFlow<List<String>> = _libraryTabOrder.asStateFlow()
 
     private val _libraryCombineDiscs = MutableStateFlow(prefs.getBoolean(KEY_LIBRARY_COMBINE_DISCS, false))
     val libraryCombineDiscs: StateFlow<Boolean> = _libraryCombineDiscs.asStateFlow()
     
-    // Player Chip Order (Add to Playlist and Edit chips are not reorderable - they stay fixed)
-    private val defaultChipOrder = listOf("FAVORITE", "SPEED", "EQUALIZER", "SLEEP_TIMER", "LYRICS", "ALBUM", "ARTIST", "SHARE")
-    private val _playerChipOrder = MutableStateFlow(
-        prefs.getString(KEY_PLAYER_CHIP_ORDER, null)
-            ?.split(",")
-            ?.filter { it.isNotBlank() }
-            ?.map { if (it == "PITCH" || it == "SPEED_PITCH") "SPEED" else it }
-            ?.distinct()
-            ?.filter { it in defaultChipOrder }
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { existingChips ->
-                var updated = existingChips
-                if (!updated.contains("SHARE")) {
-                    updated = updated + "SHARE"
-                }
-                updated
-            }
-            ?: defaultChipOrder
-    )
-    val playerChipOrder: StateFlow<List<String>> = _playerChipOrder.asStateFlow()
     
     // Default Landing Screen
     private val _defaultScreen = MutableStateFlow(prefs.getString(KEY_DEFAULT_SCREEN, "home") ?: "home")
@@ -1025,29 +1072,13 @@ class AppSettings private constructor(context: Context) {
     
     // Hidden Library Tabs
     private val _hiddenLibraryTabs = MutableStateFlow(
-        (prefs.getString(KEY_HIDDEN_LIBRARY_TABS, null)
-            ?.split(",")
-            ?.filter { it.isNotBlank() }
-            ?.toSet()
-            ?: emptySet()) + if ("ALBUM_ARTISTS" in (prefs.getString(KEY_LIBRARY_TAB_ORDER, null) ?: "")) {
-            // User already has an order that includes Album Artists (they enabled it explicitly)
-            emptySet()
-        } else {
-            // Legacy or fresh installs: hide the Album Artists tab by default
-            setOf("ALBUM_ARTISTS")
-        }
+        LibraryTabPolicy.computeInitialHiddenTabs(
+            rawHiddenTabs = prefs.getString(KEY_HIDDEN_LIBRARY_TABS, null),
+            rawTabOrder = prefs.getString(KEY_LIBRARY_TAB_ORDER, null)
+        )
     )
     val hiddenLibraryTabs: StateFlow<Set<String>> = _hiddenLibraryTabs.asStateFlow()
     
-    // Hidden Player Chips
-    private val _hiddenPlayerChips = MutableStateFlow(
-        prefs.getString(KEY_HIDDEN_PLAYER_CHIPS, null)
-            ?.split(",")
-            ?.filter { it.isNotBlank() }
-            ?.toSet()
-            ?: emptySet()
-    )
-    val hiddenPlayerChips: StateFlow<Set<String>> = _hiddenPlayerChips.asStateFlow()
 
     // Expressive Player Bottom Buttons
     val defaultExpressiveBottomButtonsNormal = listOf("DEVICE", "QUEUE", "MORE")
@@ -1055,7 +1086,7 @@ class AppSettings private constructor(context: Context) {
     val allExpressiveBottomButtons = listOf(
         "LYRICS", "FAVORITE", "DEVICE", "QUEUE", "MORE",
         "SHUFFLE", "REPEAT", "EQUALIZER", "SPEED", "SLEEP_TIMER",
-        "ADD_TO_PLAYLIST", "ALBUM", "ARTIST", "SONG_INFO", "SHARE"
+        "BOOKMARK", "ADD_TO_PLAYLIST", "ALBUM", "ARTIST", "SONG_INFO", "SHARE"
     )
 
     val allExpressiveBottomButtonsNormal = allExpressiveBottomButtons.filterNot { it in fixedBottomButtonsNormal }
@@ -1122,6 +1153,39 @@ class AppSettings private constructor(context: Context) {
             ?: emptySet()
     )
     val expressiveHiddenBottomButtonsMerge: StateFlow<Set<String>> = _expressiveHiddenBottomButtonsMerge.asStateFlow()
+
+    val defaultMaterialTopActions =
+        chromahub.rhythm.app.shared.presentation.screens.player.MaterialPlayerControlsPolicy.DEFAULT_CENTER_ACTIONS
+    val allMaterialTopActions =
+        chromahub.rhythm.app.shared.presentation.screens.player.MaterialPlayerControlsPolicy.ALL_CUSTOMIZABLE_CENTER_ACTIONS
+
+    private val _materialTopActions = MutableStateFlow(
+        chromahub.rhythm.app.shared.presentation.screens.player.MaterialPlayerControlsPolicy.sanitizeCenterOrder(
+            prefs.getString(KEY_MATERIAL_TOP_ACTIONS, null)
+        )
+    )
+    val materialTopActions: StateFlow<List<String>> = _materialTopActions.asStateFlow()
+
+    private val _materialHiddenTopActions = MutableStateFlow(
+        chromahub.rhythm.app.shared.presentation.screens.player.MaterialPlayerControlsPolicy.resolveInitialHiddenCenterActions(
+            rawHidden = prefs.getString(KEY_MATERIAL_HIDDEN_TOP_ACTIONS, null),
+            rawOrder = prefs.getString(KEY_MATERIAL_TOP_ACTIONS, null)
+        )
+    )
+    val materialHiddenTopActions: StateFlow<Set<String>> = _materialHiddenTopActions.asStateFlow()
+
+    private val _materialMoveControlsUp = MutableStateFlow(prefs.getBoolean(KEY_MATERIAL_MOVE_CONTROLS_UP, false))
+    val materialMoveControlsUp: StateFlow<Boolean> = _materialMoveControlsUp.asStateFlow()
+
+    private val _materialAutoHideLyricsControls = MutableStateFlow(
+        prefs.getBoolean(KEY_MATERIAL_AUTO_HIDE_LYRICS_CONTROLS, true)
+    )
+    val materialAutoHideLyricsControls: StateFlow<Boolean> = _materialAutoHideLyricsControls.asStateFlow()
+
+    private val _materialAmbientBackdropEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_MATERIAL_AMBIENT_BACKDROP_ENABLED, true)
+    )
+    val materialAmbientBackdropEnabled: StateFlow<Boolean> = _materialAmbientBackdropEnabled.asStateFlow()
     
     // Lyrically Sources Order
     val defaultLyricallySources = listOf(
@@ -1174,6 +1238,25 @@ class AppSettings private constructor(context: Context) {
     // Show Library Bottom Bar Always
     private val _showLibraryBottomBarAlways = MutableStateFlow(prefs.getBoolean(KEY_SHOW_LIBRARY_BOTTOM_BAR_ALWAYS, false))
     val showLibraryBottomBarAlways: StateFlow<Boolean> = _showLibraryBottomBarAlways.asStateFlow()
+
+    private val _defaultLibraryTab = MutableStateFlow(
+        chromahub.rhythm.app.core.domain.library.LibraryTabPolicy.sanitizeDefaultLandingTab(
+            prefs.getString(KEY_DEFAULT_LIBRARY_TAB, null)
+        )
+    )
+    val defaultLibraryTab: StateFlow<String> = _defaultLibraryTab.asStateFlow()
+
+    private val _showLibraryFilterChips = MutableStateFlow(prefs.getBoolean(KEY_SHOW_LIBRARY_FILTER_CHIPS, true))
+    val showLibraryFilterChips: StateFlow<Boolean> = _showLibraryFilterChips.asStateFlow()
+
+    private val _bottomNavIconOnly = MutableStateFlow(prefs.getBoolean(KEY_BOTTOM_NAV_ICON_ONLY, false))
+    val bottomNavIconOnly: StateFlow<Boolean> = _bottomNavIconOnly.asStateFlow()
+
+    private val _songMenuHideDelete = MutableStateFlow(prefs.getBoolean(KEY_SONG_MENU_HIDE_DELETE, false))
+    val songMenuHideDelete: StateFlow<Boolean> = _songMenuHideDelete.asStateFlow()
+
+    private val _songMenuHideBlacklist = MutableStateFlow(prefs.getBoolean(KEY_SONG_MENU_HIDE_BLACKLIST, false))
+    val songMenuHideBlacklist: StateFlow<Boolean> = _songMenuHideBlacklist.asStateFlow()
     
     // Alphabet Bar Settings
     private val _showAlphabetBar = MutableStateFlow(prefs.getBoolean(KEY_SHOW_ALPHABET_BAR, false))
@@ -1202,6 +1285,9 @@ class AppSettings private constructor(context: Context) {
 
     private val _rememberStreamingPasswords = MutableStateFlow(prefs.getBoolean(KEY_REMEMBER_STREAMING_PASSWORDS, true))
     val rememberStreamingPasswords: StateFlow<Boolean> = _rememberStreamingPasswords.asStateFlow()
+
+    private val _unifiedLibraryEnabled = MutableStateFlow(prefs.getBoolean(KEY_UNIFIED_LIBRARY_ENABLED, false))
+    val unifiedLibraryEnabled: StateFlow<Boolean> = _unifiedLibraryEnabled.asStateFlow()
     
     // Audio Device Settings
     private val _lastAudioDevice = MutableStateFlow(prefs.getString(KEY_LAST_AUDIO_DEVICE, null))
@@ -1349,6 +1435,9 @@ class AppSettings private constructor(context: Context) {
     
     private val _keepShuffleOnSelection = MutableStateFlow(prefs.getBoolean(KEY_KEEP_SHUFFLE_ON_SELECTION, false))
     val keepShuffleOnSelection: StateFlow<Boolean> = _keepShuffleOnSelection.asStateFlow()
+
+    private val _infiniteShuffleEnabled = MutableStateFlow(prefs.getBoolean(KEY_INFINITE_SHUFFLE_ENABLED, false))
+    val infiniteShuffleEnabled: StateFlow<Boolean> = _infiniteShuffleEnabled.asStateFlow()
     
     private val _savedShuffleState = MutableStateFlow(prefs.getBoolean(KEY_SAVED_SHUFFLE_STATE, false))
     val savedShuffleState: StateFlow<Boolean> = _savedShuffleState.asStateFlow()
@@ -1747,7 +1836,7 @@ class AppSettings private constructor(context: Context) {
     private val _lastPlayedTimestamp = MutableStateFlow(safeLong(KEY_LAST_PLAYED_TIMESTAMP, 0L))
     val lastPlayedTimestamp: StateFlow<Long> = _lastPlayedTimestamp.asStateFlow()
     
-    private val _integrationsEnabled = MutableStateFlow(prefs.getBoolean(KEY_INTEGRATIONS_ENABLED, false))
+    private val _integrationsEnabled = MutableStateFlow(prefs.getBoolean(KEY_INTEGRATIONS_ENABLED, DEFAULT_INTEGRATIONS_ENABLED))
     val integrationsEnabled: StateFlow<Boolean> = _integrationsEnabled.asStateFlow()
 
     // API Enable/Disable States
@@ -1772,7 +1861,7 @@ class AppSettings private constructor(context: Context) {
     private val _wikipediaApiEnabled = MutableStateFlow(prefs.getBoolean(KEY_WIKIPEDIA_API_ENABLED, false))
     val wikipediaApiEnabled: StateFlow<Boolean> = _wikipediaApiEnabled.asStateFlow()
     
-    private val _autoFetchArtwork = MutableStateFlow(prefs.getBoolean(KEY_AUTO_FETCH_ARTWORK, true))
+    private val _autoFetchArtwork = MutableStateFlow(prefs.getBoolean(KEY_AUTO_FETCH_ARTWORK, DEFAULT_AUTO_FETCH_ARTWORK))
     val autoFetchArtwork: StateFlow<Boolean> = _autoFetchArtwork.asStateFlow()
 
     private val _artistArtworkSource = MutableStateFlow(
@@ -1796,7 +1885,7 @@ class AppSettings private constructor(context: Context) {
 
 
     // General Broadcast Status Settings
-    private val _broadcastStatusEnabled = MutableStateFlow(prefs.getBoolean(KEY_BROADCAST_STATUS_ENABLED, false))
+    private val _broadcastStatusEnabled = MutableStateFlow(prefs.getBoolean(KEY_BROADCAST_STATUS_ENABLED, true))
     val broadcastStatusEnabled: StateFlow<Boolean> = _broadcastStatusEnabled.asStateFlow()
 
     private val _bluetoothLyricsEnabled = MutableStateFlow(prefs.getBoolean(KEY_BLUETOOTH_LYRICS_ENABLED, false))
@@ -1877,6 +1966,26 @@ class AppSettings private constructor(context: Context) {
     private val _onboardingCompleted = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false))
     val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted.asStateFlow()
 
+    /** Empty until the user picks Express / Guided / Complete on the tour prompt. */
+    private val _onboardingTourPath = MutableStateFlow(prefs.getString(KEY_ONBOARDING_TOUR_PATH, "") ?: "")
+    val onboardingTourPath: StateFlow<String> = _onboardingTourPath.asStateFlow()
+
+    /** Last visited onboarding step, used to resume an interrupted tour. */
+    private val _onboardingResumeStep = MutableStateFlow(prefs.getString(KEY_ONBOARDING_RESUME_STEP, "") ?: "")
+    val onboardingResumeStep: StateFlow<String> = _onboardingResumeStep.asStateFlow()
+
+    private val _onboardingProfileOutput = MutableStateFlow(prefs.getString(KEY_ONBOARDING_PROFILE_OUTPUT, "UNKNOWN") ?: "UNKNOWN")
+    val onboardingProfileOutput: StateFlow<String> = _onboardingProfileOutput.asStateFlow()
+
+    private val _onboardingProfileLyrics = MutableStateFlow(prefs.getString(KEY_ONBOARDING_PROFILE_LYRICS, "UNSET") ?: "UNSET")
+    val onboardingProfileLyrics: StateFlow<String> = _onboardingProfileLyrics.asStateFlow()
+
+    private val _onboardingProfileWidgets = MutableStateFlow(prefs.getString(KEY_ONBOARDING_PROFILE_WIDGETS, "UNSET") ?: "UNSET")
+    val onboardingProfileWidgets: StateFlow<String> = _onboardingProfileWidgets.asStateFlow()
+
+    private val _onboardingProfileBackup = MutableStateFlow(prefs.getString(KEY_ONBOARDING_PROFILE_BACKUP, "UNSET") ?: "UNSET")
+    val onboardingProfileBackup: StateFlow<String> = _onboardingProfileBackup.asStateFlow()
+
     private val _initialMediaScanCompleted = MutableStateFlow(prefs.getBoolean(KEY_INITIAL_MEDIA_SCAN_COMPLETED, false))
     val initialMediaScanCompleted: StateFlow<Boolean> = _initialMediaScanCompleted.asStateFlow()
 
@@ -1928,6 +2037,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     )
     val includeHiddenWhitelistedMedia: StateFlow<Boolean> = _includeHiddenWhitelistedMedia.asStateFlow()
 
+    private val _manualLibraryScanOnly = MutableStateFlow(
+        prefs.getBoolean(KEY_MANUAL_LIBRARY_SCAN_ONLY, false)
+    )
+    val manualLibraryScanOnly: StateFlow<Boolean> = _manualLibraryScanOnly.asStateFlow()
+
     private val _updateCheckIntervalHours = MutableStateFlow(prefs.getInt(KEY_UPDATE_CHECK_INTERVAL_HOURS, 6))
     val updateCheckIntervalHours: StateFlow<Int> = _updateCheckIntervalHours.asStateFlow()
 
@@ -1952,6 +2066,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         }
     )
     val crashLogHistory: StateFlow<List<CrashLogEntry>> = _crashLogHistory.asStateFlow()
+
+    private val _mainThreadStallMonitorEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_MAIN_THREAD_STALL_MONITOR_ENABLED, false)
+    )
+    val mainThreadStallMonitorEnabled: StateFlow<Boolean> = _mainThreadStallMonitorEnabled.asStateFlow()
     
     // Haptic Feedback Settings
     private val _hapticFeedbackEnabled = MutableStateFlow(prefs.getBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, true))
@@ -2008,25 +2127,6 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
 
     private val _enableAlbumEditing = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_ALBUM_EDITING, false))
     val enableAlbumEditing: StateFlow<Boolean> = _enableAlbumEditing.asStateFlow()
-    
-    // Festive Theme Settings
-    private val _festiveThemeEnabled = MutableStateFlow(prefs.getBoolean(KEY_FESTIVE_THEME_ENABLED, true))
-    val festiveThemeEnabled: StateFlow<Boolean> = _festiveThemeEnabled.asStateFlow()
-    
-    private val _festiveThemeType = MutableStateFlow(prefs.getString(KEY_FESTIVE_THEME_TYPE, "CHRISTMAS") ?: "CHRISTMAS")
-    val festiveThemeType: StateFlow<String> = _festiveThemeType.asStateFlow()
-    
-    private val _festiveThemeIntensity = MutableStateFlow(prefs.getFloat(KEY_FESTIVE_THEME_INTENSITY, 0.5f))
-    val festiveThemeIntensity: StateFlow<Float> = _festiveThemeIntensity.asStateFlow()
-    
-    private val _festiveThemeAutoDetect = MutableStateFlow(prefs.getBoolean(KEY_FESTIVE_THEME_AUTO_DETECT, true))
-    val festiveThemeAutoDetect: StateFlow<Boolean> = _festiveThemeAutoDetect.asStateFlow()
-    
-    private val _festiveSnowflakeSize = MutableStateFlow(prefs.getFloat(KEY_FESTIVE_SNOWFLAKE_SIZE, 1.0f))
-    val festiveSnowflakeSize: StateFlow<Float> = _festiveSnowflakeSize.asStateFlow()
-    
-    private val _festiveSnowflakeArea = MutableStateFlow(prefs.getString(KEY_FESTIVE_SNOWFLAKE_AREA, "FULL_SCREEN") ?: "FULL_SCREEN")
-    val festiveSnowflakeArea: StateFlow<String> = _festiveSnowflakeArea.asStateFlow()
     
     // Developer & Debugging Settings
     private val _trackErrorCheckerEnabled = MutableStateFlow(prefs.getBoolean(KEY_TRACK_ERROR_CHECKER_ENABLED, true))
@@ -2137,7 +2237,9 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         val disableAutoFetchInManual = _batterySaverDisableAutoFetchArtwork.value
         val baseAutoFetch = _autoFetchArtwork.value
         
-        return baseAutoFetch && !(masterEnabled && (mode == "auto" || disableAutoFetchInManual))
+        return _integrationsEnabled.value &&
+            baseAutoFetch &&
+            !(masterEnabled && (mode == "auto" || disableAutoFetchInManual))
     }
 
     fun updateDerivedSettings() {
@@ -2147,19 +2249,6 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _isLosslessArtworkActive.value = calculateIsLosslessArtworkActive()
         _isAutoFetchArtworkActive.value = calculateIsAutoFetchArtworkActive()
     }
-    
-    // Festive Decoration Position Settings
-    private val _festiveShowTopLights = MutableStateFlow(prefs.getBoolean(KEY_FESTIVE_SHOW_TOP_LIGHTS, true))
-    val festiveShowTopLights: StateFlow<Boolean> = _festiveShowTopLights.asStateFlow()
-    
-    private val _festiveShowSideGarland = MutableStateFlow(prefs.getBoolean(KEY_FESTIVE_SHOW_SIDE_GARLAND, true))
-    val festiveShowSideGarland: StateFlow<Boolean> = _festiveShowSideGarland.asStateFlow()
-    
-    private val _festiveShowBottomSnow = MutableStateFlow(prefs.getBoolean(KEY_FESTIVE_SHOW_BOTTOM_SNOW, true))
-    val festiveShowBottomSnow: StateFlow<Boolean> = _festiveShowBottomSnow.asStateFlow()
-    
-    private val _festiveShowSnowfall = MutableStateFlow(prefs.getBoolean(KEY_FESTIVE_SHOW_SNOWFALL, true))
-    val festiveShowSnowfall: StateFlow<Boolean> = _festiveShowSnowfall.asStateFlow()
     
     // Blacklisted Songs
     private val _blacklistedSongs = MutableStateFlow<List<String>>(
@@ -2257,6 +2346,9 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     
     private val _backupLocation = MutableStateFlow(prefs.getString(KEY_BACKUP_LOCATION, null))
     val backupLocation: StateFlow<String?> = _backupLocation.asStateFlow()
+
+    private val _playlistSyncUri = MutableStateFlow(prefs.getString(KEY_PLAYLIST_SYNC_URI, null))
+    val playlistSyncUri: StateFlow<String?> = _playlistSyncUri.asStateFlow()
     
     // Media Scan Tracking
     private val _lastScanTimestamp = MutableStateFlow(safeLong(KEY_LAST_SCAN_TIMESTAMP, 0L))
@@ -2401,6 +2493,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     fun setResumeOnDeviceReconnect(enable: Boolean) {
         prefs.edit { putBoolean(KEY_RESUME_ON_DEVICE_RECONNECT, enable) }
         _resumeOnDeviceReconnect.value = enable
+    }
+
+    fun setAutoPlayOnLaunch(enable: Boolean) {
+        prefs.edit { putBoolean(KEY_AUTO_PLAY_ON_LAUNCH, enable) }
+        _autoPlayOnLaunch.value = enable
     }
     
     fun setCrossfade(enable: Boolean) {
@@ -2640,6 +2737,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         prefs.edit { putBoolean(KEY_FLOATING_NAVIGATION_BAR, enabled) }
         _floatingNavigationBar.value = enabled
     }
+
+    fun setFloatingNavSearchLeft(left: Boolean) {
+        prefs.edit { putBoolean(KEY_FLOATING_NAV_SEARCH_LEFT, left) }
+        _floatingNavSearchLeft.value = left
+    }
     
     // Artist Separator Settings Methods
     fun setArtistSeparatorEnabled(enabled: Boolean) {
@@ -2726,6 +2828,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _miniPlayerThemeId.value = themeId
     }
 
+    fun setExternalPlayerIsolatePreview(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_EXTERNAL_PLAYER_ISOLATE_PREVIEW, enabled) }
+        _externalPlayerIsolatePreview.value = enabled
+    }
+
     fun setExternalPlayerContinuePlaybackOnClose(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_EXTERNAL_PLAYER_CONTINUE_PLAYBACK_ON_CLOSE, enabled) }
         _externalPlayerContinuePlaybackOnClose.value = enabled
@@ -2771,6 +2878,24 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         prefs.edit { putString(KEY_PLAYLIST_VIEW_TYPE, viewType.name) }
         _playlistViewType.value = viewType
     }
+
+    fun setAlbumGridColumns(columns: Int) {
+        val sanitized = chromahub.rhythm.app.core.domain.library.LibraryGridScale.sanitizeColumns(columns)
+        prefs.edit { putInt(KEY_ALBUM_GRID_COLUMNS, sanitized) }
+        _albumGridColumns.value = sanitized
+    }
+
+    fun setArtistGridColumns(columns: Int) {
+        val sanitized = chromahub.rhythm.app.core.domain.library.LibraryGridScale.sanitizeColumns(columns)
+        prefs.edit { putInt(KEY_ARTIST_GRID_COLUMNS, sanitized) }
+        _artistGridColumns.value = sanitized
+    }
+
+    fun setPlaylistGridColumns(columns: Int) {
+        val sanitized = chromahub.rhythm.app.core.domain.library.LibraryGridScale.sanitizeColumns(columns)
+        prefs.edit { putInt(KEY_PLAYLIST_GRID_COLUMNS, sanitized) }
+        _playlistGridColumns.value = sanitized
+    }
     
     fun setAlbumSortOrder(sortOrder: String) {
         prefs.edit { putString(KEY_ALBUM_SORT_ORDER, sortOrder) }
@@ -2786,6 +2911,12 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         prefs.edit { putString(KEY_PLAYLIST_DETAIL_SORT_ORDER, sortOrder) }
         _playlistDetailSortOrder.value = sortOrder
     }
+
+    fun setExplorerSortOrder(sortOrder: String) {
+        val normalized = chromahub.rhythm.app.features.local.presentation.screens.ExplorerSortOrder.fromStorage(sortOrder).name
+        prefs.edit { putString(KEY_EXPLORER_SORT_ORDER, normalized) }
+        _explorerSortOrder.value = normalized
+    }
     
     fun setArtistCollaborationMode(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_ARTIST_COLLABORATION_MODE, enabled) }
@@ -2793,9 +2924,10 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     }
     
     fun setLibraryTabOrder(tabOrder: List<String>) {
-        val orderString = tabOrder.joinToString(",")
+        val sanitizedOrder = LibraryTabPolicy.sanitizeTabOrder(tabOrder)
+        val orderString = sanitizedOrder.joinToString(",")
         prefs.edit { putString(KEY_LIBRARY_TAB_ORDER, orderString) }
-        _libraryTabOrder.value = tabOrder
+        _libraryTabOrder.value = sanitizedOrder
     }
     
     fun resetLibraryTabOrder() {
@@ -2808,17 +2940,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _libraryCombineDiscs.value = enabled
     }
     
-    fun setPlayerChipOrder(chipOrder: List<String>) {
-        val sanitizedOrder = chipOrder.filter { it in defaultChipOrder }
-        val orderString = sanitizedOrder.joinToString(",")
-        prefs.edit { putString(KEY_PLAYER_CHIP_ORDER, orderString) }
-        _playerChipOrder.value = sanitizedOrder
-    }
     
-    fun resetPlayerChipOrder() {
-        prefs.edit { remove(KEY_PLAYER_CHIP_ORDER) }
-        _playerChipOrder.value = defaultChipOrder
-    }
     
     fun setDefaultScreen(screen: String) {
         prefs.edit { putString(KEY_DEFAULT_SCREEN, screen) }
@@ -2826,16 +2948,57 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     }
     
     fun setHiddenLibraryTabs(hiddenTabs: Set<String>) {
-        val hiddenString = hiddenTabs.joinToString(",")
+        val sanitizedHidden = hiddenTabs.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val hiddenString = sanitizedHidden.joinToString(",")
         prefs.edit { putString(KEY_HIDDEN_LIBRARY_TABS, hiddenString) }
-        _hiddenLibraryTabs.value = hiddenTabs
+        _hiddenLibraryTabs.value = sanitizedHidden
     }
     
-    fun setHiddenPlayerChips(hiddenChips: Set<String>) {
-        val sanitizedHiddenChips = hiddenChips.filter { it in defaultChipOrder }.toSet()
-        val hiddenString = sanitizedHiddenChips.joinToString(",")
-        prefs.edit { putString(KEY_HIDDEN_PLAYER_CHIPS, hiddenString) }
-        _hiddenPlayerChips.value = sanitizedHiddenChips
+
+    fun setMaterialTopActions(order: List<String>) {
+        val sanitized =
+            chromahub.rhythm.app.shared.presentation.screens.player.MaterialPlayerControlsPolicy.sanitizeCenterOrderList(
+                order
+            )
+        prefs.edit { putString(KEY_MATERIAL_TOP_ACTIONS, sanitized.joinToString(",")) }
+        _materialTopActions.value = sanitized
+    }
+
+    fun setMaterialHiddenTopActions(hidden: Set<String>) {
+        val sanitized = hidden
+            .map { it.trim() }
+            .filter { it in allMaterialTopActions }
+            .toSet()
+        prefs.edit { putString(KEY_MATERIAL_HIDDEN_TOP_ACTIONS, sanitized.joinToString(",")) }
+        _materialHiddenTopActions.value = sanitized
+    }
+
+    fun resetMaterialTopActions() {
+        val defaultsOrder =
+            chromahub.rhythm.app.shared.presentation.screens.player.MaterialPlayerControlsPolicy.sanitizeCenterOrder(null)
+        val defaultsHidden =
+            chromahub.rhythm.app.shared.presentation.screens.player.MaterialPlayerControlsPolicy.DEFAULT_HIDDEN_CENTER_ACTIONS
+        prefs.edit {
+            remove(KEY_MATERIAL_TOP_ACTIONS)
+            remove(KEY_MATERIAL_HIDDEN_TOP_ACTIONS)
+        }
+        _materialTopActions.value = defaultsOrder
+        _materialHiddenTopActions.value = defaultsHidden
+    }
+
+    fun setMaterialMoveControlsUp(moveUp: Boolean) {
+        prefs.edit { putBoolean(KEY_MATERIAL_MOVE_CONTROLS_UP, moveUp) }
+        _materialMoveControlsUp.value = moveUp
+    }
+
+    fun setMaterialAutoHideLyricsControls(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_MATERIAL_AUTO_HIDE_LYRICS_CONTROLS, enabled) }
+        _materialAutoHideLyricsControls.value = enabled
+    }
+
+    fun setMaterialAmbientBackdropEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_MATERIAL_AMBIENT_BACKDROP_ENABLED, enabled) }
+        _materialAmbientBackdropEnabled.value = enabled
     }
 
     fun setExpressiveBottomButtonsNormal(order: List<String>) {
@@ -2953,6 +3116,32 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _showLibraryBottomBarAlways.value = enable
     }
 
+    fun setDefaultLibraryTab(tabId: String) {
+        val sanitized = chromahub.rhythm.app.core.domain.library.LibraryTabPolicy.sanitizeDefaultLandingTab(tabId)
+        prefs.edit { putString(KEY_DEFAULT_LIBRARY_TAB, sanitized) }
+        _defaultLibraryTab.value = sanitized
+    }
+
+    fun setShowLibraryFilterChips(enable: Boolean) {
+        prefs.edit { putBoolean(KEY_SHOW_LIBRARY_FILTER_CHIPS, enable) }
+        _showLibraryFilterChips.value = enable
+    }
+
+    fun setBottomNavIconOnly(iconOnly: Boolean) {
+        prefs.edit { putBoolean(KEY_BOTTOM_NAV_ICON_ONLY, iconOnly) }
+        _bottomNavIconOnly.value = iconOnly
+    }
+
+    fun setSongMenuHideDelete(hide: Boolean) {
+        prefs.edit { putBoolean(KEY_SONG_MENU_HIDE_DELETE, hide) }
+        _songMenuHideDelete.value = hide
+    }
+
+    fun setSongMenuHideBlacklist(hide: Boolean) {
+        prefs.edit { putBoolean(KEY_SONG_MENU_HIDE_BLACKLIST, hide) }
+        _songMenuHideBlacklist.value = hide
+    }
+
     fun requestFullMediaRescanOnNextLaunch(reason: String = "unspecified") {
         prefs.edit {
     putBoolean(KEY_PENDING_FULL_MEDIA_RESCAN, true)
@@ -3038,6 +3227,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     fun setRememberStreamingPasswords(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_REMEMBER_STREAMING_PASSWORDS, enabled) }
         _rememberStreamingPasswords.value = enabled
+    }
+
+    fun setUnifiedLibraryEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_UNIFIED_LIBRARY_ENABLED, enabled) }
+        _unifiedLibraryEnabled.value = enabled
     }
     
     fun setSongsSortOrder(sortOrder: String) {
@@ -3374,6 +3568,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     fun setKeepShuffleOnSelection(keep: Boolean) {
         prefs.edit { putBoolean(KEY_KEEP_SHUFFLE_ON_SELECTION, keep) }
         _keepShuffleOnSelection.value = keep
+    }
+
+    fun setInfiniteShuffleEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_INFINITE_SHUFFLE_ENABLED, enabled) }
+        _infiniteShuffleEnabled.value = enabled
     }
     
     fun setSavedShuffleState(enabled: Boolean) {
@@ -3902,6 +4101,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     fun setIntegrationsEnabled(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_INTEGRATIONS_ENABLED, enabled) }
         _integrationsEnabled.value = enabled
+        updateDerivedSettings()
     }
 
     fun setDeezerApiEnabled(enabled: Boolean) {
@@ -4008,8 +4208,66 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
 
     // Onboarding Methods
     fun setOnboardingCompleted(completed: Boolean) {
-        prefs.edit { putBoolean(KEY_ONBOARDING_COMPLETED, completed) }
+        prefs.edit {
+            putBoolean(KEY_ONBOARDING_COMPLETED, completed)
+            if (completed) {
+                // A finished tour must never be resumed into a half-applied state.
+                putString(KEY_ONBOARDING_RESUME_STEP, "")
+                _onboardingResumeStep.value = ""
+            }
+        }
         _onboardingCompleted.value = completed
+    }
+
+    fun setOnboardingTourPath(path: String) {
+        prefs.edit { putString(KEY_ONBOARDING_TOUR_PATH, path) }
+        _onboardingTourPath.value = path
+    }
+
+    fun setOnboardingResumeStep(step: String) {
+        prefs.edit { putString(KEY_ONBOARDING_RESUME_STEP, step) }
+        _onboardingResumeStep.value = step
+    }
+
+    fun setOnboardingProfileOutput(output: String) {
+        prefs.edit { putString(KEY_ONBOARDING_PROFILE_OUTPUT, output) }
+        _onboardingProfileOutput.value = output
+    }
+
+    fun setOnboardingProfileLyrics(value: String) {
+        prefs.edit { putString(KEY_ONBOARDING_PROFILE_LYRICS, value) }
+        _onboardingProfileLyrics.value = value
+    }
+
+    fun setOnboardingProfileWidgets(value: String) {
+        prefs.edit { putString(KEY_ONBOARDING_PROFILE_WIDGETS, value) }
+        _onboardingProfileWidgets.value = value
+    }
+
+    fun setOnboardingProfileBackup(value: String) {
+        prefs.edit { putString(KEY_ONBOARDING_PROFILE_BACKUP, value) }
+        _onboardingProfileBackup.value = value
+    }
+
+    /**
+     * Clears every onboarding answer so "Replay tour" starts from a clean slate instead of
+     * inheriting the previous run's path and profile answers.
+     */
+    fun resetOnboardingTourState() {
+        prefs.edit {
+            putString(KEY_ONBOARDING_TOUR_PATH, "")
+            putString(KEY_ONBOARDING_RESUME_STEP, "")
+            putString(KEY_ONBOARDING_PROFILE_OUTPUT, "UNKNOWN")
+            putString(KEY_ONBOARDING_PROFILE_LYRICS, "UNSET")
+            putString(KEY_ONBOARDING_PROFILE_WIDGETS, "UNSET")
+            putString(KEY_ONBOARDING_PROFILE_BACKUP, "UNSET")
+        }
+        _onboardingTourPath.value = ""
+        _onboardingResumeStep.value = ""
+        _onboardingProfileOutput.value = "UNKNOWN"
+        _onboardingProfileLyrics.value = "UNSET"
+        _onboardingProfileWidgets.value = "UNSET"
+        _onboardingProfileBackup.value = "UNSET"
     }
 
     fun setInitialMediaScanCompleted(completed: Boolean) {
@@ -4112,6 +4370,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         }
     }
 
+    fun setManualLibraryScanOnly(manualOnly: Boolean) {
+        prefs.edit { putBoolean(KEY_MANUAL_LIBRARY_SCAN_ONLY, manualOnly) }
+        _manualLibraryScanOnly.value = manualOnly
+    }
+
     fun setUpdateCheckIntervalHours(hours: Int) {
         prefs.edit { putInt(KEY_UPDATE_CHECK_INTERVAL_HOURS, hours) }
         _updateCheckIntervalHours.value = hours
@@ -4139,22 +4402,30 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     }
 
     fun addCrashLogEntry(log: String) {
+        addCrashLogEntryWithTimestamp(System.currentTimeMillis(), log)
+    }
+
+    @Synchronized
+    fun addCrashLogEntryWithTimestamp(timestampMs: Long, log: String) {
         val currentHistory = _crashLogHistory.value.toMutableList()
-        val newEntry = CrashLogEntry(System.currentTimeMillis(), log)
-        currentHistory.add(0, newEntry) // Add to the beginning
-        // Keep only the last 6 crash logs to prevent excessive storage
-        val limitedHistory = currentHistory.take(6)
+        val newEntry = CrashLogEntry(timestampMs, log)
+        currentHistory.add(newEntry)
+        val limitedHistory = currentHistory
+            .distinctBy { it.timestamp to it.log.lineSequence().firstOrNull() }
+            .sortedByDescending { it.timestamp }
+            .take(12)
         val json = Gson().toJson(limitedHistory)
-        // Update in-memory state first for immediate UI feedback
         _crashLogHistory.value = limitedHistory
-        // Use commit() instead of apply() for crash logs to ensure persistence before process exits
-        // This is critical - crash logs must be written synchronously or they'll be lost
         try {
             prefs.edit { putString(KEY_CRASH_LOG_HISTORY, json) }
         } catch (e: Exception) {
-            // If commit fails (shouldn't happen), at least log it
             Log.e("CrashLog", "Failed to persist crash log to SharedPreferences", e)
         }
+    }
+
+    fun setMainThreadStallMonitorEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_MAIN_THREAD_STALL_MONITOR_ENABLED, enabled) }
+        _mainThreadStallMonitorEnabled.value = enabled
     }
 
     fun clearCrashLogHistory() {
@@ -4282,58 +4553,6 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     fun setUseSettings(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_USE_SETTINGS, enabled) }
         _useSettings.value = enabled
-    }
-    
-    // Festive Theme Settings Methods
-    fun setFestiveThemeEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean(KEY_FESTIVE_THEME_ENABLED, enabled) }
-        _festiveThemeEnabled.value = enabled
-    }
-    
-    fun setFestiveThemeType(type: String) {
-        prefs.edit { putString(KEY_FESTIVE_THEME_TYPE, type) }
-        _festiveThemeType.value = type
-    }
-    
-    fun setFestiveThemeIntensity(intensity: Float) {
-        prefs.edit { putFloat(KEY_FESTIVE_THEME_INTENSITY, intensity) }
-        _festiveThemeIntensity.value = intensity
-    }
-    
-    fun setFestiveThemeAutoDetect(autoDetect: Boolean) {
-        prefs.edit { putBoolean(KEY_FESTIVE_THEME_AUTO_DETECT, autoDetect) }
-        _festiveThemeAutoDetect.value = autoDetect
-    }
-    
-    fun setFestiveSnowflakeSize(size: Float) {
-        prefs.edit { putFloat(KEY_FESTIVE_SNOWFLAKE_SIZE, size) }
-        _festiveSnowflakeSize.value = size
-    }
-    
-    fun setFestiveSnowflakeArea(area: String) {
-        prefs.edit { putString(KEY_FESTIVE_SNOWFLAKE_AREA, area) }
-        _festiveSnowflakeArea.value = area
-    }
-    
-    // Festive Decoration Position Methods
-    fun setFestiveShowTopLights(show: Boolean) {
-        prefs.edit { putBoolean(KEY_FESTIVE_SHOW_TOP_LIGHTS, show) }
-        _festiveShowTopLights.value = show
-    }
-    
-    fun setFestiveShowSideGarland(show: Boolean) {
-        prefs.edit { putBoolean(KEY_FESTIVE_SHOW_SIDE_GARLAND, show) }
-        _festiveShowSideGarland.value = show
-    }
-    
-    fun setFestiveShowBottomSnow(show: Boolean) {
-        prefs.edit { putBoolean(KEY_FESTIVE_SHOW_BOTTOM_SNOW, show) }
-        _festiveShowBottomSnow.value = show
-    }
-    
-    fun setFestiveShowSnowfall(show: Boolean) {
-        prefs.edit { putBoolean(KEY_FESTIVE_SHOW_SNOWFALL, show) }
-        _festiveShowSnowfall.value = show
     }
     
     // Blacklisted Songs Methods
@@ -4794,6 +5013,16 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _backupLocation.value = location
     }
 
+    fun setPlaylistSyncUri(uri: String?) {
+        if (uri.isNullOrBlank()) {
+            prefs.edit { remove(KEY_PLAYLIST_SYNC_URI) }
+            _playlistSyncUri.value = null
+        } else {
+            prefs.edit { putString(KEY_PLAYLIST_SYNC_URI, uri) }
+            _playlistSyncUri.value = uri
+        }
+    }
+
     data class BackupRestoreSections(
         val includeGeneralSettings: Boolean = true,
         val includeLibraryData: Boolean = true,
@@ -4883,6 +5112,9 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     ): BackupValidationResult {
         if (backupJson.isBlank()) {
             return BackupValidationResult.Invalid("Backup JSON payload is empty")
+        }
+        if (chromahub.rhythm.app.core.domain.backup.BackupCrypto.isEncryptedEnvelope(backupJson)) {
+            return BackupValidationResult.Valid
         }
         return try {
             val type = object : TypeToken<Map<String, Any?>>() {}.type
@@ -5531,6 +5763,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _replayGainPreampUntagged.value = prefs.getFloat(KEY_REPLAY_GAIN_PREAMP_UNTAGGED, 0f)
         _audioOffloadEnabled.value = prefs.getBoolean(KEY_AUDIO_OFFLOAD_ENABLED, false)
         _skipSilenceEnabled.value = prefs.getBoolean(KEY_SKIP_SILENCE, false)
+        _audioRoutingMode.value = prefs.getString(KEY_AUDIO_ROUTING_MODE, "default") ?: "default"
         _batterySaverEnabled.value = prefs.getBoolean(KEY_BATTERY_SAVER_ENABLED, false)
         _batterySaverMode.value = prefs.getString(KEY_BATTERY_SAVER_MODE, "auto") ?: "auto"
         _batterySaverDisableHaptics.value = prefs.getBoolean(KEY_BATTERY_SAVER_DISABLE_HAPTICS, true)
@@ -5546,14 +5779,31 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _darkMode.value = prefs.getBoolean(KEY_DARK_MODE, true)
         _amoledTheme.value = prefs.getBoolean(KEY_AMOLED_THEME, false)
         _floatingNavigationBar.value = prefs.getBoolean(KEY_FLOATING_NAVIGATION_BAR, true)
+        _floatingNavSearchLeft.value = prefs.getBoolean(KEY_FLOATING_NAV_SEARCH_LEFT, false)
         _useDynamicColors.value = prefs.getBoolean(KEY_USE_DYNAMIC_COLORS, false)
         _customColorScheme.value = prefs.getString(KEY_CUSTOM_COLOR_SCHEME, "Default") ?: "Default"
         _customFont.value = prefs.getString(KEY_CUSTOM_FONT, "Geom") ?: "Geom"
+        _autoPlayOnLaunch.value = prefs.getBoolean(KEY_AUTO_PLAY_ON_LAUNCH, false)
+        _infiniteShuffleEnabled.value = prefs.getBoolean(KEY_INFINITE_SHUFFLE_ENABLED, false)
         
         // Library Settings
         _albumViewType.value = AlbumViewType.valueOf(prefs.getString(KEY_ALBUM_VIEW_TYPE, AlbumViewType.GRID.name) ?: AlbumViewType.GRID.name)
         _artistViewType.value = ArtistViewType.valueOf(prefs.getString(KEY_ARTIST_VIEW_TYPE, ArtistViewType.GRID.name) ?: ArtistViewType.GRID.name)
+        _playlistViewType.value = PlaylistViewType.valueOf(prefs.getString(KEY_PLAYLIST_VIEW_TYPE, PlaylistViewType.LIST.name) ?: PlaylistViewType.LIST.name)
+        _albumGridColumns.value = chromahub.rhythm.app.core.domain.library.LibraryGridScale.sanitizeColumns(
+            prefs.getInt(KEY_ALBUM_GRID_COLUMNS, chromahub.rhythm.app.core.domain.library.LibraryGridScale.DEFAULT_COLUMNS)
+        )
+        _artistGridColumns.value = chromahub.rhythm.app.core.domain.library.LibraryGridScale.sanitizeColumns(
+            prefs.getInt(KEY_ARTIST_GRID_COLUMNS, chromahub.rhythm.app.core.domain.library.LibraryGridScale.DEFAULT_COLUMNS)
+        )
+        _playlistGridColumns.value = chromahub.rhythm.app.core.domain.library.LibraryGridScale.sanitizeColumns(
+            prefs.getInt(KEY_PLAYLIST_GRID_COLUMNS, chromahub.rhythm.app.core.domain.library.LibraryGridScale.DEFAULT_COLUMNS)
+        )
         _albumSortOrder.value = prefs.getString(KEY_ALBUM_SORT_ORDER, "TRACK_NUMBER") ?: "TRACK_NUMBER"
+        _playlistSortOrder.value = prefs.getString(KEY_PLAYLIST_SORT_ORDER, "NAME_ASC") ?: "NAME_ASC"
+        _explorerSortOrder.value = chromahub.rhythm.app.features.local.presentation.screens.ExplorerSortOrder.fromStorage(
+            prefs.getString(KEY_EXPLORER_SORT_ORDER, null)
+        ).name
         _artistCollaborationMode.value = prefs.getBoolean(KEY_ARTIST_COLLABORATION_MODE, false)
         _songsSortOrder.value = prefs.getString(KEY_SONGS_SORT_ORDER, "TITLE_ASC") ?: "TITLE_ASC"
         _libraryCombineDiscs.value = prefs.getBoolean(KEY_LIBRARY_COMBINE_DISCS, false)
@@ -5566,6 +5816,13 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _albumBottomSheetGradientBlur.value = prefs.getBoolean(KEY_ALBUM_BOTTOM_SHEET_GRADIENT_BLUR, true)
         _showLibrarySectionHeaders.value = prefs.getBoolean(KEY_SHOW_LIBRARY_SECTION_HEADERS, true)
         _showLibraryBottomBarAlways.value = prefs.getBoolean(KEY_SHOW_LIBRARY_BOTTOM_BAR_ALWAYS, false)
+        _defaultLibraryTab.value = chromahub.rhythm.app.core.domain.library.LibraryTabPolicy.sanitizeDefaultLandingTab(
+            prefs.getString(KEY_DEFAULT_LIBRARY_TAB, null)
+        )
+        _showLibraryFilterChips.value = prefs.getBoolean(KEY_SHOW_LIBRARY_FILTER_CHIPS, true)
+        _bottomNavIconOnly.value = prefs.getBoolean(KEY_BOTTOM_NAV_ICON_ONLY, false)
+        _songMenuHideDelete.value = prefs.getBoolean(KEY_SONG_MENU_HIDE_DELETE, false)
+        _songMenuHideBlacklist.value = prefs.getBoolean(KEY_SONG_MENU_HIDE_BLACKLIST, false)
         
         // Audio Device Settings
         _lastAudioDevice.value = prefs.getString(KEY_LAST_AUDIO_DEVICE, null)
@@ -5667,7 +5924,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _lastPlayedTimestamp.value = safeLong(KEY_LAST_PLAYED_TIMESTAMP, 0L)
         
         // API Enable/Disable States
-        _integrationsEnabled.value = prefs.getBoolean(KEY_INTEGRATIONS_ENABLED, false)
+        _integrationsEnabled.value = prefs.getBoolean(KEY_INTEGRATIONS_ENABLED, DEFAULT_INTEGRATIONS_ENABLED)
         _deezerApiEnabled.value = prefs.getBoolean(KEY_DEEZER_API_ENABLED, false)
         _lrclibApiEnabled.value = prefs.getBoolean(KEY_LRCLIB_API_ENABLED, false)
         _betterLyricsApiEnabled.value = prefs.getBoolean(KEY_BETTERLYRICS_API_ENABLED, false)
@@ -5689,14 +5946,15 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
             ?.filter { it.isNotBlank() && it in defaultLyricallySources }
             ?.toSet()
             ?: defaultDisabledLyricallySources
-        _autoFetchArtwork.value = prefs.getBoolean(KEY_AUTO_FETCH_ARTWORK, true)
+        _autoFetchArtwork.value = prefs.getBoolean(KEY_AUTO_FETCH_ARTWORK, DEFAULT_AUTO_FETCH_ARTWORK)
         _spotifyClientId.value = prefs.getString(KEY_SPOTIFY_CLIENT_ID, "") ?: ""
         _spotifyClientSecret.value = prefs.getString(KEY_SPOTIFY_CLIENT_SECRET, "") ?: ""
 
         // General Broadcast Status Settings
-        _broadcastStatusEnabled.value = prefs.getBoolean(KEY_BROADCAST_STATUS_ENABLED, false)
+        _broadcastStatusEnabled.value = prefs.getBoolean(KEY_BROADCAST_STATUS_ENABLED, true)
         _bluetoothLyricsEnabled.value = prefs.getBoolean(KEY_BLUETOOTH_LYRICS_ENABLED, false)
 
+        _externalPlayerIsolatePreview.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_ISOLATE_PREVIEW, true)
         _externalPlayerContinuePlaybackOnClose.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_CONTINUE_PLAYBACK_ON_CLOSE, false)
         _externalPlayerHapticFeedback.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_HAPTIC_FEEDBACK, true)
         _externalPlayerShowLyrics.value = prefs.getBoolean(KEY_EXTERNAL_PLAYER_SHOW_LYRICS, true)
@@ -5713,6 +5971,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _updateStatusNotificationsEnabled.value = prefs.getBoolean(KEY_UPDATE_STATUS_NOTIFICATIONS_ENABLED, false)
         _mediaScanMode.value = MediaScanMode.fromValue(prefs.getString(KEY_MEDIA_SCAN_MODE, "blacklist") ?: "blacklist")
         _includeHiddenWhitelistedMedia.value = prefs.getBoolean(KEY_INCLUDE_HIDDEN_WHITELISTED_MEDIA, true)
+        _manualLibraryScanOnly.value = prefs.getBoolean(KEY_MANUAL_LIBRARY_SCAN_ONLY, false)
         _updateCheckIntervalHours.value = prefs.getInt(KEY_UPDATE_CHECK_INTERVAL_HOURS, 6)
         
         // Re-schedule update notification worker if settings changed
@@ -5731,6 +5990,7 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
             val json = prefs.getString(KEY_CRASH_LOG_HISTORY, null)
             if (json != null) Gson().fromJson(json, object : TypeToken<List<CrashLogEntry>>() {}.type) else emptyList()
         } catch (e: Exception) { emptyList() }
+        _mainThreadStallMonitorEnabled.value = prefs.getBoolean(KEY_MAIN_THREAD_STALL_MONITOR_ENABLED, false)
         
         // Other settings
         _hapticFeedbackEnabled.value = prefs.getBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, true)
@@ -5743,6 +6003,12 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _useExperimentalPlayerUi.value = prefs.getBoolean(KEY_USE_EXPERIMENTAL_PLAYER_UI, false)
         _enableAlbumEditing.value = prefs.getBoolean(KEY_ENABLE_ALBUM_EDITING, false)
         _onboardingCompleted.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
+        _onboardingTourPath.value = prefs.getString(KEY_ONBOARDING_TOUR_PATH, "") ?: ""
+        _onboardingResumeStep.value = prefs.getString(KEY_ONBOARDING_RESUME_STEP, "") ?: ""
+        _onboardingProfileOutput.value = prefs.getString(KEY_ONBOARDING_PROFILE_OUTPUT, "UNKNOWN") ?: "UNKNOWN"
+        _onboardingProfileLyrics.value = prefs.getString(KEY_ONBOARDING_PROFILE_LYRICS, "UNSET") ?: "UNSET"
+        _onboardingProfileWidgets.value = prefs.getString(KEY_ONBOARDING_PROFILE_WIDGETS, "UNSET") ?: "UNSET"
+        _onboardingProfileBackup.value = prefs.getString(KEY_ONBOARDING_PROFILE_BACKUP, "UNSET") ?: "UNSET"
         _initialMediaScanCompleted.value = prefs.getBoolean(KEY_INITIAL_MEDIA_SCAN_COMPLETED, false)
         _genreDetectionCompleted.value = prefs.getBoolean(KEY_GENRE_DETECTION_COMPLETED, false)
 
@@ -5807,27 +6073,58 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _widgetStatsGem.value = prefs.getInt(KEY_WIDGET_STATS_GEM, 0)
         
         // Player Screen Customization Settings
+        _playerThemeId.value = prefs.getString(KEY_PLAYER_THEME_ID, "MATERIAL") ?: "MATERIAL"
         _playerShowGradientOverlay.value = prefs.getBoolean(KEY_PLAYER_SHOW_GRADIENT_OVERLAY, true)
         _playerArtOverlayType.value = prefs.getInt(KEY_PLAYER_ART_OVERLAY_TYPE, 0)
         _playerArtOverlayIntensity.value = prefs.getFloat(KEY_PLAYER_ART_OVERLAY_INTENSITY, 1.0f)
         _playerLyricsOverlayType.value = prefs.getInt(KEY_PLAYER_LYRICS_OVERLAY_TYPE, 0)
         _playerLyricsOverlayIntensity.value = prefs.getFloat(KEY_PLAYER_LYRICS_OVERLAY_INTENSITY, 0.1f)
         _playerLyricsTransition.value = prefs.getInt(KEY_PLAYER_LYRICS_TRANSITION, 2) // 2 = Scale
-        _playerAmbientBackdropEnabled.value = prefs.getBoolean(KEY_PLAYER_AMBIENT_BACKDROP_ENABLED, false)
+        val ambientEnabled = prefs.getBoolean(KEY_PLAYER_AMBIENT_BACKDROP_ENABLED, false)
+        _playerAmbientBackdropEnabled.value = ambientEnabled
         _playerAmbientBackdropIntensity.value = prefs.getFloat(KEY_PLAYER_AMBIENT_BACKDROP_INTENSITY, 0.6f)
         _playerAmbientInfiniteZoom.value = prefs.getBoolean(KEY_PLAYER_AMBIENT_INFINITE_ZOOM, true)
-        _playerAccentBackgroundEnabled.value = prefs.getBoolean(KEY_PLAYER_ACCENT_BACKGROUND_ENABLED, true)
+        _playerAccentBackgroundEnabled.value = prefs.getBoolean(KEY_PLAYER_ACCENT_BACKGROUND_ENABLED, !ambientEnabled)
+        _playerArtworkColorIgnoreTheme.value = prefs.getBoolean(KEY_PLAYER_ARTWORK_COLOR_IGNORE_THEME, true)
         // Normalize legacy state: ambient and accent cannot both be on — ambient wins.
         if (_playerAmbientBackdropEnabled.value && _playerAccentBackgroundEnabled.value) {
             _playerAccentBackgroundEnabled.value = false
             prefs.edit { putBoolean(KEY_PLAYER_ACCENT_BACKGROUND_ENABLED, false) }
         }
+        if (!_playerAmbientBackdropEnabled.value && !_playerAccentBackgroundEnabled.value) {
+            _playerAccentBackgroundEnabled.value = true
+            prefs.edit { putBoolean(KEY_PLAYER_ACCENT_BACKGROUND_ENABLED, true) }
+        }
         _playerMergeControlsToBottom.value = prefs.getBoolean(KEY_PLAYER_MERGE_CONTROLS_TO_BOTTOM, true)
+        _materialTopActions.value = chromahub.rhythm.app.shared.presentation.screens.player.MaterialPlayerControlsPolicy.sanitizeCenterOrder(
+            prefs.getString(KEY_MATERIAL_TOP_ACTIONS, null)
+        )
+        _materialHiddenTopActions.value = chromahub.rhythm.app.shared.presentation.screens.player.MaterialPlayerControlsPolicy.resolveInitialHiddenCenterActions(
+            rawHidden = prefs.getString(KEY_MATERIAL_HIDDEN_TOP_ACTIONS, null),
+            rawOrder = prefs.getString(KEY_MATERIAL_TOP_ACTIONS, null)
+        )
+        _materialMoveControlsUp.value = prefs.getBoolean(KEY_MATERIAL_MOVE_CONTROLS_UP, false)
+        _materialAutoHideLyricsControls.value = prefs.getBoolean(
+            KEY_MATERIAL_AUTO_HIDE_LYRICS_CONTROLS,
+            true
+        )
+        _materialAmbientBackdropEnabled.value = prefs.getBoolean(
+            KEY_MATERIAL_AMBIENT_BACKDROP_ENABLED,
+            true
+        )
+        _gesturePlayerSwipeDismiss.value = prefs.getBoolean(KEY_GESTURE_PLAYER_SWIPE_DISMISS, true)
+        _gesturePlayerSwipeUpQueue.value = prefs.getBoolean(KEY_GESTURE_PLAYER_SWIPE_UP_QUEUE, true)
         _playerGlassIntensity.value = prefs.getFloat(KEY_PLAYER_GLASS_INTENSITY, 1.0f)
         _playerLyricsTextSize.value = prefs.getFloat(KEY_PLAYER_LYRICS_TEXT_SIZE, 1.0f)
-        _playerLyricsAlignment.value = prefs.getString(KEY_PLAYER_LYRICS_ALIGNMENT, "CENTER") ?: "CENTER"
+        _playerLyricsAlignment.value = prefs.getString(KEY_PLAYER_LYRICS_ALIGNMENT, "AUTO") ?: "AUTO"
+        _lyricsWordDisplayStyle.value = chromahub.rhythm.app.util.WordByWordDisplayStyle.fromKey(
+            prefs.getString(KEY_LYRICS_WORD_DISPLAY_STYLE, null)
+        ).key
         _playerShowArtBelowLyrics.value = prefs.getBoolean(KEY_PLAYER_SHOW_ART_BELOW_LYRICS, true)
-        _playerShowSeekButtons.value = prefs.getBoolean(KEY_PLAYER_SHOW_SEEK_BUTTONS, true)
+        _playerShowSeekButtons.value = prefs.getBoolean(KEY_PLAYER_SHOW_SEEK_BUTTONS, false)
+        _playerSeekIntervalSeconds.value = chromahub.rhythm.app.shared.presentation.screens.player.SeekIntervalPolicy.sanitizeIntervalSeconds(
+            prefs.getInt(KEY_PLAYER_SEEK_INTERVAL_SECONDS, chromahub.rhythm.app.shared.presentation.screens.player.SeekIntervalPolicy.DEFAULT_INTERVAL_SECONDS)
+        )
         _playerTextAlignment.value = prefs.getString(KEY_PLAYER_TEXT_ALIGNMENT, "CENTER") ?: "CENTER"
         _playerShowSongInfoOnArtwork.value = prefs.getBoolean(KEY_PLAYER_SHOW_SONG_INFO_ON_ARTWORK, true)
         _playerArtworkCornerRadius.value = prefs.getInt(KEY_PLAYER_ARTWORK_CORNER_RADIUS, 28)
@@ -5844,6 +6141,8 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
             val json = prefs.getString(KEY_SONG_CUSTOM_LRC_FILES, null)
             if (json != null) Gson().fromJson(json, object : TypeToken<Map<String, String>>() {}.type) else emptyMap()
         } catch (e: Exception) { emptyMap() }
+
+        uiPrefs.reload()
     }
 
     fun getSongLyricsPreference(songId: String): String? {
@@ -6271,7 +6570,9 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         if (disableAccent) _playerAccentBackgroundEnabled.value = false
     }
 
-    private val _playerAccentBackgroundEnabled = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_ACCENT_BACKGROUND_ENABLED, true))
+    private val _playerAccentBackgroundEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_PLAYER_ACCENT_BACKGROUND_ENABLED, !_playerAmbientBackdropEnabled.value)
+    )
     val playerAccentBackgroundEnabled: StateFlow<Boolean> = _playerAccentBackgroundEnabled.asStateFlow()
     fun setPlayerAccentBackgroundEnabled(enabled: Boolean) {
         val disableAmbient = enabled && _playerAmbientBackdropEnabled.value
@@ -6282,6 +6583,13 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _playerAccentBackgroundEnabled.value = enabled
         // Ambient and accent backgrounds are mutually exclusive — enabling one disables the other.
         if (disableAmbient) _playerAmbientBackdropEnabled.value = false
+    }
+
+    private val _playerArtworkColorIgnoreTheme = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_ARTWORK_COLOR_IGNORE_THEME, true))
+    val playerArtworkColorIgnoreTheme: StateFlow<Boolean> = _playerArtworkColorIgnoreTheme.asStateFlow()
+    fun setPlayerArtworkColorIgnoreTheme(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_PLAYER_ARTWORK_COLOR_IGNORE_THEME, enabled) }
+        _playerArtworkColorIgnoreTheme.value = enabled
     }
 
     private val _playerMergeControlsToBottom = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_MERGE_CONTROLS_TO_BOTTOM, true))
@@ -6354,11 +6662,23 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         prefs.edit { putFloat(KEY_PLAYER_LYRICS_TEXT_SIZE, _playerLyricsTextSize.value) }
     }
 
-    private val _playerLyricsAlignment = MutableStateFlow(prefs.getString(KEY_PLAYER_LYRICS_ALIGNMENT, "CENTER") ?: "CENTER")
+    private val _playerLyricsAlignment = MutableStateFlow(prefs.getString(KEY_PLAYER_LYRICS_ALIGNMENT, "AUTO") ?: "AUTO")
     val playerLyricsAlignment: StateFlow<String> = _playerLyricsAlignment.asStateFlow()
     fun setPlayerLyricsAlignment(value: String) {
         _playerLyricsAlignment.value = value
         prefs.edit { putString(KEY_PLAYER_LYRICS_ALIGNMENT, value) }
+    }
+
+    private val _lyricsWordDisplayStyle = MutableStateFlow(
+        chromahub.rhythm.app.util.WordByWordDisplayStyle.fromKey(
+            prefs.getString(KEY_LYRICS_WORD_DISPLAY_STYLE, null)
+        ).key
+    )
+    val lyricsWordDisplayStyle: StateFlow<String> = _lyricsWordDisplayStyle.asStateFlow()
+    fun setLyricsWordDisplayStyle(value: String) {
+        val normalized = chromahub.rhythm.app.util.WordByWordDisplayStyle.fromKey(value).key
+        _lyricsWordDisplayStyle.value = normalized
+        prefs.edit { putString(KEY_LYRICS_WORD_DISPLAY_STYLE, normalized) }
     }
 
     private val _playerShowArtBelowLyrics = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_SHOW_ART_BELOW_LYRICS, true))
@@ -6368,11 +6688,23 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         prefs.edit { putBoolean(KEY_PLAYER_SHOW_ART_BELOW_LYRICS, value) }
     }
     
-    private val _playerShowSeekButtons = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_SHOW_SEEK_BUTTONS, true))
+    private val _playerShowSeekButtons = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_SHOW_SEEK_BUTTONS, false))
     val playerShowSeekButtons: StateFlow<Boolean> = _playerShowSeekButtons.asStateFlow()
     fun setPlayerShowSeekButtons(value: Boolean) {
         _playerShowSeekButtons.value = value
         prefs.edit { putBoolean(KEY_PLAYER_SHOW_SEEK_BUTTONS, value) }
+    }
+
+    private val _playerSeekIntervalSeconds = MutableStateFlow(
+        chromahub.rhythm.app.shared.presentation.screens.player.SeekIntervalPolicy.sanitizeIntervalSeconds(
+            prefs.getInt(KEY_PLAYER_SEEK_INTERVAL_SECONDS, chromahub.rhythm.app.shared.presentation.screens.player.SeekIntervalPolicy.DEFAULT_INTERVAL_SECONDS)
+        )
+    )
+    val playerSeekIntervalSeconds: StateFlow<Int> = _playerSeekIntervalSeconds.asStateFlow()
+    fun setPlayerSeekIntervalSeconds(seconds: Int) {
+        val sanitized = chromahub.rhythm.app.shared.presentation.screens.player.SeekIntervalPolicy.sanitizeIntervalSeconds(seconds)
+        _playerSeekIntervalSeconds.value = sanitized
+        prefs.edit { putInt(KEY_PLAYER_SEEK_INTERVAL_SECONDS, sanitized) }
     }
     
     private val _playerTextAlignment = MutableStateFlow(prefs.getString(KEY_PLAYER_TEXT_ALIGNMENT, "CENTER") ?: "CENTER")
@@ -6667,6 +6999,13 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         _gesturePlayerSwipeDismiss.value = value
         prefs.edit { putBoolean(KEY_GESTURE_PLAYER_SWIPE_DISMISS, value) }
     }
+
+    private val _gesturePlayerSwipeUpQueue = MutableStateFlow(prefs.getBoolean(KEY_GESTURE_PLAYER_SWIPE_UP_QUEUE, true))
+    val gesturePlayerSwipeUpQueue: StateFlow<Boolean> = _gesturePlayerSwipeUpQueue.asStateFlow()
+    fun setGesturePlayerSwipeUpQueue(value: Boolean) {
+        _gesturePlayerSwipeUpQueue.value = value
+        prefs.edit { putBoolean(KEY_GESTURE_PLAYER_SWIPE_UP_QUEUE, value) }
+    }
     
     private val _gesturePlayerSwipeTracks = MutableStateFlow(prefs.getBoolean(KEY_GESTURE_PLAYER_SWIPE_TRACKS, true))
     val gesturePlayerSwipeTracks: StateFlow<Boolean> = _gesturePlayerSwipeTracks.asStateFlow()
@@ -6694,6 +7033,22 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     fun setGestureQueueSwipeToRemove(value: Boolean) {
         _gestureQueueSwipeToRemove.value = value
         prefs.edit { putBoolean(KEY_GESTURE_QUEUE_SWIPE_TO_REMOVE, value) }
+    }
+
+    private val _gestureSongSwipeActionEnabled = MutableStateFlow(prefs.getBoolean(KEY_GESTURE_SONG_SWIPE_ACTION_ENABLED, false))
+    val gestureSongSwipeActionEnabled: StateFlow<Boolean> = _gestureSongSwipeActionEnabled.asStateFlow()
+    fun setGestureSongSwipeActionEnabled(value: Boolean) {
+        _gestureSongSwipeActionEnabled.value = value
+        prefs.edit { putBoolean(KEY_GESTURE_SONG_SWIPE_ACTION_ENABLED, value) }
+    }
+
+    private val _gestureSongSwipeAction = MutableStateFlow(
+        SongSwipeAction.fromKey(prefs.getString(KEY_GESTURE_SONG_SWIPE_ACTION, null))
+    )
+    val gestureSongSwipeAction: StateFlow<SongSwipeAction> = _gestureSongSwipeAction.asStateFlow()
+    fun setGestureSongSwipeAction(value: SongSwipeAction) {
+        _gestureSongSwipeAction.value = value
+        prefs.edit { putString(KEY_GESTURE_SONG_SWIPE_ACTION, value.key) }
     }
 
     private val _gestureLibrarySwipeTabs = MutableStateFlow(prefs.getBoolean(KEY_GESTURE_LIBRARY_SWIPE_TABS, true))

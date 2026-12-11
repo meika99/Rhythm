@@ -23,6 +23,7 @@ import chromahub.rhythm.app.shared.presentation.components.lyrics.FullScreenLyri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,9 @@ import chromahub.rhythm.app.shared.presentation.components.Material3SettingsItem
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.ArtistChooserBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.ExtraControlBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.AddToPlaylistBottomSheet
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.LocalSongShareHandler
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SongShareRequest
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.shareSongAudioFile
 
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.PlaybackBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.QueueBottomSheet
@@ -170,12 +174,16 @@ fun PlayerScreen(
     onShuffleArtistSongs: (List<Song>) -> Unit = {},
     isStreamingMode: Boolean = false,
     swipeToDismissEnabled: Boolean = true,
-    expansionFraction: Float = 1f
+    expansionFraction: Float = 1f,
+    expansionFractionProvider: () -> Float = { expansionFraction }
 ) {
     val playerThemeId by appSettings.playerThemeId.collectAsState()
     var showFullScreenLyrics by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = showFullScreenLyrics || expansionFraction > 0.5f) {
+    val handleBackNavigation by remember(showFullScreenLyrics, expansionFractionProvider) {
+        derivedStateOf { showFullScreenLyrics || expansionFractionProvider() > 0.5f }
+    }
+    BackHandler(enabled = handleBackNavigation) {
         if (showFullScreenLyrics) {
             showFullScreenLyrics = false
         } else {
@@ -247,7 +255,7 @@ fun PlayerScreen(
         val progressValue = if (playerThemeId == "SPATIAL") 0f else progress().coerceIn(0f, 1f)
         val vmDurationMs by musicViewModel.duration.collectAsState()
         val totalTimeMs = song?.duration?.takeIf { it > 0 } ?: vmDurationMs.takeIf { it > 0 } ?: 0L
-        val currentTimeMs = (progressValue * totalTimeMs).toLong()
+        val currentTimeMs by musicViewModel.currentPositionMs.collectAsState()
         
         val currentSeconds = currentTimeMs / 1000
         val totalSeconds = totalTimeMs / 1000
@@ -270,12 +278,14 @@ fun PlayerScreen(
         var showQueueSheet by remember { mutableStateOf(false) }
         var showSongInfoSheet by remember { mutableStateOf(false) }
         var showMoreSheet by remember { mutableStateOf(false) }
+        var expressiveVisibleBottomActions by remember { mutableStateOf<Set<String>>(emptySet()) }
         var showExpressiveBottomButtonsSheet by remember { mutableStateOf(false) }
         var showDeviceOutputSheet by remember { mutableStateOf(false) }
         var showAddToPlaylistSheetInternal by remember { mutableStateOf(false) }
         var showPlaybackSpeedDialog by remember { mutableStateOf(false) }
         var showPlaybackPitchDialog by remember { mutableStateOf(false) }
         var showSleepTimerBottomSheet by remember { mutableStateOf(false) }
+        var showBookmarksSheet by remember { mutableStateOf(false) }
         var showAlbumSheet by remember { mutableStateOf(false) }
         var selectedAlbum by remember { mutableStateOf<Album?>(null) }
         var selectedSongForPlaylist by remember { mutableStateOf<Song?>(null) }
@@ -289,7 +299,6 @@ fun PlayerScreen(
         val sleepTimerActive by musicViewModel.sleepTimerActive.collectAsState()
         val sleepTimerRemainingSeconds by musicViewModel.sleepTimerRemainingSeconds.collectAsState()
         val equalizerEnabled by musicViewModel.equalizerEnabled.collectAsState()
-        val hiddenChips by appSettings.hiddenPlayerChips.collectAsState()
         val syncSpeedAndPitch by appSettings.syncSpeedAndPitch.collectAsState()
         val playerMergeControlsToBottom by appSettings.playerMergeControlsToBottom.collectAsState()
         val artistSeparatorEnabled by appSettings.artistSeparatorEnabled.collectAsState()
@@ -323,6 +332,21 @@ fun PlayerScreen(
                 Artist(id = fallbackName, name = fallbackName)
             } else {
                 null
+            }
+        }
+        val songShareHandler = LocalSongShareHandler.current
+        val openShareSheet: () -> Unit = {
+            song?.let { currentSong ->
+                val request = SongShareRequest(
+                    song = currentSong,
+                    lyrics = lyrics,
+                    currentPositionMs = currentTimeMs
+                )
+                if (songShareHandler != null) {
+                    songShareHandler(request)
+                } else {
+                    shareSongAudioFile(context, currentSong)
+                }
             }
         }
         val writePermissionLauncher = rememberLauncherForActivityResult(
@@ -377,6 +401,8 @@ fun PlayerScreen(
             onRefreshDevices()
         }
 
+        // Spatial: visible solo cuando el reproductor esta desplegado (pausa el fondo animado al replegarlo); sin recomponer en cada cuadro
+        val spatialVisible by remember(expansionFractionProvider) { derivedStateOf { expansionFractionProvider() > 0.01f } }
         if (playerThemeId == "SPATIAL") {
             SpatialPlayerScreen(
                 song = song,
@@ -395,7 +421,7 @@ fun PlayerScreen(
                 onSkipNext = onSkipNext,
                 previousArtworkUri = queue.getOrNull(queuePosition - 2)?.artworkUri,
                 nextArtworkUri = queue.getOrNull(queuePosition)?.artworkUri,
-                isVisible = expansionFraction > 0.01f,
+                isVisible = spatialVisible,
                 onToggleFavorite = onToggleFavorite,
                 onToggleShuffle = onToggleShuffle,
                 onToggleRepeat = onToggleRepeat,
@@ -444,71 +470,93 @@ fun PlayerScreen(
                     }
                 },
                 onSleepTimer = { showSleepTimerBottomSheet = true },
-                onShareFile = {
-                    song?.let { currentSong ->
-                        try {
-                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                type = "audio/*"
-                                putExtra(android.content.Intent.EXTRA_STREAM, currentSong.uri)
-                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(android.content.Intent.createChooser(shareIntent, "Share ${currentSong.title}"))
-                        } catch (_: Exception) {
-                            Toast.makeText(context, R.string.materialplayerscreen_unable_to_share_file, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
+                onShareFile = openShareSheet,
                 onBack = onBack,
                 swipeToDismissEnabled = swipeToDismissEnabled && gesturePlayerSwipeDismiss,
                 modifier = modifier
             )
         } else {
-            ExpressivePlayerScreen(
-                song = song,
-                isPlaying = isPlaying,
-                isFavorite = isFavorite,
-                progress = { progressValue },
-                currentTimeStr = currentTimeStr,
-                totalTimeStr = totalTimeStr,
-                onTotalTimeClick = { appSettings.setShowRemainingTime(!showRemainingTime) },
-                queuePosition = queuePosition,
-                queueTotal = queueTotal,
-                isShuffleEnabled = isShuffleEnabled,
-                repeatMode = repeatMode,
-                showLyricsView = showLyricsView,
-                showLyrics = showLyrics,
-                lyrics = lyrics,
-                isLoadingLyrics = isLoadingLyrics,
-                onlineOnlyLyrics = onlineOnlyLyrics,
-                onLyricsSeek = onLyricsSeek,
-                onRetryLyrics = onRetryLyrics,
-                onShowLyricsEditor = { showLyricsEditorDialog = true },
-                onPickLyricsFile = onPickLyricsFile,
-                onNavigateToLyricsSettings = {
-                    try {
-                        navController.navigate(Screen.TunerLyrics.route) {
-                            popUpTo(Screen.Player.route) {
-                                inclusive = true
-                            }
+        ExpressivePlayerScreen(
+            song = song,
+            isPlaying = isPlaying,
+            isFavorite = isFavorite,
+            progress = { progressValue },
+            currentTimeStr = currentTimeStr,
+            totalTimeStr = totalTimeStr,
+            onTotalTimeClick = { appSettings.setShowRemainingTime(!showRemainingTime) },
+            queuePosition = queuePosition,
+            queueTotal = queueTotal,
+            isShuffleEnabled = isShuffleEnabled,
+            repeatMode = repeatMode,
+            showLyricsView = showLyricsView,
+            showLyrics = showLyrics,
+            lyrics = lyrics,
+            isLoadingLyrics = isLoadingLyrics,
+            onlineOnlyLyrics = onlineOnlyLyrics,
+            onLyricsSeek = onLyricsSeek,
+            onRetryLyrics = onRetryLyrics,
+            onShowLyricsEditor = { showLyricsEditorDialog = true },
+            onPickLyricsFile = onPickLyricsFile,
+            onNavigateToLyricsSettings = {
+                try {
+                    navController.navigate(Screen.TunerLyrics.route) {
+                        popUpTo(Screen.Player.route) {
+                            inclusive = true
                         }
-                    } catch (e: Exception) {
-                        android.util.Log.e("PlayerScreen", "Failed to navigate to lyrics settings", e)
                     }
-                },
-                isMediaLoading = isMediaLoading,
-                isSeeking = isSeeking,
-                onPlayPause = onPlayPause,
-                onSeek = onSeek,
-                onSkipPrevious = onSkipPrevious,
-                onSkipNext = onSkipNext,
-                onToggleFavorite = onToggleFavorite,
-                onToggleShuffle = onToggleShuffle,
-                onToggleRepeat = onToggleRepeat,
-                onToggleLyrics = { showLyricsView = !showLyricsView },
-                onSongInfoClick = { showSongInfoSheet = true },
-                onOpenFullScreenLyrics = { showFullScreenLyrics = true },
-                onShowAlbumBottomSheet = {
-                    song?.let { currentSong ->
+                } catch (e: Exception) {
+                    android.util.Log.e("PlayerScreen", "Failed to navigate to lyrics settings", e)
+                }
+            },
+            isMediaLoading = isMediaLoading,
+            isSeeking = isSeeking,
+            onPlayPause = onPlayPause,
+            onSeek = onSeek,
+            onSkipPrevious = onSkipPrevious,
+            onSkipNext = onSkipNext,
+            onToggleFavorite = onToggleFavorite,
+            onToggleShuffle = onToggleShuffle,
+            onToggleRepeat = onToggleRepeat,
+            onToggleLyrics = { showLyricsView = !showLyricsView },
+            onSongInfoClick = { showSongInfoSheet = true },
+            onOpenFullScreenLyrics = { showFullScreenLyrics = true },
+            onShowAlbumBottomSheet = {
+                song?.let { currentSong ->
+                    val playerInStack = try {
+                        navController.getBackStackEntry(Screen.Player.route)
+                        true
+                    } catch (_: IllegalArgumentException) {
+                        false
+                    }
+                    if (playerInStack) {
+                        navController.popBackStack(Screen.Player.route, inclusive = true)
+                    }
+                    val album = resolveAlbumForSong(currentSong)
+                    if (album != null) {
+                        if (isStreamingMode) {
+                            navController.navigate("streaming_album/${android.net.Uri.encode(album.id)}?albumName=${android.net.Uri.encode(album.title)}")
+                        } else {
+                            navController.navigate(Screen.AlbumDetail.createRoute(album.id, album.title))
+                        }
+                    } else {
+                        if (isStreamingMode) {
+                            val serviceId = currentSong.id.substringBefore("::", "JELLYFIN")
+                            val streamingFallbackId = currentSong.albumId.takeIf { it.isNotBlank() }
+                                ?: "$serviceId::album::${currentSong.artist}::${currentSong.album}"
+                            navController.navigate("streaming_album/${android.net.Uri.encode(streamingFallbackId)}?albumName=${android.net.Uri.encode(currentSong.album)}")
+                        } else {
+                            val fallbackAlbumId = currentSong.albumId.takeIf { it.isNotBlank() } ?: "unknown_" + currentSong.album
+                            navController.navigate(Screen.AlbumDetail.createRoute(fallbackAlbumId, currentSong.album))
+                        }
+                    }
+                }
+            },
+            onShowArtist = {
+                song?.let { currentSong ->
+                    val artistNames = splitArtistNames(currentSong.artist)
+
+                    if (artistNames.size <= 1) {
+                        val artist = currentSongArtistForSheet ?: artists.firstOrNull { it.name.trim().equals(currentSong.artist.trim(), ignoreCase = true) } ?: Artist(id = currentSong.artist.trim(), name = currentSong.artist.trim())
                         val playerInStack = try {
                             navController.getBackStackEntry(Screen.Player.route)
                             true
@@ -518,99 +566,54 @@ fun PlayerScreen(
                         if (playerInStack) {
                             navController.popBackStack(Screen.Player.route, inclusive = true)
                         }
-                        val album = resolveAlbumForSong(currentSong)
-                        if (album != null) {
-                            if (isStreamingMode) {
-                                navController.navigate("streaming_album/${android.net.Uri.encode(album.id)}?albumName=${android.net.Uri.encode(album.title)}")
-                            } else {
-                                navController.navigate(Screen.AlbumDetail.createRoute(album.id, album.title))
-                            }
-                        } else {
-                            if (isStreamingMode) {
-                                val serviceId = currentSong.id.substringBefore("::", "JELLYFIN")
-                                val streamingFallbackId = currentSong.albumId.takeIf { it.isNotBlank() }
-                                    ?: "$serviceId::album::${currentSong.artist}::${currentSong.album}"
-                                navController.navigate("streaming_album/${android.net.Uri.encode(streamingFallbackId)}?albumName=${android.net.Uri.encode(currentSong.album)}")
-                            } else {
-                                val fallbackAlbumId = currentSong.albumId.takeIf { it.isNotBlank() } ?: "unknown_" + currentSong.album
-                                navController.navigate(Screen.AlbumDetail.createRoute(fallbackAlbumId, currentSong.album))
-                            }
+                        navController.navigate(Screen.ArtistDetail.createRoute(artist.name))
+                    } else {
+                        val resolvedCandidates = artistNames.map { name ->
+                            artists.firstOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) }
+                                ?: Artist(id = name.trim(), name = name.trim())
+                        }
+                        candidateArtists = resolvedCandidates
+                        showArtistChooserSheet = true
+                    }
+                }
+            },
+            onMoreClick = {
+                showSongInfoSheet = false
+                showMoreSheet = true
+            },
+            onDeviceClick = { showDeviceOutputSheet = true },
+            onQueueClick = { showQueueSheet = true },
+            onPlaybackSpeed = { showPlaybackSpeedDialog = true },
+            onPlaybackPitch = { showPlaybackPitchDialog = true },
+            onEqualizer = {
+                try {
+                    navController.navigate(Screen.Equalizer.route) {
+                        popUpTo(Screen.Player.route) {
+                            inclusive = true
                         }
                     }
-                },
-                onShowArtist = {
-                    song?.let { currentSong ->
-                        val artistNames = splitArtistNames(currentSong.artist)
-
-                        if (artistNames.size <= 1) {
-                            val artist = currentSongArtistForSheet ?: artists.firstOrNull { it.name.trim().equals(currentSong.artist.trim(), ignoreCase = true) } ?: Artist(id = currentSong.artist.trim(), name = currentSong.artist.trim())
-                            val playerInStack = try {
-                                navController.getBackStackEntry(Screen.Player.route)
-                                true
-                            } catch (_: IllegalArgumentException) {
-                                false
-                            }
-                            if (playerInStack) {
-                                navController.popBackStack(Screen.Player.route, inclusive = true)
-                            }
-                            navController.navigate(Screen.ArtistDetail.createRoute(artist.name))
-                        } else {
-                            val resolvedCandidates = artistNames.map { name ->
-                                artists.firstOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) }
-                                    ?: Artist(id = name.trim(), name = name.trim())
-                            }
-                            candidateArtists = resolvedCandidates
-                            showArtistChooserSheet = true
-                        }
-                    }
-                },
-                onMoreClick = {
-                    showSongInfoSheet = false
-                    showMoreSheet = true
-                },
-                onDeviceClick = { showDeviceOutputSheet = true },
-                onQueueClick = { showQueueSheet = true },
-                onPlaybackSpeed = { showPlaybackSpeedDialog = true },
-                onPlaybackPitch = { showPlaybackPitchDialog = true },
-                onEqualizer = {
-                    try {
-                        navController.navigate(Screen.Equalizer.route) {
-                            popUpTo(Screen.Player.route) {
-                                inclusive = true
-                            }
-                        }
-                    } catch (e: Exception) {
-                        android.util.Log.e("PlayerScreen", "Failed to navigate to equalizer", e)
-                    }
-                },
-                onSleepTimer = { showSleepTimerBottomSheet = true },
-                onAddToPlaylist = { showAddToPlaylistSheetInternal = true },
-                onShareFile = {
-                    song?.let { currentSong ->
-                        try {
-                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                type = "audio/*"
-                                putExtra(android.content.Intent.EXTRA_STREAM, currentSong.uri)
-                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(android.content.Intent.createChooser(shareIntent, "Share ${currentSong.title}"))
-                        } catch (_: Exception) {
-                            Toast.makeText(context, R.string.materialplayerscreen_unable_to_share_file, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
-                onEditBottomButtons = { showExpressiveBottomButtonsSheet = true },
-                onBack = onBack,
-                location = location,
-                appSettings = appSettings,
-                musicViewModel = musicViewModel,
-                isStreamingMode = isStreamingMode,
-                canvasArtwork = if (showFullScreenLyrics) null else canvasArtwork,
-                canvasLoading = if (showFullScreenLyrics) false else canvasLoading,
-                swipeToDismissEnabled = swipeToDismissEnabled && gesturePlayerSwipeDismiss,
-                expansionFraction = expansionFraction,
-                modifier = modifier
-            )
+                } catch (e: Exception) {
+                    android.util.Log.e("PlayerScreen", "Failed to navigate to equalizer", e)
+                }
+            },
+            onSleepTimer = { showSleepTimerBottomSheet = true },
+            onAddToPlaylist = { showAddToPlaylistSheetInternal = true },
+            onShareFile = openShareSheet,
+            onEditBottomButtons = { showExpressiveBottomButtonsSheet = true },
+            onShowBookmarks = { showBookmarksSheet = true },
+            onVisibleBottomButtonsChange = { expressiveVisibleBottomActions = it },
+            onBack = onBack,
+            location = location,
+            appSettings = appSettings,
+            musicViewModel = musicViewModel,
+            isStreamingMode = isStreamingMode,
+            canvasArtwork = if (showFullScreenLyrics) null else canvasArtwork,
+            canvasLoading = if (showFullScreenLyrics) false else canvasLoading,
+            swipeToDismissEnabled = swipeToDismissEnabled && gesturePlayerSwipeDismiss,
+            expansionFraction = expansionFraction,
+            expansionFractionProvider = expansionFractionProvider,
+            modifier = modifier
+        )
         }
 
         if (showDeviceOutputSheet) {
@@ -762,7 +765,7 @@ fun PlayerScreen(
             ExtraControlBottomSheet(
                 onDismiss = { showMoreSheet = false },
                 sheetState = moreSheetState,
-                hiddenChips = hiddenChips,
+                visibleChips = expressiveVisibleBottomActions,
                 equalizerEnabled = equalizerEnabled,
                 sleepTimerActive = sleepTimerActive,
                 sleepTimerRemainingSeconds = sleepTimerRemainingSeconds,
@@ -833,20 +836,8 @@ fun PlayerScreen(
                     }
                 },
                 onSongInfo = { showSongInfoSheet = true },
-                onShareFile = {
-                    song?.let { currentSong ->
-                        try {
-                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                type = "audio/*"
-                                putExtra(android.content.Intent.EXTRA_STREAM, currentSong.uri)
-                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(android.content.Intent.createChooser(shareIntent, "Share ${currentSong.title}"))
-                        } catch (_: Exception) {
-                            Toast.makeText(context, R.string.materialplayerscreen_unable_to_share_file, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
+                onBookmarks = { showBookmarksSheet = true },
+                onShareFile = openShareSheet,
                 haptic = haptic,
                 isExtraSmallWidth = false,
                 isCompactWidth = false
@@ -910,6 +901,17 @@ fun PlayerScreen(
             )
         }
 
+        if (showBookmarksSheet) {
+            chromahub.rhythm.app.shared.presentation.components.bottomsheets.AudioBookmarksBottomSheet(
+                song = song,
+                currentPositionMs = currentTimeMs,
+                musicViewModel = musicViewModel,
+                onSeekTo = { posMs -> onLyricsSeek?.invoke(posMs) ?: musicViewModel.seekTo(posMs) },
+                onDismiss = { showBookmarksSheet = false },
+                haptic = haptic
+            )
+        }
+
 
 
         if (showArtistChooserSheet) {
@@ -946,15 +948,11 @@ fun PlayerScreen(
             onSeek = onSeek,
             onLyricsSeek = onLyricsSeek,
             onBack = onBack,
-            onLocationClick = onLocationClick,
             onQueueClick = onQueueClick,
             locations = locations,
             onLocationSelect = onLocationSelect,
             volume = volume,
-            isMuted = isMuted,
             onVolumeChange = onVolumeChange,
-            onToggleMute = onToggleMute,
-            onMaxVolume = onMaxVolume,
             onRefreshDevices = onRefreshDevices,
             onStopDeviceMonitoring = onStopDeviceMonitoring,
             onToggleShuffle = onToggleShuffle,
@@ -969,33 +967,22 @@ fun PlayerScreen(
             lyrics = lyrics,
             isLoadingLyrics = isLoadingLyrics,
             onRetryLyrics = onRetryLyrics,
-            onEditLyrics = onEditLyrics,
-            onPickLyricsFile = onPickLyricsFile,
-            onSaveLyrics = onSaveLyrics,
             playlists = playlists,
             queue = queue,
             onSongClick = onSongClick,
             onSongClickAtIndex = onSongClickAtIndex,
             onRemoveFromQueueAtIndex = onRemoveFromQueueAtIndex,
             onMoveQueueItem = onMoveQueueItem,
-            onAddSongsToQueue = onAddSongsToQueue,
             onNavigateToLibrary = onNavigateToLibrary,
             showAddToPlaylistSheet = showAddToPlaylistSheet,
             onAddToPlaylistSheetDismiss = onAddToPlaylistSheetDismiss,
             onAddSongToPlaylist = onAddSongToPlaylist,
-            onCreatePlaylist = onCreatePlaylist,
             onShowCreatePlaylistDialog = onShowCreatePlaylistDialog,
             onClearQueue = onClearQueue,
             isMediaLoading = isMediaLoading,
             isSeeking = isSeeking,
-            onShowAlbumBottomSheet = onShowAlbumBottomSheet,
-            songs = songs,
             albums = albums,
             artists = artists,
-            onPlayAlbumSongs = onPlayAlbumSongs,
-            onShuffleAlbumSongs = onShuffleAlbumSongs,
-            onPlayArtistSongs = onPlayArtistSongs,
-            onShuffleArtistSongs = onShuffleArtistSongs,
             appSettings = appSettings,
             musicViewModel = musicViewModel,
             navController = navController,
@@ -1004,7 +991,7 @@ fun PlayerScreen(
             canvasArtwork = if (showFullScreenLyrics) null else canvasArtwork,
             canvasLoading = if (showFullScreenLyrics) false else canvasLoading,
             swipeToDismissEnabled = swipeToDismissEnabled,
-            expansionFraction = expansionFraction,
+            expansionFractionProvider = expansionFractionProvider,
             modifier = modifier
         )
     }
@@ -1018,12 +1005,13 @@ fun PlayerScreen(
         val progressValue = progress().coerceIn(0f, 1f)
         val vmDurationMs by musicViewModel.duration.collectAsState()
         val totalTimeMs = song?.duration?.takeIf { it > 0 } ?: vmDurationMs.takeIf { it > 0 } ?: 0L
-        val currentTimeMs = (progressValue * totalTimeMs).toLong()
+        val currentTimeMs by musicViewModel.currentPositionMs.collectAsState()
 
         FullScreenLyricsView(
             song = song,
             isPlaying = isPlaying,
             currentTimeMs = currentTimeMs,
+            positionProvider = { musicViewModel.currentPositionSnapshot() },
             lyrics = lyrics,
             isLoadingLyrics = isLoadingLyrics,
             onPlayPause = onPlayPause,

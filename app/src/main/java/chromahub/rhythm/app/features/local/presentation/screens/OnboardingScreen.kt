@@ -98,8 +98,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import chromahub.rhythm.app.features.streaming.presentation.components.StreamingProviderCredentialFields
  
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -141,6 +140,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.widget.Toast
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import chromahub.rhythm.app.infrastructure.widget.glance.RhythmWidgetReceiver
 import android.provider.DocumentsContract
 import android.util.Log
 import java.io.File
@@ -153,9 +155,14 @@ import chromahub.rhythm.app.shared.data.model.ArtistViewType
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.shared.data.model.MediaScanMode
 import chromahub.rhythm.app.shared.presentation.components.common.DataProcessingLoader
+import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveMorphingBackdrop
 import chromahub.rhythm.app.shared.presentation.components.common.InitializationLoader
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveButtonGroup
 import chromahub.rhythm.app.shared.presentation.components.common.M3LinearLoader
+import chromahub.rhythm.app.shared.presentation.components.common.RhythmButtonSize
+import chromahub.rhythm.app.shared.presentation.components.common.RhythmButtonType
+import chromahub.rhythm.app.shared.presentation.components.common.RhythmButtonWeighted
+import chromahub.rhythm.app.shared.presentation.components.common.RhythmGroupedButton
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsItem
 import chromahub.rhythm.app.shared.presentation.components.SettingsBadgePalette
 import chromahub.rhythm.app.shared.presentation.components.SettingsPalettes
@@ -168,15 +175,29 @@ import chromahub.rhythm.app.shared.data.model.AutoEQProfile
 import chromahub.rhythm.app.shared.data.model.ArtistArtworkSource
 import chromahub.rhythm.app.features.local.presentation.screens.onboarding.OnboardingStep
 import chromahub.rhythm.app.features.local.presentation.screens.onboarding.PermissionScreenState
+import chromahub.rhythm.app.features.local.presentation.screens.onboarding.ListeningOutput
+import chromahub.rhythm.app.features.local.presentation.screens.onboarding.TourAnswers
+import chromahub.rhythm.app.features.local.presentation.screens.onboarding.TourPath
+import chromahub.rhythm.app.features.local.presentation.screens.onboarding.TourPlanBuilder
+import chromahub.rhythm.app.features.local.presentation.screens.onboarding.triStateToString
 import chromahub.rhythm.app.shared.presentation.viewmodel.AppUpdaterViewModel
 import chromahub.rhythm.app.shared.presentation.viewmodel.rememberAppUpdaterViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberStreamingMusicViewModel
 import chromahub.rhythm.app.shared.presentation.viewmodel.AppVersion
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
 import chromahub.rhythm.app.features.streaming.presentation.viewmodel.StreamingMusicViewModel
+import chromahub.rhythm.app.features.streaming.presentation.components.LocalNetworkPermissionController
+import chromahub.rhythm.app.features.streaming.presentation.components.StreamingConnectionErrorDetails
 import chromahub.rhythm.app.features.streaming.presentation.components.bottomsheets.NearbyServerDiscoverySheet
 import chromahub.rhythm.app.features.streaming.presentation.components.bottomsheets.NearbyServerScanner
+import chromahub.rhythm.app.features.streaming.presentation.components.rememberLocalNetworkPermissionController
+import chromahub.rhythm.app.infrastructure.network.LocalNetworkAccessPolicy
 import chromahub.rhythm.app.shared.presentation.components.common.RhythmWavyProgressLoader
 import chromahub.rhythm.app.shared.presentation.screens.settings.TunerAnimatedSwitch
+import chromahub.rhythm.app.shared.presentation.screens.settings.LyricsSourceDialog
+import chromahub.rhythm.app.shared.presentation.screens.settings.UpdateChannelDialog
+import chromahub.rhythm.app.shared.presentation.screens.settings.DefaultScreenDialog
 import chromahub.rhythm.app.ui.theme.ColorSchemeOption
 import chromahub.rhythm.app.ui.theme.getPresetColorSchemeOptions
 import chromahub.rhythm.app.shared.presentation.screens.settings.ColorSchemePaletteRow
@@ -227,6 +248,7 @@ import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import chromahub.rhythm.app.shared.presentation.components.common.rememberExpressiveShapeFor
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveShapeTarget
@@ -242,16 +264,19 @@ fun OnboardingScreen(
     currentStep: OnboardingStep,
     onNextStep: () -> Unit,
     onPrevStep: () -> Unit,
-    onContinueFullTour: () -> Unit,
-    onSkipFullTour: () -> Unit,
+    onSelectTourPath: (TourPath) -> Unit,
     onRequestAgain: () -> Unit,
     permissionScreenState: PermissionScreenState,
     isParentLoading: Boolean,
     themeViewModel: ThemeViewModel,
     appSettings: AppSettings,
     musicViewModel: MusicViewModel,
+    tourPath: TourPath,
+    tourSteps: List<OnboardingStep>,
+    tourAnswers: TourAnswers,
+    chosenTourPath: TourPath? = null,
     updaterViewModel: AppUpdaterViewModel = rememberAppUpdaterViewModel(),
-    streamingViewModel: StreamingMusicViewModel = viewModel(),
+    streamingViewModel: StreamingMusicViewModel = rememberStreamingMusicViewModel(),
     onFinish: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -272,51 +297,100 @@ fun OnboardingScreen(
     val horizontalPadding = if (isTablet) 40.dp else 20.dp
     val cardPadding = if (isTablet) 32.dp else 20.dp
 
-    val appMode by appSettings.appMode.collectAsState()
     val sessions by streamingViewModel.serviceSessions.collectAsState()
     val streamingService by appSettings.streamingService.collectAsState()
-    val isStreamingServiceConnected = remember(sessions, streamingService) {
-        sessions[streamingService]?.isConnected == true
+    val selectedStreamingProvider = remember(streamingService) {
+        streamingService.ifBlank { "SUBSONIC" }
     }
+    val currentStreamingSession = sessions[selectedStreamingProvider]
+        ?: streamingViewModel.getServiceSession(selectedStreamingProvider)
+    val isStreamingServiceConnected = currentStreamingSession.isConnected
+    val isStreamingLoading by streamingViewModel.isLoading.collectAsState()
+    val streamingError by streamingViewModel.error.collectAsState()
+    val requiresLocalNetworkPermission by streamingViewModel.requiresLocalNetworkPermission.collectAsState()
+    val streamingLocalNetworkController = rememberLocalNetworkPermissionController(
+        onPermissionGrantedOnResume = { streamingViewModel.clearLocalNetworkPermissionError() }
+    )
+    val requiresStreamingServerUrl = remember(selectedStreamingProvider) {
+        selectedStreamingProvider == "SUBSONIC" || selectedStreamingProvider == "JELLYFIN"
+    }
+    var streamingServerUrl by rememberSaveable(selectedStreamingProvider) {
+        mutableStateOf(currentStreamingSession.serverUrl)
+    }
+    var streamingUsername by rememberSaveable(selectedStreamingProvider) {
+        mutableStateOf(currentStreamingSession.username)
+    }
+    val streamingPasswordState = rememberSaveable(selectedStreamingProvider, saver = TextFieldState.Saver) {
+        TextFieldState("")
+    }
+    val canSubmitStreaming = streamingUsername.isNotBlank() &&
+        streamingPasswordState.text.isNotBlank() &&
+        (!requiresStreamingServerUrl || streamingServerUrl.isNotBlank())
+    var advanceAfterStreamingConnect by remember { mutableStateOf(false) }
+    var sawConnectingWhilePending by remember { mutableStateOf(false) }
+
+    val handleStreamingConnect: () -> Unit = {
+        streamingLocalNetworkController.connectWithPermissionCheck(
+            serverUrl = streamingServerUrl,
+            onDenied = {
+                advanceAfterStreamingConnect = false
+                sawConnectingWhilePending = false
+                streamingViewModel.reportLocalNetworkPermissionRequired()
+            },
+            onConnect = {
+                advanceAfterStreamingConnect = true
+                sawConnectingWhilePending = isStreamingLoading
+                appSettings.setStreamingService(selectedStreamingProvider)
+                streamingViewModel.connectService(
+                    serviceId = selectedStreamingProvider,
+                    serverUrl = streamingServerUrl,
+                    username = streamingUsername,
+                    password = streamingPasswordState.text.toString()
+                )
+            }
+        )
+    }
+
+    LaunchedEffect(currentStep, isStreamingServiceConnected, isStreamingLoading) {
+        if (currentStep != OnboardingStep.STREAMING_SETUP) {
+            advanceAfterStreamingConnect = false
+            sawConnectingWhilePending = false
+            return@LaunchedEffect
+        }
+        if (advanceAfterStreamingConnect && isStreamingLoading) {
+            sawConnectingWhilePending = true
+        } else if (advanceAfterStreamingConnect && isStreamingServiceConnected && !isStreamingLoading) {
+            advanceAfterStreamingConnect = false
+            sawConnectingWhilePending = false
+            onNextStep()
+        } else if (advanceAfterStreamingConnect && sawConnectingWhilePending && !isStreamingLoading) {
+            advanceAfterStreamingConnect = false
+            sawConnectingWhilePending = false
+        }
+    }
+
+    val nextButtonConfig = rememberOnboardingNextButtonConfig(
+        currentStep = currentStep,
+        permissionScreenState = permissionScreenState,
+        isParentLoading = isParentLoading,
+        isStreamingServiceConnected = isStreamingServiceConnected,
+        isStreamingLoading = isStreamingLoading,
+        canSubmitStreaming = canSubmitStreaming,
+        chosenTourPath = chosenTourPath,
+        onNextStep = onNextStep,
+        onRequestAgain = onRequestAgain,
+        onStreamingConnect = handleStreamingConnect,
+        onFinishStep = onFinish
+    )
     
-    val visibleSteps = remember(appMode) {
-        val list = mutableListOf<OnboardingStep>()
-        list.add(OnboardingStep.APP_MODE_CHOICE)
-        if (appMode == "STREAMING") {
-            list.add(OnboardingStep.STREAMING_SERVICE_CHOICE)
-            list.add(OnboardingStep.STREAMING_SETUP)
-        } else {
-            list.add(OnboardingStep.PERMISSIONS)
-            list.add(OnboardingStep.MEDIA_SCAN)
-        }
-        list.add(OnboardingStep.FULL_TOUR_PROMPT)
-        list.add(OnboardingStep.RHYTHM_GUARD)
-        list.add(OnboardingStep.AUDIO_PLAYBACK)
-        list.add(OnboardingStep.THEMING)
-        list.add(OnboardingStep.PLAYER_THEME_CHOICE)
-        list.add(OnboardingStep.GESTURES)
-        if (appMode != "STREAMING") {
-            list.add(OnboardingStep.LIBRARY_SETUP)
-        }
-        list.add(OnboardingStep.WIDGETS)
-        list.add(OnboardingStep.INTEGRATIONS)
-        list.add(OnboardingStep.UPDATER)
-        if (appMode != "STREAMING") {
-            list.add(OnboardingStep.BACKUP_RESTORE)
-        }
-        list.add(OnboardingStep.RHYTHM_STATS)
-        list.add(OnboardingStep.SETUP_FINISHED)
-        list.add(OnboardingStep.COMPLETE)
-        list
-    }
+    // The plan is owned by the tour host so navigation and the pager can never disagree.
+    val visibleSteps = remember(tourSteps) { tourSteps }
 
     val stepIndex = remember(currentStep, visibleSteps) {
         val index = visibleSteps.indexOf(currentStep)
         if (index >= 0) index else {
-            when (currentStep) {
-                OnboardingStep.NOTIFICATIONS -> visibleSteps.indexOf(OnboardingStep.UPDATER)
-                else -> 0
-            }.coerceAtLeast(0)
+            val resolved = TourPlanBuilder.resolveStep(visibleSteps, currentStep)
+            visibleSteps.indexOf(resolved).coerceAtLeast(0)
         }
     }
 
@@ -325,8 +399,15 @@ fun OnboardingScreen(
     // Create pager state
     val pagerState = rememberPagerState(
         initialPage = stepIndex,
-        pageCount = { totalSteps }
+        pageCount = { totalSteps.coerceAtLeast(1) }
     )
+
+    // If the plan shrinks (path change, profile answer) the current page may no longer exist.
+    LaunchedEffect(totalSteps) {
+        if (totalSteps > 0 && pagerState.currentPage > totalSteps - 1) {
+            pagerState.scrollToPage(stepIndex.coerceIn(0, totalSteps - 1))
+        }
+    }
 
     // Sync pager with step changes
     LaunchedEffect(stepIndex) {
@@ -342,7 +423,10 @@ fun OnboardingScreen(
     }
 
     // Sync step with pager changes.
-    LaunchedEffect(pagerState.currentPage) {
+    // Only react once the pager has settled: when the plan shrinks the page index is corrected
+    // programmatically, and treating that correction as a user swipe would skip a page.
+    LaunchedEffect(pagerState.currentPage, pagerState.isScrollInProgress) {
+        if (pagerState.isScrollInProgress) return@LaunchedEffect
         if (currentStep == OnboardingStep.WELCOME) return@LaunchedEffect
         val newStep = visibleSteps.getOrNull(pagerState.currentPage) ?: OnboardingStep.COMPLETE
         if (newStep != currentStep && pagerState.currentPage < stepIndex) {
@@ -357,7 +441,13 @@ fun OnboardingScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        RotatingBackgroundCookies(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.05f))
+        if (isTablet && currentStep != OnboardingStep.WELCOME) {
+            ExpressiveMorphingBackdrop(
+                step = stepIndex,
+                primaryTint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.055f),
+                secondaryTint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.04f)
+            )
+        }
 
         if (currentStep == OnboardingStep.WELCOME) {
             EnhancedWelcomeContent(
@@ -402,11 +492,7 @@ fun OnboardingScreen(
                     ) {
                 HorizontalPager(
                     state = pagerState,
-                    userScrollEnabled = when {
-                        currentStep != OnboardingStep.PERMISSIONS && currentStep != OnboardingStep.GESTURES && currentStep != OnboardingStep.STREAMING_SETUP -> true
-                        permissionScreenState == PermissionScreenState.PermissionsGranted -> true
-                        else -> true // Allow scrolling to let user review info before granting
-                    },
+                    userScrollEnabled = false,
                     modifier = Modifier.fillMaxSize(),
                     key = { page -> page } // Add key to preserve page state
                 ) { page ->
@@ -432,53 +518,13 @@ fun OnboardingScreen(
 
                         val tabletNextButton: @Composable () -> Unit = {
                             OnboardingNextButton(
-                                onClick = {
-                                    when (currentStep) {
-                                        OnboardingStep.PERMISSIONS -> {
-                                            when (permissionScreenState) {
-                                                PermissionScreenState.RedirectToSettings -> {
-                                                    val intent = android.content.Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                                    intent.data = android.net.Uri.fromParts("package", context.packageName, null)
-                                                    context.startActivity(intent)
-                                                    onRequestAgain()
-                                                }
-                                                PermissionScreenState.PermissionsGranted -> onNextStep()
-                                                PermissionScreenState.Loading -> {}
-                                                else -> onNextStep()
-                                            }
-                                        }
-                                        OnboardingStep.SETUP_FINISHED -> {
-                                            onFinish()
-                                            onNextStep()
-                                        }
-                                        else -> onNextStep()
-                                    }
-                                },
-                                enabled = when (currentStep) {
-                                    OnboardingStep.PERMISSIONS -> !isParentLoading && permissionScreenState != PermissionScreenState.Loading
-                                    OnboardingStep.STREAMING_SETUP -> isStreamingServiceConnected
-                                    else -> true
-                                },
-                                isLoading = currentStep == OnboardingStep.PERMISSIONS && isParentLoading,
-                                text = when {
-                                    currentStep == OnboardingStep.SETUP_FINISHED -> context.getString(R.string.onboarding_lets_go)
-                                    currentStep == OnboardingStep.PERMISSIONS -> when (permissionScreenState) {
-                                        PermissionScreenState.PermissionsGranted -> context.getString(R.string.onboarding_continue)
-                                        PermissionScreenState.RedirectToSettings -> context.getString(R.string.onboarding_open_settings)
-                                        else -> context.getString(R.string.onboarding_grant_access)
-                                    }
-                                    else -> context.getString(R.string.onboarding_next)
-                                },
-                                icon = when {
-                                    currentStep == OnboardingStep.SETUP_FINISHED -> RhythmIcons.Check
-                                    currentStep == OnboardingStep.PERMISSIONS -> when (permissionScreenState) {
-                                        PermissionScreenState.PermissionsGranted -> RhythmIcons.Forward
-                                        PermissionScreenState.RedirectToSettings -> RhythmIcons.Security
-                                        else -> RhythmIcons.Security
-                                    }
-                                    else -> RhythmIcons.Forward
-                                },
-                                isError = currentStep == OnboardingStep.PERMISSIONS && permissionScreenState == PermissionScreenState.RedirectToSettings,
+                                onClick = nextButtonConfig.onClick,
+                                enabled = nextButtonConfig.enabled,
+                                isLoading = nextButtonConfig.isLoading,
+                                loadingText = nextButtonConfig.loadingText,
+                                text = nextButtonConfig.text,
+                                icon = nextButtonConfig.icon,
+                                isError = nextButtonConfig.isError,
                                 isFirst = true,
                                 isLast = true,
                                 height = 48.dp,
@@ -510,7 +556,21 @@ fun OnboardingScreen(
                                 OnboardingStep.STREAMING_SETUP -> {
                                     EnhancedStreamingSetupContent(
                                         appSettings = appSettings,
-                                        streamingViewModel = streamingViewModel,
+                                        selectedProvider = selectedStreamingProvider,
+                                        requiresServerUrl = requiresStreamingServerUrl,
+                                        serverUrl = streamingServerUrl,
+                                        onServerUrlChange = { streamingServerUrl = it },
+                                        username = streamingUsername,
+                                        onUsernameChange = { streamingUsername = it },
+                                        passwordState = streamingPasswordState,
+                                        isConnected = isStreamingServiceConnected,
+                                        isLoading = isStreamingLoading,
+                                        error = streamingError,
+                                        requiresLocalNetworkPermission = requiresLocalNetworkPermission,
+                                        localNetworkController = streamingLocalNetworkController,
+                                        onDisconnect = {
+                                            streamingViewModel.disconnectService(selectedStreamingProvider)
+                                        },
                                         onSkip = onNextStep,
                                         isTablet = isTablet,
                                         backButton = tabletBackButton,
@@ -553,12 +613,41 @@ fun OnboardingScreen(
                                         nextButton = tabletNextButton
                                     )
                                 }
+                                OnboardingStep.PROFILE -> {
+                                    EnhancedProfileContent(
+                                        answers = tourAnswers,
+                                        appSettings = appSettings,
+                                        onOutputChange = { output ->
+                                            appSettings.setOnboardingProfileOutput(output.name)
+                                        },
+                                        onLyricsChange = { value ->
+                                            appSettings.setOnboardingProfileLyrics(
+                                                triStateToString(value)
+                                            )
+                                            value?.let { appSettings.setShowLyrics(it) }
+                                        },
+                                        onWidgetsChange = { value ->
+                                            appSettings.setOnboardingProfileWidgets(
+                                                triStateToString(value)
+                                            )
+                                        },
+                                        onBackupChange = { value ->
+                                            appSettings.setOnboardingProfileBackup(
+                                                triStateToString(value)
+                                            )
+                                        },
+                                        isTablet = isTablet,
+                                        backButton = tabletBackButton,
+                                        nextButton = tabletNextButton
+                                    )
+                                }
                                 OnboardingStep.AUDIO_PLAYBACK -> {
                                     EnhancedAudioPlaybackContent(
                                         onNextStep = onNextStep,
                                         appSettings = appSettings,
                                         onOpenAutoEQSelector = { showAutoEQSelector = true },
                                         isTablet = isTablet,
+                                        compact = tourPath != TourPath.COMPLETE,
                                         backButton = tabletBackButton,
                                         nextButton = tabletNextButton
                                     )
@@ -570,6 +659,9 @@ fun OnboardingScreen(
                                         themeViewModel = themeViewModel,
                                         appSettings = appSettings,
                                         isTablet = isTablet,
+                                        includePlayerStyleQuickPick = !visibleSteps.contains(
+                                            OnboardingStep.PLAYER_THEME_CHOICE
+                                        ),
                                         backButton = tabletBackButton,
                                         nextButton = tabletNextButton
                                     )
@@ -654,15 +746,17 @@ fun OnboardingScreen(
                             }
                             OnboardingStep.FULL_TOUR_PROMPT -> {
                                 EnhancedFullTourPromptContent(
-                                    onContinueFullTour = onContinueFullTour,
-                                    onSkipFullTour = onSkipFullTour,
+                                    selectedPath = chosenTourPath,
+                                    onSelectPath = onSelectTourPath,
                                     isTablet = isTablet,
-                                    backButton = tabletBackButton
+                                    backButton = tabletBackButton,
+                                    nextButton = tabletNextButton
                                 )
                             }
                             OnboardingStep.SETUP_FINISHED -> {
                                 EnhancedSetupFinishedContent(
                                     onFinish = onFinish,
+                                    appSettings = appSettings,
                                     isTablet = isTablet,
                                     backButton = tabletBackButton,
                                     nextButton = tabletNextButton
@@ -678,7 +772,7 @@ fun OnboardingScreen(
                             }
                         }
 
-                        if (isTablet && page > 0 && step != OnboardingStep.WELCOME && step != OnboardingStep.FULL_TOUR_PROMPT) {
+                        if (isTablet && page > 0 && step != OnboardingStep.WELCOME) {
                             OnboardingStepHeader(
                                 showBack = true,
                                 onBack = onPrevStep,
@@ -696,7 +790,7 @@ fun OnboardingScreen(
     }
     }
     
-        if (currentStep != OnboardingStep.WELCOME && currentStep != OnboardingStep.FULL_TOUR_PROMPT && !isTablet) {
+        if (currentStep != OnboardingStep.WELCOME && !isTablet) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -724,7 +818,7 @@ fun OnboardingScreen(
 
         // Bottom navigation bar
         AnimatedVisibility(
-            visible = currentStep != OnboardingStep.WELCOME && currentStep != OnboardingStep.FULL_TOUR_PROMPT && !isTablet,
+            visible = currentStep != OnboardingStep.WELCOME && !isTablet,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { it })
@@ -782,53 +876,18 @@ fun OnboardingScreen(
                     }
 
                     OnboardingNextButton(
-                        onClick = {
-                            when (currentStep) {
-                                OnboardingStep.PERMISSIONS -> {
-                                    when (permissionScreenState) {
-                                        PermissionScreenState.RedirectToSettings -> {
-                                            val intent = android.content.Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                            intent.data = android.net.Uri.fromParts("package", context.packageName, null)
-                                            context.startActivity(intent)
-                                            onRequestAgain()
-                                        }
-                                        PermissionScreenState.PermissionsGranted -> onNextStep()
-                                        PermissionScreenState.Loading -> {}
-                                        else -> onNextStep()
-                                    }
-                                }
-                                else -> onNextStep()
-                            }
-                        },
-                        enabled = when (currentStep) {
-                            OnboardingStep.PERMISSIONS -> !isParentLoading && permissionScreenState != PermissionScreenState.Loading
-                            OnboardingStep.STREAMING_SETUP -> isStreamingServiceConnected
-                            else -> true
-                        },
-                        isLoading = currentStep == OnboardingStep.PERMISSIONS && isParentLoading,
-                        text = when {
-                            currentStep == OnboardingStep.SETUP_FINISHED -> context.getString(R.string.onboarding_lets_go)
-                            currentStep == OnboardingStep.PERMISSIONS -> when (permissionScreenState) {
-                                PermissionScreenState.PermissionsGranted -> context.getString(R.string.onboarding_continue)
-                                PermissionScreenState.RedirectToSettings -> context.getString(R.string.onboarding_open_settings)
-                                else -> context.getString(R.string.onboarding_grant_access)
-                            }
-                            else -> context.getString(R.string.onboarding_next)
-                        },
-                        icon = when {
-                            currentStep == OnboardingStep.SETUP_FINISHED -> RhythmIcons.Check
-                            currentStep == OnboardingStep.PERMISSIONS -> when (permissionScreenState) {
-                                PermissionScreenState.PermissionsGranted -> RhythmIcons.Forward
-                                PermissionScreenState.RedirectToSettings -> RhythmIcons.Security
-                                else -> RhythmIcons.Security
-                            }
-                            else -> RhythmIcons.Forward
-                        },
-                        isError = currentStep == OnboardingStep.PERMISSIONS && permissionScreenState == PermissionScreenState.RedirectToSettings,
+                        onClick = nextButtonConfig.onClick,
+                        enabled = nextButtonConfig.enabled,
+                        isLoading = nextButtonConfig.isLoading,
+                        loadingText = nextButtonConfig.loadingText,
+                        text = nextButtonConfig.text,
+                        icon = nextButtonConfig.icon,
+                        isError = nextButtonConfig.isError,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .height(48.dp)
                     )
+
                 }
             }
         }
@@ -986,6 +1045,123 @@ fun OnboardingBackButton(
     }
 }
 
+private data class OnboardingNextButtonConfig(
+    val onClick: () -> Unit,
+    val enabled: Boolean,
+    val isLoading: Boolean,
+    val loadingText: String,
+    val text: String,
+    val icon: MaterialSymbolIcon,
+    val isError: Boolean
+)
+
+@Composable
+private fun rememberOnboardingNextButtonConfig(
+    currentStep: OnboardingStep,
+    permissionScreenState: PermissionScreenState,
+    isParentLoading: Boolean,
+    isStreamingServiceConnected: Boolean,
+    isStreamingLoading: Boolean,
+    canSubmitStreaming: Boolean,
+    chosenTourPath: TourPath?,
+    onNextStep: () -> Unit,
+    onRequestAgain: () -> Unit,
+    onStreamingConnect: () -> Unit,
+    onFinishStep: () -> Unit
+): OnboardingNextButtonConfig {
+    val context = LocalContext.current
+    val onClick: () -> Unit = when (currentStep) {
+        OnboardingStep.PERMISSIONS -> {
+            {
+                when (permissionScreenState) {
+                    PermissionScreenState.RedirectToSettings -> {
+                        val intent = android.content.Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        intent.data = android.net.Uri.fromParts("package", context.packageName, null)
+                        context.startActivity(intent)
+                        onRequestAgain()
+                    }
+                    PermissionScreenState.PermissionsGranted -> onNextStep()
+                    PermissionScreenState.Loading -> {}
+                    else -> onNextStep()
+                }
+            }
+        }
+        OnboardingStep.STREAMING_SETUP -> {
+            {
+                if (isStreamingServiceConnected) onNextStep() else onStreamingConnect()
+            }
+        }
+        OnboardingStep.SETUP_FINISHED -> {
+            {
+                onFinishStep()
+                onNextStep()
+            }
+        }
+        else -> onNextStep
+    }
+
+    val enabled = when (currentStep) {
+        OnboardingStep.PERMISSIONS -> !isParentLoading && permissionScreenState != PermissionScreenState.Loading
+        OnboardingStep.STREAMING_SETUP -> isStreamingServiceConnected || (canSubmitStreaming && !isStreamingLoading)
+        OnboardingStep.FULL_TOUR_PROMPT -> chosenTourPath != null
+        else -> true
+    }
+
+    val isLoading = when (currentStep) {
+        OnboardingStep.PERMISSIONS -> isParentLoading
+        OnboardingStep.STREAMING_SETUP -> !isStreamingServiceConnected && isStreamingLoading
+        else -> false
+    }
+
+    val loadingText = when (currentStep) {
+        OnboardingStep.STREAMING_SETUP -> stringResource(R.string.onboardingscreen_connecting)
+        else -> stringResource(R.string.onboarding_checking)
+    }
+
+    val text = when (currentStep) {
+        OnboardingStep.SETUP_FINISHED -> stringResource(R.string.onboarding_lets_go)
+        OnboardingStep.PERMISSIONS -> when (permissionScreenState) {
+            PermissionScreenState.PermissionsGranted -> stringResource(R.string.onboarding_continue)
+            PermissionScreenState.RedirectToSettings -> stringResource(R.string.onboarding_open_settings)
+            else -> stringResource(R.string.onboarding_grant_access)
+        }
+        OnboardingStep.STREAMING_SETUP -> if (isStreamingServiceConnected) {
+            stringResource(R.string.onboarding_next)
+        } else {
+            stringResource(R.string.streaming_connect)
+        }
+        else -> stringResource(R.string.onboarding_next)
+    }
+
+    val icon = when (currentStep) {
+        OnboardingStep.SETUP_FINISHED -> RhythmIcons.Check
+        OnboardingStep.PERMISSIONS -> when (permissionScreenState) {
+            PermissionScreenState.PermissionsGranted -> RhythmIcons.Forward
+            PermissionScreenState.RedirectToSettings -> RhythmIcons.Security
+            else -> RhythmIcons.Security
+        }
+        OnboardingStep.STREAMING_SETUP -> if (isStreamingServiceConnected) {
+            RhythmIcons.Forward
+        } else {
+            MaterialSymbolIcon("login")
+        }
+        else -> RhythmIcons.Forward
+    }
+
+    val isError = currentStep == OnboardingStep.PERMISSIONS &&
+        permissionScreenState == PermissionScreenState.RedirectToSettings
+
+    return OnboardingNextButtonConfig(
+        onClick = onClick,
+        enabled = enabled,
+        isLoading = isLoading,
+        loadingText = loadingText,
+        text = text,
+        icon = icon,
+        isError = isError
+    )
+}
+
 @Composable
 fun OnboardingNextButton(
     onClick: () -> Unit,
@@ -993,6 +1169,7 @@ fun OnboardingNextButton(
     height: Dp = 48.dp,
     enabled: Boolean = true,
     isLoading: Boolean = false,
+    loadingText: String = stringResource(R.string.onboarding_checking),
     text: String = stringResource(R.string.onboarding_next),
     icon: MaterialSymbolIcon = RhythmIcons.Forward,
     isError: Boolean = false,
@@ -1056,7 +1233,7 @@ fun OnboardingNextButton(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.onboarding_checking),
+                        text = loadingText,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -1179,8 +1356,11 @@ fun EnhancedWelcomeContent(
             .background(MaterialTheme.colorScheme.primary),
         contentAlignment = Alignment.Center
     ) {
-        // Draw rotating background cookies
-        RotatingBackgroundCookies(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.08f))
+        ExpressiveMorphingBackdrop(
+            step = 0,
+            primaryTint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.08f),
+            secondaryTint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.06f)
+        )
 
         Box(
             modifier = Modifier
@@ -1379,8 +1559,8 @@ fun EnhancedPermissionContent(
         )
     }
 
-    val localNetworkPermissions = if (Build.VERSION.SDK_INT >= 37) {
-        listOf("android.permission.ACCESS_LOCAL_NETWORK")
+    val localNetworkPermissions = if (Build.VERSION.SDK_INT >= LocalNetworkAccessPolicy.LOCAL_NETWORK_MIN_SDK) {
+        listOf(LocalNetworkAccessPolicy.ACCESS_LOCAL_NETWORK_PERMISSION)
     } else {
         emptyList()
     }
@@ -1893,7 +2073,7 @@ fun EnhancedBackupRestoreContent(
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val musicViewModel: MusicViewModel = viewModel()
+    val musicViewModel: MusicViewModel = rememberMusicViewModel()
     val scrollState = rememberScrollState()
 
     // State for backup settings
@@ -2019,8 +2199,7 @@ fun EnhancedBackupRestoreContent(
                         isRestoringFromFile = true
                         HapticUtils.performHapticFeedback(context, hapticFeedback, HapticType.HEAVY)
                         val backupJson = context.contentResolver.openInputStream(uri)
-                            ?.bufferedReader()
-                            ?.use { it.readText() }
+                            ?.use { chromahub.rhythm.app.core.domain.backup.BackupArchive.readPayload(it) }
                         handleRestorePayload(backupJson)
                     } catch (e: Exception) {
                         backupStatusIsError = true
@@ -2215,8 +2394,7 @@ fun EnhancedBackupRestoreContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+                .verticalScroll(scrollState)
         ) {
             // Header with icon and title
             Column(
@@ -2619,10 +2797,20 @@ fun EnhancedAudioPlaybackContent(
     onNextStep: () -> Unit,
     appSettings: AppSettings,
     onOpenAutoEQSelector: () -> Unit = {},
+    compact: Boolean = false,
     isTablet: Boolean = false,
     backButton: @Composable (() -> Unit)? = null,
     nextButton: @Composable () -> Unit
 ) {
+    if (compact) {
+        EnhancedCompactAudioContent(
+            appSettings = appSettings,
+            onOpenAutoEQSelector = onOpenAutoEQSelector,
+            isTablet = isTablet
+        )
+        return
+    }
+
     val context = LocalContext.current
     val useSystemVolume by appSettings.useSystemVolume.collectAsState()
     val stopPlaybackOnZeroVolume by appSettings.stopPlaybackOnZeroVolume.collectAsState()
@@ -2636,6 +2824,17 @@ fun EnhancedAudioPlaybackContent(
     val isAudioOffloadActive by appSettings.isAudioOffloadActive.collectAsState()
     val autoEQProfile by appSettings.autoEQProfile.collectAsState()
     val scrollState = rememberScrollState()
+    val onboardingHaptic = LocalHapticFeedback.current
+    var showLyricsSourceDialog by remember { mutableStateOf(false) }
+
+    if (showLyricsSourceDialog) {
+        LyricsSourceDialog(
+            onDismiss = { showLyricsSourceDialog = false },
+            appSettings = appSettings,
+            context = context,
+            haptic = onboardingHaptic
+        )
+    }
 
     if (isTablet) {
         // Tablet layout: Left side - icon, title, description, tips, action buttons; Right side - toggles and dropdowns
@@ -2766,19 +2965,27 @@ fun EnhancedAudioPlaybackContent(
                     exit = shrinkVertically() + fadeOut()
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsDropdownItem(
-                            title = context.getString(R.string.onboarding_lyrics_source_title),
-                            description = context.getString(R.string.onboarding_lyrics_source_desc),
-                            selectedOption = lyricsSourcePreference.displayName,
-                            icon = MaterialSymbolIcon("cloud", filled = true),
-                            options = chromahub.rhythm.app.shared.data.model.LyricsSourcePreference.values().map { it.displayName },
-                            onOptionSelected = { displayName ->
-                                val preference = chromahub.rhythm.app.shared.data.model.LyricsSourcePreference.values()
-                                    .find { it.displayName == displayName }
-                                if (preference != null) {
-                                    appSettings.setLyricsSourcePreference(preference)
-                                }
-                            }
+                        Material3SettingsGroup(
+                            items = listOf(
+                                Material3SettingsItem(
+                                    icon = MaterialSymbolIcon("cloud", filled = true),
+                                    title = { Text(context.getString(R.string.onboarding_lyrics_source_title)) },
+                                    description = { Text(lyricsSourcePreference.displayName) },
+                                    trailingContent = {
+                                        Icon(
+                                            imageVector = MaterialSymbolIcon("chevron_right"),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        HapticUtils.performHapticFeedback(context, onboardingHaptic, HapticType.LIGHT)
+                                        showLyricsSourceDialog = true
+                                    }
+                                )
+                            ),
+                            containerColor = MaterialTheme.colorScheme.surface
                         )
 
                         Card(
@@ -2883,19 +3090,27 @@ fun EnhancedAudioPlaybackContent(
                     exit = shrinkVertically() + fadeOut()
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsDropdownItem(
-                            title = context.getString(R.string.onboarding_lyrics_source_title),
-                            description = context.getString(R.string.onboarding_lyrics_source_desc),
-                            selectedOption = lyricsSourcePreference.displayName,
-                            icon = MaterialSymbolIcon("cloud", filled = true),
-                            options = chromahub.rhythm.app.shared.data.model.LyricsSourcePreference.values().map { it.displayName },
-                            onOptionSelected = { displayName ->
-                                val preference = chromahub.rhythm.app.shared.data.model.LyricsSourcePreference.values()
-                                    .find { it.displayName == displayName }
-                                if (preference != null) {
-                                    appSettings.setLyricsSourcePreference(preference)
-                                }
-                            }
+                        Material3SettingsGroup(
+                            items = listOf(
+                                Material3SettingsItem(
+                                    icon = MaterialSymbolIcon("cloud", filled = true),
+                                    title = { Text(context.getString(R.string.onboarding_lyrics_source_title)) },
+                                    description = { Text(lyricsSourcePreference.displayName) },
+                                    trailingContent = {
+                                        Icon(
+                                            imageVector = MaterialSymbolIcon("chevron_right"),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        HapticUtils.performHapticFeedback(context, onboardingHaptic, HapticType.LIGHT)
+                                        showLyricsSourceDialog = true
+                                    }
+                                )
+                            ),
+                            containerColor = MaterialTheme.colorScheme.surface
                         )
 
                         Card(
@@ -2969,6 +3184,146 @@ fun EnhancedAudioPlaybackContent(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EnhancedCompactAudioContent(
+    appSettings: AppSettings,
+    onOpenAutoEQSelector: () -> Unit,
+    isTablet: Boolean
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scrollState = rememberScrollState()
+    val replayGain by appSettings.replayGain.collectAsState()
+    val showLyrics by appSettings.showLyrics.collectAsState()
+    val autoEQProfile by appSettings.autoEQProfile.collectAsState()
+
+    val items = listOf(
+        Material3SettingsItem(
+            icon = MaterialSymbolIcon("headphones", filled = true),
+            title = { Text(context.getString(R.string.onboarding_autoeq_title)) },
+            description = {
+                Text(
+                    if (autoEQProfile.isBlank()) context.getString(R.string.onboarding_autoeq_desc)
+                    else autoEQProfile
+                )
+            },
+            trailingContent = {
+                Icon(
+                    imageVector = RhythmIcons.Forward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            onClick = {
+                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                onOpenAutoEQSelector()
+            }
+        ),
+        Material3SettingsItem(
+            icon = MaterialSymbolIcon("volume_up", filled = true),
+            title = { Text(context.getString(R.string.onboarding_replaygain_title)) },
+            description = { Text(context.getString(R.string.onboarding_replaygain_desc)) },
+            trailingContent = {
+                OnboardingAnimatedSwitch(
+                    checked = replayGain,
+                    onCheckedChange = { appSettings.setReplayGain(it) }
+                )
+            },
+            onClick = {
+                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                appSettings.setReplayGain(!replayGain)
+            }
+        ),
+        Material3SettingsItem(
+            icon = MaterialSymbolIcon("lyrics", filled = true),
+            title = { Text(context.getString(R.string.onboarding_show_lyrics_title)) },
+            description = { Text(context.getString(R.string.onboarding_show_lyrics_desc)) },
+            trailingContent = {
+                OnboardingAnimatedSwitch(
+                    checked = showLyrics,
+                    onCheckedChange = { appSettings.setShowLyrics(it) }
+                )
+            },
+            onClick = {
+                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                appSettings.setShowLyrics(!showLyrics)
+            }
+        )
+    )
+
+    if (isTablet) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .padding(vertical = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(32.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                horizontalAlignment = Alignment.Start,
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                OnboardingStepHeaderIcon(
+                    imageVector = MaterialSymbolIcon("headphones", filled = true),
+                    tint = MaterialTheme.colorScheme.primary,
+                    iconSize = 72.dp
+                )
+                Text(
+                    text = context.getString(R.string.onboarding_audio_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = context.getString(R.string.onboarding_audio_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Material3SettingsGroup(
+                    items = items,
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            }
+        }
+    } else {
+        Column(
+            horizontalAlignment = Alignment.Start,
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+        ) {
+            OnboardingStepHeaderIcon(
+                imageVector = MaterialSymbolIcon("headphones", filled = true),
+                tint = MaterialTheme.colorScheme.primary,
+                iconSize = 56.dp
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = context.getString(R.string.onboarding_audio_title),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            Text(
+                text = context.getString(R.string.onboarding_audio_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 20.dp)
+            )
+            Material3SettingsGroup(
+                items = items,
+                containerColor = MaterialTheme.colorScheme.surface
+            )
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
@@ -3415,7 +3770,13 @@ private fun FolderManagementCard(
                 Material3SettingsItem(
                     icon = RhythmIcons.Folder,
                     title = {
-                        Text("${currentFolders.size} ${if (isBlacklistMode) "blocked" else "whitelisted"} folders")
+                        Text(
+                            pluralStringResource(
+                                if (isBlacklistMode) R.plurals.onboarding_blocked_folders else R.plurals.onboarding_whitelisted_folders,
+                                currentFolders.size,
+                                currentFolders.size
+                            )
+                        )
                     },
                     description = {
                         Text(stringResource(R.string.onboardingscreen_tap_the_remove_action))
@@ -3802,6 +4163,7 @@ fun EnhancedThemingContent(
     themeViewModel: ThemeViewModel,
     appSettings: AppSettings,
     onSkip: () -> Unit = {},
+    includePlayerStyleQuickPick: Boolean = true,
     isTablet: Boolean = false,
     backButton: @Composable (() -> Unit)? = null,
     nextButton: @Composable () -> Unit
@@ -3812,6 +4174,16 @@ fun EnhancedThemingContent(
     val darkMode by themeViewModel.darkMode.collectAsState()
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+    var showDefaultScreenDialog by remember { mutableStateOf(false) }
+    val defaultScreenValue by appSettings.defaultScreen.collectAsState()
+
+    if (showDefaultScreenDialog) {
+        DefaultScreenDialog(
+            onDismiss = { showDefaultScreenDialog = false },
+            appSettings = appSettings,
+            haptic = haptic
+        )
+    }
 
     if (isTablet) {
         // Tablet layout: Left side - icon, title, description, tips, action buttons; Right side - toggles and cards
@@ -3914,6 +4286,10 @@ fun EnhancedThemingContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
 
+                if (includePlayerStyleQuickPick) {
+                    PlayerStyleQuickPickCard(appSettings)
+                }
+
                 ThemeSettingsCard(
                     useSystemTheme = useSystemTheme,
                     darkMode = darkMode,
@@ -3935,20 +4311,32 @@ fun EnhancedThemingContent(
                 )
 
                 // Default Landing Screen dropdown
-                SettingsDropdownItem(
-                    title = context.getString(R.string.onboarding_default_screen_title),
-                    description = context.getString(R.string.onboarding_default_screen_desc),
-                    selectedOption = if (appSettings.defaultScreen.collectAsState().value == "library") context.getString(R.string.option_library) else context.getString(R.string.option_home),
-                    icon = RhythmIcons.HomeFilled,
-                    options = listOf(context.getString(R.string.option_home), context.getString(R.string.option_library)),
-                    onOptionSelected = { selectedOption ->
-                        val selectedScreen = if (selectedOption == context.getString(R.string.option_library)) {
-                            "library"
-                        } else {
-                            "home"
-                        }
-                        appSettings.setDefaultScreen(selectedScreen)
-                    }
+                Material3SettingsGroup(
+                    items = listOf(
+                        Material3SettingsItem(
+                            icon = RhythmIcons.HomeFilled,
+                            title = { Text(context.getString(R.string.onboarding_default_screen_title)) },
+                            description = {
+                                Text(
+                                    if (defaultScreenValue == "library") context.getString(R.string.common_library)
+                                    else context.getString(R.string.common_home)
+                                )
+                            },
+                            trailingContent = {
+                                Icon(
+                                    imageVector = MaterialSymbolIcon("chevron_right"),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            onClick = {
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                showDefaultScreenDialog = true
+                            }
+                        )
+                    ),
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             }
         }
@@ -3990,6 +4378,10 @@ fun EnhancedThemingContent(
             )
 
 
+            if (includePlayerStyleQuickPick) {
+                PlayerStyleQuickPickCard(appSettings)
+            }
+
             // Theme options - consolidated settings card
             ThemeSettingsCard(
                 useSystemTheme = useSystemTheme,
@@ -4014,20 +4406,32 @@ fun EnhancedThemingContent(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Default Landing Screen dropdown
-            SettingsDropdownItem(
-                title = context.getString(R.string.onboarding_default_screen_title),
-                description = context.getString(R.string.onboarding_default_screen_desc),
-                selectedOption = if (appSettings.defaultScreen.collectAsState().value == "library") context.getString(R.string.option_library) else context.getString(R.string.option_home),
-                icon = RhythmIcons.HomeFilled,
-                options = listOf(context.getString(R.string.option_home), context.getString(R.string.option_library)),
-                onOptionSelected = { selectedOption ->
-                    val selectedScreen = if (selectedOption == context.getString(R.string.option_library)) {
-                        "library"
-                    } else {
-                        "home"
-                    }
-                    appSettings.setDefaultScreen(selectedScreen)
-                }
+            Material3SettingsGroup(
+                items = listOf(
+                    Material3SettingsItem(
+                        icon = RhythmIcons.HomeFilled,
+                        title = { Text(context.getString(R.string.onboarding_default_screen_title)) },
+                        description = {
+                            Text(
+                                if (defaultScreenValue == "library") context.getString(R.string.common_library)
+                                else context.getString(R.string.common_home)
+                            )
+                        },
+                        trailingContent = {
+                            Icon(
+                                imageVector = MaterialSymbolIcon("chevron_right"),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        onClick = {
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                            showDefaultScreenDialog = true
+                        }
+                    )
+                ),
+                containerColor = MaterialTheme.colorScheme.surface
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -4076,6 +4480,75 @@ fun EnhancedThemingContent(
             }
         }
     }
+}
+
+@Composable
+private fun PlayerStyleQuickPickCard(appSettings: AppSettings) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val playerThemeId by appSettings.playerThemeId.collectAsState()
+    val miniPlayerThemeId by appSettings.miniPlayerThemeId.collectAsState()
+
+    val themeOptions = listOf(
+        context.getString(R.string.theme_rhythm),
+        context.getString(R.string.theme_expressive)
+    )
+
+    Material3SettingsGroup(
+        items = listOf(
+            Material3SettingsItem(
+                icon = MaterialSymbolIcon("palette", filled = true),
+                title = { Text(context.getString(R.string.onboarding_player_style_title)) },
+                description = {
+                    Column {
+                        Text(
+                            text = context.getString(R.string.onboarding_player_style_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        ExpressiveButtonGroup(
+                            items = themeOptions,
+                            selectedIndex = if (playerThemeId == "MATERIAL") 0 else 1,
+                            onItemClick = { index ->
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                                appSettings.setPlayerThemeId(
+                                    if (index == 0) "MATERIAL" else "EXPRESSIVE"
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            ),
+            Material3SettingsItem(
+                icon = MaterialSymbolIcon("dock_to_bottom", filled = true),
+                title = { Text(context.getString(R.string.onboarding_miniplayer_style_title)) },
+                description = {
+                    Column {
+                        Text(
+                            text = context.getString(R.string.onboarding_miniplayer_style_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        ExpressiveButtonGroup(
+                            items = themeOptions,
+                            selectedIndex = if (miniPlayerThemeId == "EXPRESSIVE") 1 else 0,
+                            onItemClick = { index ->
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                                appSettings.setMiniPlayerThemeId(
+                                    if (index == 0) "MATERIAL" else "EXPRESSIVE"
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            )
+        ),
+        containerColor = MaterialTheme.colorScheme.surface
+    )
 }
 
 @Composable
@@ -4575,24 +5048,60 @@ fun EnhancedRhythmGuardContent(
 
 @Composable
 fun EnhancedFullTourPromptContent(
-    onContinueFullTour: () -> Unit,
-    onSkipFullTour: () -> Unit,
+    selectedPath: TourPath?,
+    onSelectPath: (TourPath) -> Unit,
     isTablet: Boolean = false,
-    backButton: @Composable (() -> Unit)? = null
+    backButton: @Composable (() -> Unit)? = null,
+    nextButton: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val scrollState = rememberScrollState()
+    var selection by remember(selectedPath) { mutableStateOf(selectedPath) }
+
+    val choose: (TourPath) -> Unit = { path ->
+        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+        selection = path
+        onSelectPath(path)
+    }
+
+    val options: @Composable () -> Unit = {
+        Material3SettingsGroup(
+            items = listOf(
+                Material3SettingsItem(
+                    title = { Text(context.getString(R.string.onboarding_path_express)) },
+                    description = { Text(context.getString(R.string.onboarding_path_express_desc)) },
+                    trailingContent = { PathRadio(selected = selection == TourPath.EXPRESS) },
+                    onClick = { choose(TourPath.EXPRESS) }
+                ),
+                Material3SettingsItem(
+                    title = { Text(context.getString(R.string.onboarding_path_guided)) },
+                    description = { Text(context.getString(R.string.onboarding_path_guided_desc)) },
+                    trailingContent = {
+                        PathRadio(selected = selection == TourPath.GUIDED)
+                    },
+                    onClick = { choose(TourPath.GUIDED) }
+                ),
+                Material3SettingsItem(
+                    title = { Text(context.getString(R.string.onboarding_path_complete)) },
+                    description = { Text(context.getString(R.string.onboarding_path_complete_desc)) },
+                    trailingContent = { PathRadio(selected = selection == TourPath.COMPLETE) },
+                    onClick = { choose(TourPath.COMPLETE) }
+                )
+            ),
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    }
 
     if (isTablet) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 24.dp),
+                .verticalScroll(scrollState)
+                .padding(vertical = 32.dp),
             horizontalArrangement = Arrangement.spacedBy(32.dp),
             verticalAlignment = Alignment.Top
         ) {
-            // Left Column: Icon, Title, Description, logo info, and back button
             Column(
                 horizontalAlignment = Alignment.Start,
                 modifier = Modifier.weight(1f),
@@ -4601,129 +5110,33 @@ fun EnhancedFullTourPromptContent(
                 AnimatedVisibility(visible = true, enter = scaleIn() + fadeIn()) {
                     OnboardingStepHeaderIcon(
                         imageVector = RhythmIcons.AutoAwesome,
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = MaterialTheme.colorScheme.primary,
                         iconSize = 72.dp
                     )
                 }
 
                 Text(
-                    text = context.getString(R.string.onboarding_full_tour_prompt_title),
+                    text = context.getString(R.string.onboarding_path_title),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
 
-                Text(
-                    text = context.getString(R.string.onboarding_full_tour_prompt_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.rhythm_splash_logo),
-                        contentDescription = context.getString(R.string.updates_rhythm_logo_cd),
-                        modifier = Modifier.size(64.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = context.getString(R.string.common_rhythm),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     backButton?.invoke()
-                    Spacer(modifier = Modifier.weight(1f))
+                    nextButton()
                 }
+
             }
 
-            // Right Column: Tips card and primary buttons
-            Column(
-                horizontalAlignment = Alignment.Start,
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.84f)
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        OnboardingTipItem(
-                            icon = RhythmIcons.Tune,
-                            text = context.getString(R.string.onboarding_full_tour_prompt_tip_1)
-                        )
-                        OnboardingTipItem(
-                            icon = RhythmIcons.Info,
-                            text = context.getString(R.string.onboarding_full_tour_prompt_tip_3)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Button(
-                    onClick = {
-                        HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                        onContinueFullTour()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(32.dp)
-                ) {
-                    Text(
-                        text = context.getString(R.string.onboarding_continue_full_tour),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = RhythmIcons.Forward,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                        onSkipFullTour()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(32.dp)
-                ) {
-                    Text(
-                        text = context.getString(R.string.onboarding_finish_now),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = RhythmIcons.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            Column(modifier = Modifier.weight(1f)) {
+                options()
             }
         }
     } else {
@@ -4731,12 +5144,12 @@ fun EnhancedFullTourPromptContent(
             horizontalAlignment = Alignment.Start,
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
         ) {
             AnimatedVisibility(visible = true, enter = scaleIn() + fadeIn()) {
                 OnboardingStepHeaderIcon(
                     imageVector = RhythmIcons.AutoAwesome,
-                    tint = MaterialTheme.colorScheme.secondary,
+                    tint = MaterialTheme.colorScheme.primary,
                     iconSize = 56.dp
                 )
             }
@@ -4744,111 +5157,261 @@ fun EnhancedFullTourPromptContent(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = context.getString(R.string.onboarding_full_tour_prompt_title),
+                text = context.getString(R.string.onboarding_path_title),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 20.dp)
+            )
+
+            options()
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun PathRadio(selected: Boolean) {
+    RadioButton(
+        selected = selected,
+        onClick = null
+    )
+}
+
+@Composable
+fun EnhancedProfileContent(
+    answers: TourAnswers,
+    appSettings: AppSettings,
+    onOutputChange: (ListeningOutput) -> Unit,
+    onLyricsChange: (Boolean?) -> Unit,
+    onWidgetsChange: (Boolean?) -> Unit,
+    onBackupChange: (Boolean?) -> Unit,
+    isTablet: Boolean = false,
+    backButton: @Composable (() -> Unit)? = null,
+    nextButton: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scrollState = rememberScrollState()
+    val appMode by appSettings.appMode.collectAsState()
+    val autoBackupEnabled by appSettings.autoBackupEnabled.collectAsState()
+
+    val widgetsPlaced = remember {
+        runCatching {
+            AppWidgetManager.getInstance(context)
+                .getAppWidgetIds(ComponentName(context, RhythmWidgetReceiver::class.java)).size
+        }.getOrDefault(0)
+    }
+    val showWidgetsQuestion = widgetsPlaced == 0
+    val showBackupQuestion = appMode != "STREAMING" && !autoBackupEnabled
+
+    val outputIndex = when (answers.output) {
+        ListeningOutput.HEADPHONES -> 0
+        ListeningOutput.SPEAKER -> 1
+        ListeningOutput.UNKNOWN -> -1
+    }
+
+    val triIndex: (Boolean?) -> Int = { value ->
+        when (value) {
+            true -> 0
+            false -> 1
+            null -> -1
+        }
+    }
+
+    val yesNoOptions = listOf(
+        context.getString(R.string.onboarding_profile_yes),
+        context.getString(R.string.onboarding_profile_no)
+    )
+
+    val items = listOf(
+        Material3SettingsItem(
+            icon = MaterialSymbolIcon("headphones", filled = true),
+            title = { Text(context.getString(R.string.onboarding_profile_output)) },
+            description = {
+                Column {
+                    Text(
+                        text = context.getString(R.string.onboarding_profile_output_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ExpressiveButtonGroup(
+                        items = listOf(
+                            context.getString(R.string.onboarding_profile_headphones),
+                            context.getString(R.string.onboarding_profile_speaker)
+                        ),
+                        selectedIndex = outputIndex,
+                        onItemClick = { index ->
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                            onOutputChange(
+                                if (index == 0) ListeningOutput.HEADPHONES
+                                else ListeningOutput.SPEAKER
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        ),
+        Material3SettingsItem(
+            icon = MaterialSymbolIcon("lyrics", filled = true),
+            title = { Text(context.getString(R.string.onboarding_profile_lyrics)) },
+            description = {
+                Column {
+                    Text(
+                        text = context.getString(R.string.onboarding_profile_lyrics_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ExpressiveButtonGroup(
+                        items = yesNoOptions,
+                        selectedIndex = triIndex(answers.wantsLyrics),
+                        onItemClick = { index ->
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                            onLyricsChange(index == 0)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        ),
+        Material3SettingsItem(
+            icon = MaterialSymbolIcon("widgets", filled = true),
+            title = { Text(context.getString(R.string.onboarding_profile_widgets)) },
+            description = {
+                Column {
+                    Text(
+                        text = context.getString(R.string.onboarding_profile_widgets_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ExpressiveButtonGroup(
+                        items = yesNoOptions,
+                        selectedIndex = triIndex(answers.wantsWidgets),
+                        onItemClick = { index ->
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                            onWidgetsChange(index == 0)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        ),
+        Material3SettingsItem(
+            icon = MaterialSymbolIcon("backup", filled = true),
+            title = { Text(context.getString(R.string.onboarding_profile_backup)) },
+            description = {
+                Column {
+                    Text(
+                        text = context.getString(R.string.onboarding_profile_backup_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ExpressiveButtonGroup(
+                        items = yesNoOptions,
+                        selectedIndex = triIndex(answers.wantsBackup),
+                        onItemClick = { index ->
+                            HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                            onBackupChange(index == 0)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        )
+    )
+
+    val visibleItems = items.filterIndexed { index, _ ->
+        when (index) {
+            2 -> showWidgetsQuestion
+            3 -> showBackupQuestion
+            else -> true
+        }
+    }
+
+    if (isTablet) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .padding(vertical = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(32.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                horizontalAlignment = Alignment.Start,
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                OnboardingStepHeaderIcon(
+                    imageVector = MaterialSymbolIcon("tune", filled = true),
+                    tint = MaterialTheme.colorScheme.primary,
+                    iconSize = 72.dp
+                )
+                Text(
+                    text = context.getString(R.string.onboarding_profile_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = context.getString(R.string.onboarding_profile_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    backButton?.invoke()
+                    nextButton()
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Material3SettingsGroup(
+                    items = visibleItems,
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            }
+        }
+    } else {
+        Column(
+            horizontalAlignment = Alignment.Start,
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+        ) {
+            OnboardingStepHeaderIcon(
+                imageVector = MaterialSymbolIcon("tune", filled = true),
+                tint = MaterialTheme.colorScheme.primary,
+                iconSize = 56.dp
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = context.getString(R.string.onboarding_profile_title),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
-
             Text(
-                text = context.getString(R.string.onboarding_full_tour_prompt_desc),
+                text = context.getString(R.string.onboarding_profile_desc),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 20.dp)
             )
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.84f)
-                )
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    OnboardingTipItem(
-                        icon = RhythmIcons.Tune,
-                        text = context.getString(R.string.onboarding_full_tour_prompt_tip_1)
-                    )
-                    OnboardingTipItem(
-                        icon = RhythmIcons.Info,
-                        text = context.getString(R.string.onboarding_full_tour_prompt_tip_3)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.rhythm_splash_logo),
-                    contentDescription = context.getString(R.string.updates_rhythm_logo_cd),
-                    modifier = Modifier.size(80.dp)
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(
-                    text = context.getString(R.string.common_rhythm),
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Button(
-                onClick = {
-                    HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                    onContinueFullTour()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(32.dp)
-            ) {
-                Text(
-                    text = context.getString(R.string.onboarding_continue_full_tour),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = RhythmIcons.Forward,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedButton(
-                onClick = {
-                    HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                    onSkipFullTour()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(32.dp)
-            ) {
-                Text(
-                    text = context.getString(R.string.onboarding_finish_now),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = RhythmIcons.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
+            Material3SettingsGroup(
+                items = visibleItems,
+                containerColor = MaterialTheme.colorScheme.surface
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
@@ -4857,7 +5420,7 @@ fun EnhancedFullTourPromptContent(
 fun EnhancedUpdaterContent(
     onNextStep: () -> Unit,
     appSettings: AppSettings,
-    updaterViewModel: AppUpdaterViewModel = viewModel(),
+    updaterViewModel: AppUpdaterViewModel = rememberAppUpdaterViewModel(),
     isTablet: Boolean = false,
     backButton: @Composable (() -> Unit)? = null,
     nextButton: @Composable () -> Unit
@@ -4881,7 +5444,17 @@ fun EnhancedUpdaterContent(
     val error by updaterViewModel.error.collectAsState()
 
     var showFdroidWarningDialog by remember { mutableStateOf(false) }
+    var showUpdateChannelDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
+
+    if (showUpdateChannelDialog) {
+        UpdateChannelDialog(
+            onDismiss = { showUpdateChannelDialog = false },
+            appSettings = appSettings,
+            context = context,
+            haptic = LocalHapticFeedback.current
+        )
+    }
 
     // Infinite transition for continuous animations
     val infiniteTransition = rememberInfiniteTransition(label = "update_animations")
@@ -5125,30 +5698,28 @@ fun EnhancedUpdaterContent(
                                     icon = when (updateChannel) {
                                         "stable" -> RhythmIcons.Public
                                         "beta" -> RhythmIcons.BugReport
+                                        "nightly" -> MaterialSymbolIcon("nights_stay", filled = true)
                                         else -> RhythmIcons.Public
                                     },
                                     title = { Text(context.getString(R.string.onboarding_update_channel_title)) },
                                     description = {
-                                        Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                                            Text(
-                                                text = context.getString(R.string.onboarding_update_channel_desc),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Spacer(modifier = Modifier.height(12.dp))
-                                            ExpressiveButtonGroup(
-                                                items = listOf(
-                                                    context.getString(R.string.option_stable),
-                                                    context.getString(R.string.option_beta)
-                                                ),
-                                                selectedIndex = if (updateChannel == "beta") 1 else 0,
-                                                onItemClick = { index ->
-                                                    HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                                    scope.launch { appSettings.setUpdateChannel(if (index == 0) "stable" else "beta") }
-                                                },
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
+                                        Text(
+                                            text = updateChannel.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            imageVector = MaterialSymbolIcon("chevron_right"),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                        showUpdateChannelDialog = true
                                     }
                                 ),
                                 Material3SettingsItem(
@@ -5377,30 +5948,28 @@ fun EnhancedUpdaterContent(
                                     icon = when (updateChannel) {
                                         "stable" -> RhythmIcons.Public
                                         "beta" -> RhythmIcons.BugReport
+                                        "nightly" -> MaterialSymbolIcon("nights_stay", filled = true)
                                         else -> RhythmIcons.Public
                                     },
                                     title = { Text(context.getString(R.string.onboarding_update_channel_title)) },
                                     description = {
-                                        Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                                            Text(
-                                                text = context.getString(R.string.onboarding_update_channel_desc),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Spacer(modifier = Modifier.height(12.dp))
-                                            ExpressiveButtonGroup(
-                                                items = listOf(
-                                                    context.getString(R.string.option_stable),
-                                                    context.getString(R.string.option_beta)
-                                                ),
-                                                selectedIndex = if (updateChannel == "beta") 1 else 0,
-                                                onItemClick = { index ->
-                                                    HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
-                                                    scope.launch { appSettings.setUpdateChannel(if (index == 0) "stable" else "beta") }
-                                                },
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
+                                        Text(
+                                            text = updateChannel.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            imageVector = MaterialSymbolIcon("chevron_right"),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                        showUpdateChannelDialog = true
                                     }
                                 ),
                                 Material3SettingsItem(
@@ -6428,6 +6997,7 @@ fun MediaScanModeOption(
 @Composable
 fun EnhancedSetupFinishedContent(
     onFinish: () -> Unit,
+    appSettings: AppSettings,
     isTablet: Boolean = false,
     backButton: @Composable (() -> Unit)? = null,
     nextButton: @Composable () -> Unit
@@ -6486,51 +7056,6 @@ fun EnhancedSetupFinishedContent(
                     modifier = Modifier.padding(bottom = 32.dp)
                 )
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.84f)
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = MaterialSymbolIcon("lightbulb", filled = true),
-                                tint = MaterialTheme.colorScheme.primary,
-                                contentDescription = null,
-                                
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = context.getString(R.string.onboarding_whats_next),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        NextStepItem(
-                            icon = RhythmIcons.Library,
-                            text = context.getString(R.string.onboarding_next_browse)
-                        )
-                        NextStepItem(
-                            icon = RhythmIcons.Queue,
-                            text = context.getString(R.string.onboarding_next_create)
-                        )
-                        NextStepItem(
-                            icon = MaterialSymbolIcon("graphic_eq", filled = true),
-                            text = context.getString(R.string.onboarding_next_finetune)
-                        )
-                    }
-                }
-
                 // Action buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -6548,50 +7073,7 @@ fun EnhancedSetupFinishedContent(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Feature highlights
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Material3SettingsGroup(
-                        items = listOf(
-                            Material3SettingsItem(
-                                icon = RhythmIcons.Library,
-                                title = { Text(context.getString(R.string.onboarding_library_configured)) },
-                                description = { Text(context.getString(R.string.onboarding_library_configured_desc)) },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = RhythmIcons.Check,
-                                        contentDescription = context.getString(R.string.onboarding_complete_title)
-                                    )
-                                }
-                            ),
-                            Material3SettingsItem(
-                                icon = RhythmIcons.Palette,
-                                title = { Text(context.getString(R.string.onboarding_theme_applied)) },
-                                description = { Text(context.getString(R.string.onboarding_theme_applied_desc)) },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = RhythmIcons.Check,
-                                        contentDescription = context.getString(R.string.onboarding_complete_title)
-                                    )
-                                }
-                            ),
-                            Material3SettingsItem(
-                                icon = MaterialSymbolIcon("backup", filled = true),
-                                title = { Text(context.getString(R.string.onboarding_backup_options)) },
-                                description = { Text(context.getString(R.string.onboarding_backup_options_desc)) },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = RhythmIcons.Check,
-                                        contentDescription = context.getString(R.string.onboarding_complete_title)
-                                    )
-                                }
-                            )
-                        ),
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                }
+                SetupOverviewCard(appSettings)
 
                 // Reminder text
                 Card(
@@ -6654,99 +7136,9 @@ fun EnhancedSetupFinishedContent(
                 modifier = Modifier.padding(bottom = 32.dp)
             )
 
-            // Feature highlights - vertically centered
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
-            ) {
-                Material3SettingsGroup(
-                    items = listOf(
-                        Material3SettingsItem(
-                            icon = RhythmIcons.Library,
-                            title = { Text(context.getString(R.string.onboarding_library_configured)) },
-                            description = { Text(context.getString(R.string.onboarding_library_configured_desc)) },
-                            trailingContent = {
-                                Icon(
-                                    imageVector = RhythmIcons.Check,
-                                    contentDescription = context.getString(R.string.onboarding_complete_title)
-                                )
-                            }
-                        ),
-                        Material3SettingsItem(
-                            icon = RhythmIcons.Palette,
-                            title = { Text(context.getString(R.string.onboarding_theme_applied)) },
-                            description = { Text(context.getString(R.string.onboarding_theme_applied_desc)) },
-                            trailingContent = {
-                                Icon(
-                                    imageVector = RhythmIcons.Check,
-                                    contentDescription = context.getString(R.string.onboarding_complete_title)
-                                )
-                            }
-                        ),
-                        Material3SettingsItem(
-                            icon = MaterialSymbolIcon("backup", filled = true),
-                            title = { Text(context.getString(R.string.onboarding_backup_options)) },
-                            description = { Text(context.getString(R.string.onboarding_backup_options_desc)) },
-                            trailingContent = {
-                                Icon(
-                                    imageVector = RhythmIcons.Check,
-                                    contentDescription = context.getString(R.string.onboarding_complete_title)
-                                )
-                            }
-                        )
-                    ),
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            }
+            SetupOverviewCard(appSettings)
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.84f)
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = MaterialSymbolIcon("lightbulb", filled = true),
-                                tint = MaterialTheme.colorScheme.primary,
-                            contentDescription = null,
-                            
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = context.getString(R.string.onboarding_whats_next),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    NextStepItem(
-                        icon = RhythmIcons.Library,
-                        text = context.getString(R.string.onboarding_next_browse)
-                    )
-                    NextStepItem(
-                        icon = RhythmIcons.Queue,
-                        text = context.getString(R.string.onboarding_next_create)
-                    )
-                    NextStepItem(
-                        icon = MaterialSymbolIcon("graphic_eq", filled = true),
-                        text = context.getString(R.string.onboarding_next_finetune)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Reminder text
             Text(
@@ -6754,34 +7146,106 @@ fun EnhancedSetupFinishedContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
             )
+
+            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
 
 @Composable
-private fun NextStepItem(
-    icon: MaterialSymbolIcon,
-    text: String
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = 6.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer
-        )
+private fun SetupOverviewCard(appSettings: AppSettings) {
+    val context = LocalContext.current
+    val appMode by appSettings.appMode.collectAsState()
+    val streamingService by appSettings.streamingService.collectAsState()
+    val initialMediaScanCompleted by appSettings.initialMediaScanCompleted.collectAsState()
+    val colorSource by appSettings.colorSource.collectAsState()
+    val rhythmGuardMode by appSettings.rhythmGuardMode.collectAsState()
+    val autoBackupEnabled by appSettings.autoBackupEnabled.collectAsState()
+
+    val isLocal = appMode != "STREAMING"
+
+    val lookLabel = when {
+        colorSource == "MONET" -> context.getString(R.string.onboarding_overview_look_material)
+        colorSource.contains("ALBUM", ignoreCase = true) ->
+            context.getString(R.string.onboarding_overview_look_album)
+        else -> context.getString(R.string.onboarding_overview_look_custom)
     }
+    val guardLabel = when (rhythmGuardMode) {
+        "AUTO" -> context.getString(R.string.onboarding_overview_guard_auto)
+        "MANUAL" -> context.getString(R.string.onboarding_overview_guard_manual)
+        else -> context.getString(R.string.onboarding_overview_guard_off)
+    }
+
+    @Composable
+    fun DoneIcon(done: Boolean) {
+        if (done) {
+            Icon(
+                imageVector = RhythmIcons.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+
+    val items = buildList {
+        add(
+            Material3SettingsItem(
+                icon = if (isLocal) RhythmIcons.Folder else MaterialSymbolIcon("cloud", filled = true),
+                title = { Text(context.getString(R.string.onboarding_overview_source_title)) },
+                description = {
+                    Text(
+                        if (isLocal) context.getString(R.string.onboarding_overview_source_local)
+                        else streamingService.ifBlank {
+                            context.getString(R.string.onboarding_overview_source_streaming)
+                        }
+                    )
+                },
+                trailingContent = { DoneIcon(!isLocal || initialMediaScanCompleted) }
+            )
+        )
+        add(
+            Material3SettingsItem(
+                icon = RhythmIcons.Palette,
+                title = { Text(context.getString(R.string.onboarding_overview_look_title)) },
+                description = { Text(lookLabel) },
+                trailingContent = { DoneIcon(colorSource != "MONET") }
+            )
+        )
+        add(
+            Material3SettingsItem(
+                icon = RhythmIcons.Security,
+                title = { Text(context.getString(R.string.onboarding_overview_guard_title)) },
+                description = { Text(guardLabel) },
+                trailingContent = { DoneIcon(rhythmGuardMode != "OFF") }
+            )
+        )
+        if (isLocal) {
+            add(
+                Material3SettingsItem(
+                    icon = MaterialSymbolIcon("backup", filled = true),
+                    title = { Text(context.getString(R.string.onboarding_overview_backup_title)) },
+                    description = {
+                        Text(
+                            context.getString(
+                                if (autoBackupEnabled) R.string.onboarding_overview_backup_on
+                                else R.string.onboarding_overview_backup_off
+                            )
+                        )
+                    },
+                    trailingContent = { DoneIcon(autoBackupEnabled) }
+                )
+            )
+        }
+    }
+
+    Material3SettingsGroup(
+        items = items,
+        containerColor = MaterialTheme.colorScheme.surface
+    )
 }
 
 /**
@@ -8146,8 +8610,6 @@ private fun PlayerThemeSettingsSection(
     // Full player settings
     val playerThemeId by appSettings.playerThemeId.collectAsState()
     val playerIsExpressive = playerThemeId != "MATERIAL"
-    val showGradientOverlay by appSettings.playerShowGradientOverlay.collectAsState()
-    val showSongInfo by appSettings.playerShowSongInfoOnArtwork.collectAsState()
     val showQualityBadges by appSettings.playerShowAudioQualityBadges.collectAsState()
     val showSeekButtons by appSettings.playerShowSeekButtons.collectAsState()
     val playerTextAlignment by appSettings.playerTextAlignment.collectAsState()
@@ -8155,7 +8617,6 @@ private fun PlayerThemeSettingsSection(
     val playerThumbStyle by appSettings.playerProgressThumbStyle.collectAsState()
     val thumbRotate by appSettings.playerProgressThumbRotate.collectAsState()
     val ambientBackdrop by appSettings.playerAmbientBackdropEnabled.collectAsState()
-    val accentBackground by appSettings.playerAccentBackgroundEnabled.collectAsState()
     val mergeControls by appSettings.playerMergeControlsToBottom.collectAsState()
 
     // Mini player settings
@@ -8207,24 +8668,6 @@ private fun PlayerThemeSettingsSection(
         Material3SettingsGroup(
             items = listOf(
                 tourToggleItem(
-                    icon = MaterialSymbolIcon("gradient"),
-                    title = context.getString(R.string.settings_artwork_overlay),
-                    description = if (playerIsExpressive) context.getString(R.string.lyrics_settings_not_supported_expressive) else context.getString(R.string.settings_artwork_overlay_desc),
-                    checked = showGradientOverlay,
-                    context = context,
-                    enabled = !playerIsExpressive,
-                    onCheckedChange = { appSettings.setPlayerShowGradientOverlay(it) }
-                ),
-                tourToggleItem(
-                    icon = RhythmIcons.Info,
-                    title = context.getString(R.string.settings_song_info_artwork),
-                    description = if (playerIsExpressive) context.getString(R.string.lyrics_settings_not_supported_expressive) else context.getString(R.string.settings_song_info_artwork_desc),
-                    checked = showSongInfo,
-                    context = context,
-                    enabled = !playerIsExpressive,
-                    onCheckedChange = { appSettings.setPlayerShowSongInfoOnArtwork(it) }
-                ),
-                tourToggleItem(
                     icon = MaterialSymbolIcon("high_quality"),
                     title = context.getString(R.string.settings_audio_quality_badges),
                     description = context.getString(R.string.settings_audio_quality_badges_desc),
@@ -8240,21 +8683,31 @@ private fun PlayerThemeSettingsSection(
             TourSectionTitle(context.getString(R.string.settings_expressive_player))
             Material3SettingsGroup(
                 items = listOf(
-                    tourToggleItem(
+                    Material3SettingsItem(
                         icon = MaterialSymbolIcon("blur_on"),
-                        title = context.getString(R.string.player_ambient_backdrop),
-                        description = context.getString(R.string.player_ambient_desc),
-                        checked = ambientBackdrop,
-                        context = context,
-                        onCheckedChange = { appSettings.setPlayerAmbientBackdropEnabled(it) }
-                    ),
-                    tourToggleItem(
-                        icon = MaterialSymbolIcon("colorize"),
-                        title = context.getString(R.string.player_accent_background),
-                        description = context.getString(R.string.player_accent_background_desc),
-                        checked = accentBackground,
-                        context = context,
-                        onCheckedChange = { appSettings.setPlayerAccentBackgroundEnabled(it) }
+                        title = { Text(context.getString(R.string.player_background_style)) },
+                        description = {
+                            Column {
+                                Text(context.getString(R.string.player_background_style_desc))
+                                Spacer(modifier = Modifier.height(12.dp))
+                                ExpressiveButtonGroup(
+                                    items = listOf(
+                                        context.getString(R.string.player_background_style_accent),
+                                        context.getString(R.string.player_background_style_ambient)
+                                    ),
+                                    selectedIndex = if (ambientBackdrop) 1 else 0,
+                                    onItemClick = { index ->
+                                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                        if (index == 1) {
+                                            appSettings.setPlayerAmbientBackdropEnabled(true)
+                                        } else {
+                                            appSettings.setPlayerAccentBackgroundEnabled(true)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     ),
                     tourToggleItem(
                         icon = MaterialSymbolIcon("merge_type"),
@@ -8275,10 +8728,10 @@ private fun PlayerThemeSettingsSection(
                 tourToggleItem(
                     icon = RhythmIcons.Forward10,
                     title = context.getString(R.string.settings_seek_buttons),
-                    description = if (playerIsExpressive) context.getString(R.string.lyrics_settings_not_supported_expressive) else context.getString(R.string.settings_seek_buttons_desc),
+                    description = context.getString(R.string.settings_seek_buttons_desc),
                     checked = showSeekButtons,
                     context = context,
-                    enabled = !playerIsExpressive,
+                    enabled = true,
                     onCheckedChange = { appSettings.setPlayerShowSeekButtons(it) }
                 ),
                 tourSheetRow(
@@ -9991,7 +10444,19 @@ private fun StreamingServiceChoiceTipsCard() {
 @Composable
 fun EnhancedStreamingSetupContent(
     appSettings: AppSettings,
-    streamingViewModel: StreamingMusicViewModel,
+    selectedProvider: String,
+    requiresServerUrl: Boolean,
+    serverUrl: String,
+    onServerUrlChange: (String) -> Unit,
+    username: String,
+    onUsernameChange: (String) -> Unit,
+    passwordState: TextFieldState,
+    isConnected: Boolean,
+    isLoading: Boolean,
+    error: String?,
+    requiresLocalNetworkPermission: Boolean,
+    localNetworkController: LocalNetworkPermissionController,
+    onDisconnect: () -> Unit,
     onSkip: (() -> Unit)? = null,
     isTablet: Boolean = false,
     backButton: @Composable (() -> Unit)? = null,
@@ -9999,20 +10464,8 @@ fun EnhancedStreamingSetupContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    
-    val sessions by streamingViewModel.serviceSessions.collectAsState()
-    val isLoading by streamingViewModel.isLoading.collectAsState()
-    val error by streamingViewModel.error.collectAsState()
-    val rememberStreamingPasswords by appSettings.rememberStreamingPasswords.collectAsState()
-    val currentStreamingService by appSettings.streamingService.collectAsState()
-    val selectedProvider = currentStreamingService.ifBlank { "SUBSONIC" }
-    
-    val currentSession = sessions[selectedProvider] ?: streamingViewModel.getServiceSession(selectedProvider)
-    val requiresServerUrl = remember(selectedProvider) { selectedProvider == "SUBSONIC" || selectedProvider == "JELLYFIN" }
 
-    var serverUrl by rememberSaveable(selectedProvider) { mutableStateOf(currentSession.serverUrl) }
-    var username by rememberSaveable(selectedProvider) { mutableStateOf(currentSession.username) }
-    val passwordState = rememberSaveable(selectedProvider, saver = TextFieldState.Saver) { TextFieldState("") }
+    val rememberStreamingPasswords by appSettings.rememberStreamingPasswords.collectAsState()
     var showDiscoverySheet by remember { mutableStateOf(false) }
 
     val scanner = remember(selectedProvider) { NearbyServerScanner(context, selectedProvider, scope) }
@@ -10036,8 +10489,6 @@ fun EnhancedStreamingSetupContent(
         }
     }
 
-    val isConnected = currentSession.isConnected
-    val canSubmit = username.isNotBlank() && passwordState.text.isNotBlank() && (!requiresServerUrl || serverUrl.isNotBlank())
     val scrollState = rememberScrollState()
 
     val providerDisplayName = if (selectedProvider == "JELLYFIN") {
@@ -10065,7 +10516,6 @@ fun EnhancedStreamingSetupContent(
             horizontalArrangement = Arrangement.spacedBy(32.dp),
             verticalAlignment = Alignment.Top
         ) {
-            // Left Column
             Column(
                 horizontalAlignment = Alignment.Start,
                 modifier = Modifier.weight(1f),
@@ -10140,24 +10590,23 @@ fun EnhancedStreamingSetupContent(
                 }
             }
 
-            // Right Column
             Column(
                 horizontalAlignment = Alignment.Start,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 StreamingSetupSelectionAndForm(
-                    selectedProvider = selectedProvider,
                     requiresServerUrl = requiresServerUrl,
                     serverUrl = serverUrl,
-                    onServerUrlChange = { serverUrl = it },
+                    onServerUrlChange = onServerUrlChange,
                     username = username,
-                    onUsernameChange = { username = it },
+                    onUsernameChange = onUsernameChange,
                     passwordState = passwordState,
                     isConnected = isConnected,
                     isLoading = isLoading,
                     error = error,
-                    canSubmit = canSubmit,
+                    requiresLocalNetworkPermission = requiresLocalNetworkPermission,
+                    localNetworkController = localNetworkController,
                     selectedProviderName = providerDisplayName,
                     rememberStreamingPasswords = rememberStreamingPasswords,
                     onRememberPasswordChange = { enabled ->
@@ -10167,24 +10616,12 @@ fun EnhancedStreamingSetupContent(
                         scanner.rescan()
                         showDiscoverySheet = true
                     },
-                    onConnect = {
-                        appSettings.setStreamingService(selectedProvider)
-                        streamingViewModel.connectService(
-                            serviceId = selectedProvider,
-                            serverUrl = serverUrl,
-                            username = username,
-                            password = passwordState.text.toString()
-                        )
-                    },
-                    onDisconnect = {
-                        streamingViewModel.disconnectService(selectedProvider)
-                    },
+                    onDisconnect = onDisconnect,
                     onSkip = onSkip
                 )
             }
         }
     } else {
-        // Mobile Column
         Column(
             horizontalAlignment = Alignment.Start,
             modifier = Modifier
@@ -10251,17 +10688,17 @@ fun EnhancedStreamingSetupContent(
             )
 
             StreamingSetupSelectionAndForm(
-                selectedProvider = selectedProvider,
                 requiresServerUrl = requiresServerUrl,
                 serverUrl = serverUrl,
-                onServerUrlChange = { serverUrl = it },
+                onServerUrlChange = onServerUrlChange,
                 username = username,
-                onUsernameChange = { username = it },
+                onUsernameChange = onUsernameChange,
                 passwordState = passwordState,
                 isConnected = isConnected,
                 isLoading = isLoading,
                 error = error,
-                canSubmit = canSubmit,
+                requiresLocalNetworkPermission = requiresLocalNetworkPermission,
+                localNetworkController = localNetworkController,
                 selectedProviderName = providerDisplayName,
                 rememberStreamingPasswords = rememberStreamingPasswords,
                 onRememberPasswordChange = { enabled ->
@@ -10271,24 +10708,19 @@ fun EnhancedStreamingSetupContent(
                     scanner.rescan()
                     showDiscoverySheet = true
                 },
-                onConnect = {
-                    appSettings.setStreamingService(selectedProvider)
-                    streamingViewModel.connectService(
-                        serviceId = selectedProvider,
-                        serverUrl = serverUrl,
-                        username = username,
-                        password = passwordState.text.toString()
-                    )
-                },
-                onDisconnect = {
-                    streamingViewModel.disconnectService(selectedProvider)
-                },
+                onDisconnect = onDisconnect,
                 onSkip = onSkip
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
             StreamingSetupTipsCard()
+
+            Spacer(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .height(84.dp)
+            )
         }
     }
 
@@ -10298,7 +10730,7 @@ fun EnhancedStreamingSetupContent(
             scanner = scanner,
             onDismiss = { showDiscoverySheet = false },
             onServerSelected = { detectedUrl ->
-                serverUrl = detectedUrl
+                onServerUrlChange(detectedUrl)
                 showDiscoverySheet = false
             }
         )
@@ -10346,7 +10778,6 @@ private fun StreamingSetupTipsCard() {
 
 @Composable
 private fun StreamingSetupSelectionAndForm(
-    selectedProvider: String,
     requiresServerUrl: Boolean,
     serverUrl: String,
     onServerUrlChange: (String) -> Unit,
@@ -10356,94 +10787,67 @@ private fun StreamingSetupSelectionAndForm(
     isConnected: Boolean,
     isLoading: Boolean,
     error: String?,
-    canSubmit: Boolean,
+    requiresLocalNetworkPermission: Boolean,
+    localNetworkController: LocalNetworkPermissionController,
     selectedProviderName: String,
     rememberStreamingPasswords: Boolean,
     onRememberPasswordChange: (Boolean) -> Unit,
     onDiscoverClick: () -> Unit,
-    onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onSkip: (() -> Unit)? = null
 ) {
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
 
-    // Connection Form
-    Card(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        shape = RoundedCornerShape(24.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        StreamingProviderCredentialFields(
+            requiresServerUrl = requiresServerUrl,
+            serverUrl = serverUrl,
+            onServerUrlChange = onServerUrlChange,
+            serverUrlPlaceholder = stringResource(R.string.onboardingscreen_httpsyourservercom),
+            serverUrlSupportingText = stringResource(R.string.onboardingscreen_remember_to_include_http),
+            username = username,
+            onUsernameChange = onUsernameChange,
+            usernameLabel = stringResource(R.string.onboardingscreen_username),
+            usernamePlaceholder = stringResource(R.string.onboardingscreen_enter_server_username),
+            passwordState = passwordState,
+            passwordPlaceholder = stringResource(R.string.onboardingscreen_enter_server_password),
+            enabled = !isLoading && !isConnected,
+            onDiscoverClick = onDiscoverClick
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
-            if (requiresServerUrl) {
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = onServerUrlChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.streaming_service_setup_server_url)) },
-                    placeholder = { Text(stringResource(R.string.onboardingscreen_httpsyourservercom)) },
-                    trailingIcon = {
-                        IconButton(onClick = onDiscoverClick, enabled = !isLoading && !isConnected) {
-                            Icon(
-                                imageVector = MaterialSymbolIcon("radar"),
-                                contentDescription = stringResource(R.string.streaming_service_setup_auto_detect)
-                            )
-                        }
-                    },
-                    supportingText = { Text(stringResource(R.string.onboardingscreen_remember_to_include_http)) },
-                    singleLine = true,
-                    enabled = !isLoading && !isConnected
-                )
-            }
-
-            OutlinedTextField(
-                value = username,
-                onValueChange = onUsernameChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.onboardingscreen_username)) },
-                placeholder = { Text(stringResource(R.string.onboardingscreen_enter_server_username)) },
-                singleLine = true,
-                enabled = !isLoading && !isConnected
-            )
-
-            OutlinedSecureTextField(
-                state = passwordState,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.streaming_service_setup_password)) },
-                placeholder = { Text(stringResource(R.string.onboardingscreen_enter_server_password)) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                ),
-                enabled = !isLoading && !isConnected
-            )
-
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(enabled = !isLoading && !isConnected) {
+                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                        onRememberPasswordChange(!rememberStreamingPasswords)
+                    }
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(id = R.string.streaming_service_setup_remember_password),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(id = R.string.streaming_service_setup_remember_password_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = stringResource(id = R.string.streaming_service_setup_remember_password),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
 
                 TunerAnimatedSwitch(
                     checked = rememberStreamingPasswords,
@@ -10451,132 +10855,103 @@ private fun StreamingSetupSelectionAndForm(
                     enabled = !isLoading && !isConnected
                 )
             }
+        }
 
-            if (isConnected) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = MaterialSymbolIcon("check_circle", filled = true),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.onboardingscreen_successfully_connected),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                        Text(
-                            text = stringResource(R.string.onboarding_connected_to_format, selectedProviderName, username),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-            } else if (error != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = MaterialSymbolIcon("warning", filled = true),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        val isDomainUrl = remember(serverUrl) {
-                            val clean = serverUrl.trim().lowercase()
-                                .removePrefix("http://")
-                                .removePrefix("https://")
-                                .substringBefore(":")
-                                .substringBefore("/")
-                            clean.isNotEmpty() && !clean.matches(Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")) && clean != "localhost"
-                        }
-                        if (isDomainUrl) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(id = R.string.streaming_service_setup_lan_hairpin_tip),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Connect/Disconnect Button
+        if (isConnected) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isConnected) {
-                    OutlinedButton(
-                        onClick = onDisconnect,
-                        modifier = Modifier.weight(1f),
-                        enabled = !isLoading
-                    ) {
-                        Text(stringResource(R.string.streaming_service_setup_disconnect))
-                    }
-                } else {
-                    Button(
-                        onClick = onConnect,
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isLoading && canSubmit,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.onboardingscreen_connecting))
-                        } else {
-                            Text(stringResource(R.string.onboardingscreen_connect_verify))
-                        }
-                    }
-                }
-            }
-
-            if (!isConnected && onSkip != null) {
-                TextButton(
-                    onClick = onSkip,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isLoading
-                ) {
+                Icon(
+                    imageVector = MaterialSymbolIcon("check_circle", filled = true),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column {
                     Text(
-                        text = stringResource(R.string.onboarding_streaming_setup_later),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary
+                        text = stringResource(R.string.onboardingscreen_successfully_connected),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    Text(
+                        text = stringResource(R.string.onboarding_connected_to_format, selectedProviderName, username),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
                     )
                 }
+            }
+        } else if (error != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(
+                    imageVector = MaterialSymbolIcon("warning", filled = true),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(24.dp)
+                )
+                StreamingConnectionErrorDetails(
+                    error = error,
+                    serverUrl = serverUrl,
+                    requiresLocalNetworkPermission = requiresLocalNetworkPermission,
+                    localNetworkController = localNetworkController,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        if (isConnected) {
+            RhythmGroupedButton(
+                modifier = Modifier.fillMaxWidth(),
+                size = RhythmButtonSize.Large
+            ) {
+                RhythmButtonWeighted(
+                    onClick = onDisconnect,
+                    type = RhythmButtonType.Tonal,
+                    size = RhythmButtonSize.Large,
+                    text = stringResource(R.string.streaming_service_setup_disconnect),
+                    icon = MaterialSymbolIcon("link_off"),
+                    enabled = !isLoading,
+                    isFirst = true,
+                    isLast = true,
+                    height = 48.dp
+                )
+            }
+        } else if (onSkip != null) {
+            RhythmGroupedButton(
+                modifier = Modifier.fillMaxWidth(),
+                size = RhythmButtonSize.Large
+            ) {
+                RhythmButtonWeighted(
+                    onClick = {
+                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                        onSkip()
+                    },
+                    type = RhythmButtonType.Tonal,
+                    size = RhythmButtonSize.Large,
+                    text = stringResource(R.string.action_skip),
+                    icon = MaterialSymbolIcon("skip_next"),
+                    enabled = !isLoading,
+                    isFirst = true,
+                    isLast = true,
+                    height = 48.dp
+                )
             }
         }
     }
@@ -10601,109 +10976,6 @@ private fun Material3SettingsGroup(
         lastItemShape = lastItemShape,
         iconShape = iconShape
     )
-}
-
-@Composable
-private fun RotatingBackgroundCookies(color: Color) {
-    val lowerY = remember { Animatable(-600f) }
-    val upperY = remember { Animatable(-1000f) }
-
-    LaunchedEffect(Unit) {
-        // 1. Fall down
-        launch {
-            lowerY.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 500, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-            )
-        }
-        
-        upperY.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(durationMillis = 600, easing = androidx.compose.animation.core.LinearEasing)
-        )
-        
-        // 2. Collision impact
-        launch {
-            lowerY.animateTo(
-                targetValue = 40f,
-                animationSpec = tween(durationMillis = 80, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-            )
-            lowerY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
-        }
-        
-        launch {
-            upperY.animateTo(
-                targetValue = -60f,
-                animationSpec = tween(durationMillis = 120, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
-            )
-            upperY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow
-                )
-            )
-        }
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "cookieRotation")
-    val rotationLower by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 50000, easing = androidx.compose.animation.core.LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "lowerRotation"
-    )
-    val rotationUpper by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = -360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 60000, easing = androidx.compose.animation.core.LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "upperRotation"
-    )
-
-    val cookie6Shape = rememberExpressiveShape("COOKIE_6")
-    val cookie12Shape = rememberExpressiveShape("COOKIE_12")
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Lower cookie (COOKIE_6) located at bottom-left
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .size(460.dp)
-                .graphicsLayer {
-                    translationX = -120.dp.toPx()
-                    translationY = (140.dp.toPx() + lowerY.value.dp.toPx())
-                    rotationZ = rotationLower + 15f
-                }
-                .clip(cookie6Shape)
-                .background(color)
-        )
-
-        // Upper cookie (COOKIE_12) located at top-right
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(340.dp)
-                .graphicsLayer {
-                    translationX = 80.dp.toPx()
-                    translationY = (-100.dp.toPx() + upperY.value.dp.toPx())
-                    rotationZ = rotationUpper - 20f
-                }
-                .clip(cookie12Shape)
-                .background(color)
-        )
-    }
 }
 
 private val androidx.compose.material3.ColorScheme.surfaceHigh: androidx.compose.ui.graphics.Color
@@ -10739,61 +11011,5 @@ private fun OutlinedButton(
         contentPadding = contentPadding,
         interactionSource = interactionSource,
         content = content
-    )
-}
-
-@Composable
-private fun OutlinedTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    readOnly: Boolean = false,
-    textStyle: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current,
-    label: @Composable (() -> Unit)? = null,
-    placeholder: @Composable (() -> Unit)? = null,
-    leadingIcon: @Composable (() -> Unit)? = null,
-    trailingIcon: @Composable (() -> Unit)? = null,
-    prefix: @Composable (() -> Unit)? = null,
-    suffix: @Composable (() -> Unit)? = null,
-    supportingText: @Composable (() -> Unit)? = null,
-    isError: Boolean = false,
-    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
-    keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
-    singleLine: Boolean = false,
-    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
-    minLines: Int = 1,
-    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-    shape: androidx.compose.ui.graphics.Shape = androidx.compose.material3.OutlinedTextFieldDefaults.shape,
-    colors: androidx.compose.material3.TextFieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        focusedBorderColor = MaterialTheme.colorScheme.primary,
-        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-    )
-) {
-    androidx.compose.material3.OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        enabled = enabled,
-        readOnly = readOnly,
-        textStyle = textStyle,
-        label = label,
-        placeholder = placeholder,
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-        prefix = prefix,
-        suffix = suffix,
-        supportingText = supportingText,
-        isError = isError,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        singleLine = singleLine,
-        maxLines = maxLines,
-        minLines = minLines,
-        interactionSource = interactionSource,
-        shape = shape,
-        colors = colors
     )
 }

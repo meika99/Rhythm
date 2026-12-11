@@ -21,7 +21,10 @@ import chromahub.rhythm.app.util.windowScreenWidthDp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import kotlinx.coroutines.launch
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -115,121 +118,240 @@ fun RhythmPlayerSheet(
 
     val density = LocalDensity.current
     val miniPlayerThemeId by appSettings.miniPlayerThemeId.collectAsState()
+    val gesturePlayerSwipeDismiss by appSettings.gesturePlayerSwipeDismiss.collectAsState()
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize()
     ) {
         val screenHeightPx = constraints.maxHeight.toFloat()
-        
-        val miniPlayerHeight = if (miniPlayerThemeId == "EXPRESSIVE") 84.dp else 110.dp
-        
-        var dragOffset by remember { mutableFloatStateOf(0f) }
-        
-        val collapsedOffset = screenHeightPx - with(density) { (miniPlayerBottomOffset + miniPlayerHeight).toPx() }
-        val expandedOffset = 0f
-        
-        val targetOffset = if (isExpanded) expandedOffset else collapsedOffset
-        
-        val motionConfig = MiniPlayerMotion.resolveConfig(miniPlayerThemeId)
 
-        val animatedOffset by animateFloatAsState(
-            targetValue = targetOffset + dragOffset,
-            animationSpec = motionConfig.slowSpatialSpring,
-            label = "sheetOffset"
-        )
-        
-        val expansionFraction = ((collapsedOffset - animatedOffset) / collapsedOffset).coerceIn(0f, 1f)
-        
+        val miniPlayerHeight = if (miniPlayerThemeId == "EXPRESSIVE") 84.dp else 110.dp
+        val miniPlayerHeightPx = with(density) { miniPlayerHeight.roundToPx() }
+        val miniBottomOffsetPx = with(density) { miniPlayerBottomOffset.toPx() }
+        val collapsedOffset = screenHeightPx - (miniBottomOffsetPx + miniPlayerHeight.let { with(density) { it.toPx() } })
+        val expandedOffset = 0f
+
+        val motionConfig = MiniPlayerMotion.resolveConfig(miniPlayerThemeId)
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+        val screenHeightState = remember { mutableFloatStateOf(screenHeightPx) }.apply { floatValue = screenHeightPx }
+        val collapsedOffsetState = remember { mutableFloatStateOf(collapsedOffset) }.apply { floatValue = collapsedOffset }
+        val miniBottomOffsetState = remember { mutableFloatStateOf(miniBottomOffsetPx) }.apply { floatValue = miniBottomOffsetPx }
+
+        val offsetAnim = remember {
+            androidx.compose.animation.core.Animatable(if (isExpanded) expandedOffset else collapsedOffset)
+        }
+        var isDraggingSheet by remember { mutableStateOf(false) }
+
+        LaunchedEffect(isExpanded, isDraggingSheet) {
+            if (!isDraggingSheet) {
+                if (isExpanded) {
+                    offsetAnim.animateTo(
+                        targetValue = expandedOffset,
+                        animationSpec = motionConfig.spatialSpring
+                    )
+                } else {
+                    offsetAnim.animateTo(
+                        targetValue = collapsedOffsetState.floatValue,
+                        animationSpec = motionConfig.spatialSpring
+                    )
+                    val finalCollapsed = collapsedOffsetState.floatValue
+                    if (kotlin.math.abs(offsetAnim.value - finalCollapsed) > 0.5f) {
+                        offsetAnim.animateTo(
+                            targetValue = finalCollapsed,
+                            animationSpec = motionConfig.fastEffectsSpring
+                        )
+                    }
+                }
+            }
+        }
+        LaunchedEffect(isExpanded) {
+            if (!isExpanded) {
+                snapshotFlow { collapsedOffsetState.floatValue }.collect { latestCollapsed ->
+                    if (!isDraggingSheet && !offsetAnim.isRunning) {
+                        offsetAnim.snapTo(latestCollapsed)
+                    }
+                }
+            }
+        }
+
+        // Keep fraction & shape stable across miniPlayerBottomOffset updates to avoid churn during sheet closing.
+        val expansionFractionProvider: () -> Float = remember {
+            {
+                val span = collapsedOffsetState.floatValue.coerceAtLeast(1f)
+                ((collapsedOffsetState.floatValue - offsetAnim.value) / span).coerceIn(0f, 1f)
+            }
+        }
+
         val maxCornerRadius = 32.dp
-        val cornerBlendProgress = ((expansionFraction - 0.75f) / 0.25f).coerceIn(0f, 1f)
-        val smoothBlend = cornerBlendProgress * cornerBlendProgress
-        val topCornerSize = maxCornerRadius * (1f - smoothBlend)
-        val bottomCornerSize = 28.dp * (1f - expansionFraction)
-        val sheetShape = RoundedCornerShape(
-            topStart = topCornerSize,
-            topEnd = topCornerSize,
-            bottomStart = bottomCornerSize,
-            bottomEnd = bottomCornerSize
-        )
-        
-        val bottomEdgePx = screenHeightPx - with(density) { miniPlayerBottomOffset.toPx() } * (1f - expansionFraction)
-        val sheetHeightPx = (bottomEdgePx - animatedOffset).coerceAtLeast(0f)
-        val sheetHeightDp = with(density) { sheetHeightPx.toDp() }
+        val sheetShape = remember(maxCornerRadius, expansionFractionProvider) {
+            object : androidx.compose.ui.graphics.Shape {
+                override fun createOutline(
+                    size: androidx.compose.ui.geometry.Size,
+                    layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                    density: androidx.compose.ui.unit.Density
+                ): androidx.compose.ui.graphics.Outline {
+                    val exp = expansionFractionProvider()
+                    val cornerBlend = FullPlayerCompositionPolicy.cornerBlendProgress(exp)
+                    val smoothBlend = cornerBlend * cornerBlend
+                    val topPx = with(density) { (maxCornerRadius * (1f - smoothBlend)).toPx() }
+                    val bottomPx = with(density) { (28.dp * (1f - exp)).toPx() }
+                    val bottomEdgePx = screenHeightState.floatValue - miniBottomOffsetState.floatValue * (1f - exp)
+                    val visualHeight = (bottomEdgePx - offsetAnim.value).coerceIn(0f, size.height)
+                    return androidx.compose.ui.graphics.Outline.Rounded(
+                        androidx.compose.ui.geometry.RoundRect(
+                            left = 0f,
+                            top = 0f,
+                            right = size.width,
+                            bottom = visualHeight,
+                            topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(topPx, topPx),
+                            topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(topPx, topPx),
+                            bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(bottomPx, bottomPx),
+                            bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(bottomPx, bottomPx)
+                        )
+                    )
+                }
+            }
+        }
 
         val dragModifier = Modifier.draggable(
             orientation = Orientation.Vertical,
+            enabled = !isExpanded || gesturePlayerSwipeDismiss,
             state = rememberDraggableState { delta ->
-                dragOffset = (dragOffset + delta).coerceIn(
-                    minimumValue = expandedOffset - targetOffset,
-                    maximumValue = screenHeightPx - targetOffset
-                )
+                isDraggingSheet = true
+                val next = (offsetAnim.value + delta).coerceIn(expandedOffset, screenHeightState.floatValue)
+                scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    offsetAnim.snapTo(next)
+                }
             },
             onDragStopped = { velocity ->
-                val currentOffset = targetOffset + dragOffset
+                val currentOffset = offsetAnim.value
+                val currentCollapsed = collapsedOffsetState.floatValue
                 if (isExpanded) {
-                    if (currentOffset > collapsedOffset * 0.3f || velocity > 1000f) {
+                    isDraggingSheet = false
+                    if (currentOffset > currentCollapsed * 0.3f || velocity > 1000f) {
                         onCollapse()
                     }
                 } else {
-                    if (currentOffset > collapsedOffset + with(density) { 40.dp.toPx() } || velocity > 1000f) {
+                    isDraggingSheet = false
+                    if (currentOffset > currentCollapsed + with(density) { 40.dp.toPx() } || velocity > 1000f) {
                         onMiniPlayerDismiss()
-                    } else if (currentOffset < collapsedOffset * 0.7f || velocity < -1000f) {
+                    } else if (currentOffset < currentCollapsed * 0.7f || velocity < -1000f) {
                         onExpand()
                     }
                 }
-                dragOffset = 0f
             }
         )
 
-        val sheetBackgroundAlpha = if (isExpanded) {
-            1f
-        } else if (dragOffset != 0f) {
-            ((collapsedOffset - animatedOffset) / collapsedOffset).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        val sheetBackgroundColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = sheetBackgroundAlpha)
-
+        val surfaceContainerColor = MaterialTheme.colorScheme.surfaceContainer
         val isTablet = windowScreenWidthDp() >= 600
 
-        val miniPlayerAlpha = (1f - (expansionFraction / 0.25f)).coerceIn(0f, 1f)
-        val expandedPlayerAlpha = ((expansionFraction - 0.20f) / 0.80f).coerceIn(0f, 1f)
+        // Threshold-only derived states: recomposition occurs only when crossing 0.15f/0.25f/visibility.
+        val isBelowQuarterExpansion by remember {
+            androidx.compose.runtime.derivedStateOf {
+                expansionFractionProvider() < FullPlayerCompositionPolicy.MINI_FADE_END_FRACTION
+            }
+        }
+        val isMiniClickable by remember {
+            androidx.compose.runtime.derivedStateOf {
+                expansionFractionProvider() < 0.15f && !isDraggingSheet
+            }
+        }
+        val isTabletCompact by remember(isTablet) {
+            androidx.compose.runtime.derivedStateOf {
+                isTablet && expansionFractionProvider() < 0.15f
+            }
+        }
+        var hasExpandedOnce by remember { mutableStateOf(isExpanded) }
+        LaunchedEffect(isExpanded) {
+            if (isExpanded) hasExpandedOnce = true
+        }
+        LaunchedEffect(Unit) {
+            if (!hasExpandedOnce) {
+                kotlinx.coroutines.delay(250)
+                hasExpandedOnce = true
+            }
+        }
+        val shouldRenderExpandedPlayer by remember(isExpanded, hasExpandedOnce) {
+            androidx.compose.runtime.derivedStateOf {
+                FullPlayerCompositionPolicy.shouldComposeExpandedContent(
+                    expansionFraction = expansionFractionProvider(),
+                    isExpanded = isExpanded,
+                    wasPreviouslyExpanded = hasExpandedOnce
+                )
+            }
+        }
+        val keepFullLayoutHeight by remember(isExpanded) {
+            androidx.compose.runtime.derivedStateOf {
+                isExpanded || isDraggingSheet || offsetAnim.isRunning || expansionFractionProvider() > FullPlayerCompositionPolicy.SHEET_VISIBLE_THRESHOLD
+            }
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .offset { IntOffset(0, animatedOffset.roundToInt()) }
+                .offset { IntOffset(0, offsetAnim.value.roundToInt()) }
         ) {
-            val sheetContainerModifier = if (isTablet && expansionFraction < 0.15f) {
-                Modifier
-                    .fillMaxWidth()
-                    .height(sheetHeightDp)
+            // Keep child layout height constant while opening/closing so sheet animations clip in GPU graphicsLayer.
+            val baseHeightModifier = Modifier
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val targetHeight = if (keepFullLayoutHeight) {
+                        screenHeightState.floatValue.roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+                    } else {
+                        miniPlayerHeightPx.coerceIn(constraints.minHeight, constraints.maxHeight)
+                    }
+                    val placeable = measurable.measure(
+                        constraints.copy(minHeight = targetHeight, maxHeight = targetHeight)
+                    )
+                    layout(placeable.width, placeable.height) {
+                        placeable.placeRelative(0, 0)
+                    }
+                }
+
+            val sheetContainerModifier = if (isTabletCompact) {
+                baseHeightModifier
             } else {
-                Modifier
-                    .fillMaxWidth()
-                    .height(sheetHeightDp)
-                    .clip(sheetShape)
-                    .background(sheetBackgroundColor, sheetShape)
+                baseHeightModifier
+                    .graphicsLayer {
+                        clip = true
+                        shape = sheetShape
+                    }
+                    .drawBehind {
+                        val exp = expansionFractionProvider()
+                        val bgAlpha = if (isExpanded) 1f else exp
+                        if (bgAlpha > 0f) {
+                            val bottomEdgePx = screenHeightState.floatValue - miniBottomOffsetState.floatValue * (1f - exp)
+                            val visualHeight = (bottomEdgePx - offsetAnim.value).coerceIn(0f, size.height)
+                            drawRect(
+                                color = surfaceContainerColor.copy(alpha = bgAlpha),
+                                size = androidx.compose.ui.geometry.Size(size.width, visualHeight)
+                            )
+                        }
+                    }
                     .then(dragModifier)
             }
 
             Box(
                 modifier = sheetContainerModifier
             ) {
-                val miniPlayerContainerModifier = if (isTablet && expansionFraction < 0.15f) {
+                val miniPlayerContainerModifier = if (isTabletCompact) {
                     Modifier
                         .fillMaxWidth()
                         .height(miniPlayerHeight)
-                        .zIndex(if (expansionFraction < 0.25f) 1f else 0f)
-                        .graphicsLayer { alpha = miniPlayerAlpha }
+                        .zIndex(if (isBelowQuarterExpansion) 1f else 0f)
+                        .graphicsLayer {
+                            alpha = FullPlayerCompositionPolicy.miniPlayerAlpha(expansionFractionProvider())
+                        }
                 } else {
                     Modifier
                         .fillMaxWidth()
                         .height(miniPlayerHeight)
-                        .zIndex(if (expansionFraction < 0.25f) 1f else 0f)
-                        .graphicsLayer { alpha = miniPlayerAlpha }
-                        .clip(sheetShape)
-                        .clickable(enabled = expansionFraction < 0.15f && dragOffset == 0f) {
+                        .zIndex(if (isBelowQuarterExpansion) 1f else 0f)
+                        .graphicsLayer {
+                            alpha = FullPlayerCompositionPolicy.miniPlayerAlpha(expansionFractionProvider())
+                        }
+                        .clickable(enabled = isMiniClickable) {
                             onExpand()
                         }
                 }
@@ -251,15 +373,32 @@ fun RhythmPlayerSheet(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                
+
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(if (expansionFraction >= 0.25f) 1f else 0f)
-                        .graphicsLayer { alpha = expandedPlayerAlpha }
-                        .clip(sheetShape)
+                        .zIndex(if (!isBelowQuarterExpansion) 1f else 0f)
+                        .layout { measurable, constraints ->
+                            val fullHeight = screenHeightPx.roundToInt().coerceAtLeast(1)
+                            val placeable = measurable.measure(
+                                constraints.copy(
+                                    minWidth = constraints.maxWidth,
+                                    maxWidth = constraints.maxWidth,
+                                    minHeight = fullHeight,
+                                    maxHeight = fullHeight
+                                )
+                            )
+                            val layoutHeight = constraints.maxHeight.coerceIn(0, fullHeight)
+                            layout(placeable.width, layoutHeight) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        }
+                        .graphicsLayer {
+                            alpha = FullPlayerCompositionPolicy.expandedPlayerAlpha(expansionFractionProvider())
+                        }
                 ) {
-                    PlayerScreen(
+                    if (shouldRenderExpandedPlayer) {
+                        WithoutPlatformOverscroll {
+                            PlayerScreen(
                         song = song,
                         isPlaying = isPlaying,
                         progress = progress,
@@ -326,9 +465,11 @@ fun RhythmPlayerSheet(
                         musicViewModel = musicViewModel,
                         navController = navController,
                         isStreamingMode = isStreamingMode,
-                        swipeToDismissEnabled = false,
-                        expansionFraction = expansionFraction
-                    )
+                                swipeToDismissEnabled = false,
+                                expansionFractionProvider = expansionFractionProvider
+                            )
+                        }
+                    }
                 }
             }
         }

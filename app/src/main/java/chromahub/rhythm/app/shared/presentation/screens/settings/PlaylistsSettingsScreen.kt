@@ -120,6 +120,7 @@ import chromahub.rhythm.app.shared.presentation.components.bottomsheets.Licenses
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.UpdateBottomSheet
 import chromahub.rhythm.app.ui.utils.LazyListStateSaver
 import chromahub.rhythm.app.features.local.presentation.viewmodel.MusicViewModel
+import chromahub.rhythm.app.shared.presentation.viewmodel.rememberMusicViewModel
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveShapeProvider
 import chromahub.rhythm.app.shared.presentation.components.common.ExpressiveShapes
 import chromahub.rhythm.app.shared.presentation.components.common.buildSplashBackdropShapes
@@ -152,7 +153,6 @@ import chromahub.rhythm.app.shared.presentation.components.common.rememberExpres
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationProgressDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationResultDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.AppRestartDialog
-import chromahub.rhythm.app.shared.presentation.components.player.PlayerChipOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.HomeSectionOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.LibraryTabOrderBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.Material3SettingsGroup
@@ -173,7 +173,7 @@ fun PlaylistsSettingsScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val appSettings = AppSettings.getInstance(context)
-    val musicViewModel: MusicViewModel = viewModel()
+    val musicViewModel: MusicViewModel = rememberMusicViewModel()
     val playlists by musicViewModel.playlists.collectAsState()
     val defaultPlaylistsEnabled by appSettings.defaultPlaylistsEnabled.collectAsState()
 
@@ -258,7 +258,7 @@ fun PlaylistsSettingsScreen(
                     SettingItem(
                         icon = null,
                         title = playlist.name,
-                        description = "${playlist.songs.size} songs",
+                        description = pluralStringResource(R.plurals.playlist_song_count, playlist.songs.size, playlist.songs.size),
                         onClick = null,
                         data = playlist.id
                     )
@@ -281,7 +281,7 @@ fun PlaylistsSettingsScreen(
                     SettingItem(
                         icon = null,
                         title = playlist.name,
-                        description = "${playlist.songs.size} songs",
+                        description = pluralStringResource(R.plurals.playlist_song_count, playlist.songs.size, playlist.songs.size),
                         onClick = null,
                         data = playlist.id
                     )

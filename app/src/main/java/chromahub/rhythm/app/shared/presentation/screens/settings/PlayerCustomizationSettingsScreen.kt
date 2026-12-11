@@ -11,6 +11,7 @@ import chromahub.rhythm.app.shared.presentation.components.bottomsheets.Adaptive
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.RhythmAdaptiveModalSheet
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SheetAdaptiveType
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.StandardBottomSheetHeader
+import chromahub.rhythm.app.shared.presentation.components.bottomsheets.groupedBottomSheetItemShape
 
 
 
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
+import chromahub.rhythm.app.shared.presentation.screens.player.SeekIntervalPolicy
 
 import android.app.Activity
 import android.content.ClipData
@@ -64,8 +66,9 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import chromahub.rhythm.app.shared.presentation.components.common.rememberSyncedSliderState
+import kotlin.math.roundToInt
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
@@ -145,6 +148,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.TextView
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.text.HtmlCompat
 import chromahub.rhythm.app.shared.presentation.components.common.M3FourColorCircularLoader
@@ -155,7 +159,7 @@ import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistImpor
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationProgressDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.PlaylistOperationResultDialog
 import chromahub.rhythm.app.shared.presentation.components.dialogs.AppRestartDialog
-import chromahub.rhythm.app.shared.presentation.components.player.PlayerChipOrderBottomSheet
+import chromahub.rhythm.app.shared.presentation.components.player.MaterialControlsOrderBottomSheet
 import chromahub.rhythm.app.shared.presentation.components.player.ExpressiveBottomButtonsOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.HomeSectionOrderBottomSheet
 import chromahub.rhythm.app.features.local.presentation.components.settings.LibraryTabOrderBottomSheet
@@ -179,10 +183,9 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
     // State variables
     val playerThemeId by appSettings.playerThemeId.collectAsState()
     val isExpressiveActive = playerThemeId != "MATERIAL"
-    val playerShowGradientOverlay by appSettings.playerShowGradientOverlay.collectAsState()
     val playerShowSeekButtons by appSettings.playerShowSeekButtons.collectAsState()
+    val playerSeekIntervalSeconds by appSettings.playerSeekIntervalSeconds.collectAsState()
     val playerTextAlignment by appSettings.playerTextAlignment.collectAsState()
-    val playerShowSongInfoOnArtwork by appSettings.playerShowSongInfoOnArtwork.collectAsState()
     val playerArtworkCornerRadius by appSettings.playerArtworkCornerRadius.collectAsState()
     val playerShowAudioQualityBadges by appSettings.playerShowAudioQualityBadges.collectAsState()
     val expressiveQualityBadgeAlwaysVisible by appSettings.expressiveQualityBadgeAlwaysVisible.collectAsState()
@@ -190,8 +193,12 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
     val playerAmbientBackdropEnabled by appSettings.playerAmbientBackdropEnabled.collectAsState()
     val playerAmbientBackdropIntensity by appSettings.playerAmbientBackdropIntensity.collectAsState()
     val playerAmbientInfiniteZoom by appSettings.playerAmbientInfiniteZoom.collectAsState()
-    val playerAccentBackgroundEnabled by appSettings.playerAccentBackgroundEnabled.collectAsState()
+    val agslFluidBackdropEnabled by appSettings.uiPrefs.agslFluidBackdropEnabled.collectAsState()
+    val playerArtworkColorIgnoreTheme by appSettings.playerArtworkColorIgnoreTheme.collectAsState()
     val playerMergeControlsToBottom by appSettings.playerMergeControlsToBottom.collectAsState()
+    val materialMoveControlsUp by appSettings.materialMoveControlsUp.collectAsState()
+    val materialAutoHideLyricsControls by appSettings.materialAutoHideLyricsControls.collectAsState()
+    val materialAmbientBackdropEnabled by appSettings.materialAmbientBackdropEnabled.collectAsState()
     val playerGlassIntensity by appSettings.playerGlassIntensity.collectAsState()
 
     // Progress bar settings
@@ -266,7 +273,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                 )
             }
 
-            // Player Controls Section — only shown for Rhythm (Material) theme; Expressive has no chips
+            // Player Controls Section
             if (!isExpressiveActive) item {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
@@ -277,14 +284,58 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                 )
                 Material3SettingsGroup(
                     items = listOf(
+                        Material3SettingsItem(
+                            icon = MaterialSymbolIcon("blur_on"),
+                            title = { Text(context.getString(R.string.player_background_style)) },
+                            description = {
+                                Column {
+                                    Text(context.getString(R.string.player_material_background_style_desc))
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    ExpressiveButtonGroup(
+                                        items = listOf(
+                                            context.getString(R.string.player_background_style_default),
+                                            context.getString(R.string.player_background_style_ambient)
+                                        ),
+                                        selectedIndex = if (materialAmbientBackdropEnabled) 1 else 0,
+                                        onItemClick = { index ->
+                                            HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
+                                            appSettings.setMaterialAmbientBackdropEnabled(index == 1)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        ),
                         toMaterial3SettingsItem(
                             context = context,
                             hapticFeedback = haptics,
                             item = SettingItem(
                                 icon = MaterialSymbolIcon("reorder"),
-                                title = context.getString(R.string.settings_chip_order),
-                                description = context.getString(R.string.settings_chip_order_desc),
+                                title = context.getString(R.string.settings_material_controls_order),
+                                description = context.getString(R.string.settings_material_controls_order_desc),
                                 onClick = { showChipOrderBottomSheet = true }
+                            )
+                        ),
+                        toMaterial3SettingsItem(
+                            context = context,
+                            hapticFeedback = haptics,
+                            item = SettingItem(
+                                icon = MaterialSymbolIcon("vertical_align_top"),
+                                title = context.getString(R.string.settings_material_move_controls_up),
+                                description = context.getString(R.string.settings_material_move_controls_up_desc),
+                                toggleState = materialMoveControlsUp,
+                                onToggleChange = { appSettings.setMaterialMoveControlsUp(it) }
+                            )
+                        ),
+                        toMaterial3SettingsItem(
+                            context = context,
+                            hapticFeedback = haptics,
+                            item = SettingItem(
+                                icon = MaterialSymbolIcon("visibility_off"),
+                                title = context.getString(R.string.settings_material_auto_hide_lyrics),
+                                description = context.getString(R.string.settings_material_auto_hide_lyrics_desc),
+                                toggleState = materialAutoHideLyricsControls,
+                                onToggleChange = { appSettings.setMaterialAutoHideLyricsControls(it) }
                             )
                         )
                     ),
@@ -307,24 +358,11 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                             context = context,
                             hapticFeedback = haptics,
                             item = SettingItem(
-                                icon = MaterialSymbolIcon("gradient"),
-                                title = context.getString(R.string.settings_artwork_overlay),
-                                description = if (isExpressiveActive) context.getString(R.string.lyrics_settings_not_supported_expressive) else context.getString(R.string.settings_artwork_overlay_desc),
-                                toggleState = playerShowGradientOverlay,
-                                onToggleChange = { appSettings.setPlayerShowGradientOverlay(it) },
-                                enabled = !isExpressiveActive
-                            )
-                        ),
-                        toMaterial3SettingsItem(
-                            context = context,
-                            hapticFeedback = haptics,
-                            item = SettingItem(
-                                icon = RhythmIcons.Info,
-                                title = context.getString(R.string.settings_song_info_artwork),
-                                description = if (isExpressiveActive) context.getString(R.string.lyrics_settings_not_supported_expressive) else context.getString(R.string.settings_song_info_artwork_desc),
-                                toggleState = playerShowSongInfoOnArtwork,
-                                onToggleChange = { appSettings.setPlayerShowSongInfoOnArtwork(it) },
-                                enabled = !isExpressiveActive
+                                icon = MaterialSymbolIcon("palette"),
+                                title = context.getString(R.string.player_artwork_color_ignore_theme),
+                                description = context.getString(R.string.player_artwork_color_ignore_theme_desc),
+                                toggleState = playerArtworkColorIgnoreTheme,
+                                onToggleChange = { appSettings.setPlayerArtworkColorIgnoreTheme(it) }
                             )
                         ),
                         toMaterial3SettingsItem(
@@ -365,16 +403,62 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                 )
                 Material3SettingsGroup(
                     items = listOf(
-                        toMaterial3SettingsItem(
-                            context = context,
-                            hapticFeedback = haptics,
-                            item = SettingItem(
-                                icon = MaterialSymbolIcon("blur_on"),
-                                title = context.getString(R.string.player_ambient_backdrop),
-                                description = context.getString(R.string.player_ambient_desc),
-                                toggleState = playerAmbientBackdropEnabled,
-                                onToggleChange = { appSettings.setPlayerAmbientBackdropEnabled(it) }
-                            )
+                        Material3SettingsItem(
+                            icon = MaterialSymbolIcon("blur_on"),
+                            title = { Text(context.getString(R.string.player_background_style)) },
+                            description = {
+                                Column {
+                                    Text(context.getString(R.string.player_background_style_desc))
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    ExpressiveButtonGroup(
+                                        items = listOf(
+                                            context.getString(R.string.player_background_style_accent),
+                                            context.getString(R.string.player_background_style_ambient)
+                                        ),
+                                        selectedIndex = if (playerAmbientBackdropEnabled) 1 else 0,
+                                        onItemClick = { index ->
+                                            HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
+                                            if (index == 1) {
+                                                appSettings.setPlayerAmbientBackdropEnabled(true)
+                                            } else {
+                                                appSettings.setPlayerAccentBackgroundEnabled(true)
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        ),
+                        Material3SettingsItem(
+                            icon = MaterialSymbolIcon("water_drop"),
+                            title = { Text(context.getString(R.string.player_ambient_backdrop_style)) },
+                            description = {
+                                Column {
+                                    val isAndroid13Plus = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+                                    Text(
+                                        if (isAndroid13Plus) {
+                                            context.getString(R.string.player_ambient_backdrop_style_desc)
+                                        } else {
+                                            context.getString(R.string.exp_backdrop_requires_13)
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    val isReactiveCapable = playerAmbientBackdropEnabled && isAndroid13Plus
+                                    ExpressiveButtonGroup(
+                                        items = listOf(
+                                            context.getString(R.string.player_ambient_style_blur),
+                                            context.getString(R.string.player_ambient_style_reactive)
+                                        ),
+                                        selectedIndex = if (isReactiveCapable && agslFluidBackdropEnabled) 1 else 0,
+                                        enabled = isReactiveCapable,
+                                        onItemClick = { index ->
+                                            HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
+                                            appSettings.uiPrefs.setAgslFluidBackdropEnabled(index == 1)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         ),
                         toMaterial3SettingsItem(
                             context = context,
@@ -388,17 +472,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                 enabled = playerAmbientBackdropEnabled
                             )
                         ),
-                        toMaterial3SettingsItem(
-                            context = context,
-                            hapticFeedback = haptics,
-                            item = SettingItem(
-                                icon = MaterialSymbolIcon("colorize"),
-                                title = context.getString(R.string.player_accent_background),
-                                description = context.getString(R.string.player_accent_background_desc),
-                                toggleState = playerAccentBackgroundEnabled,
-                                onToggleChange = { appSettings.setPlayerAccentBackgroundEnabled(it) }
-                            )
-                        ),
+
                         toMaterial3SettingsItem(
                             context = context,
                             hapticFeedback = haptics,
@@ -450,13 +524,53 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                             context = context,
                             hapticFeedback = haptics,
                             item = SettingItem(
-                                icon = RhythmIcons.Forward10,
+                                icon = MaterialSymbolIcon(
+                                    SeekIntervalPolicy.forwardSymbolName(playerSeekIntervalSeconds),
+                                    defaultWeight = 500
+                                ),
                                 title = context.getString(R.string.settings_seek_buttons),
-                                description = if (isExpressiveActive) context.getString(R.string.lyrics_settings_not_supported_expressive) else context.getString(R.string.settings_seek_buttons_desc),
+                                description = context.getString(
+                                    R.string.settings_seek_buttons_interval_desc,
+                                    playerSeekIntervalSeconds
+                                ),
                                 toggleState = playerShowSeekButtons,
                                 onToggleChange = { appSettings.setPlayerShowSeekButtons(it) },
-                                enabled = !isExpressiveActive
+                                enabled = true
                             )
+                        ),
+                        Material3SettingsItem(
+                            icon = MaterialSymbolIcon("timer"),
+                            title = { Text(context.getString(R.string.settings_seek_interval)) },
+                            enabled = playerShowSeekButtons,
+                            description = {
+                                Column {
+                                    Text(
+                                        pluralStringResource(
+                                            R.plurals.settings_seek_interval_desc,
+                                            playerSeekIntervalSeconds,
+                                            playerSeekIntervalSeconds
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    val selectedIndex = SeekIntervalPolicy.VALID_INTERVALS_SECONDS
+                                        .indexOf(SeekIntervalPolicy.sanitizeIntervalSeconds(playerSeekIntervalSeconds))
+                                        .coerceAtLeast(0)
+                                    ExpressiveButtonGroup(
+                                        items = SeekIntervalPolicy.VALID_INTERVALS_SECONDS.map { seconds ->
+                                            context.getString(R.string.settings_seek_interval_option, seconds)
+                                        },
+                                        selectedIndex = selectedIndex,
+                                        onItemClick = { index ->
+                                            HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
+                                            SeekIntervalPolicy.VALID_INTERVALS_SECONDS.getOrNull(index)?.let {
+                                                appSettings.setPlayerSeekIntervalSeconds(it)
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = playerShowSeekButtons
+                                    )
+                                }
+                            }
                         ),
                         toMaterial3SettingsItem(
                             context = context,
@@ -641,7 +755,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
     }
 
     if (showChipOrderBottomSheet) {
-        PlayerChipOrderBottomSheet(
+        MaterialControlsOrderBottomSheet(
             onDismiss = { showChipOrderBottomSheet = false },
             appSettings = appSettings,
             haptics = haptics
@@ -729,17 +843,14 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 24.dp)
             ) {
-                val radiusSliderState = remember(tempRadius) {
-                    SliderState(
-                        value = tempRadius.toFloat(),
-                        steps = 39,
-                        trackRange = 0f..40f
-                    )
-                }
-                radiusSliderState.value = tempRadius.toFloat()
+                val radiusSliderState = rememberSyncedSliderState(
+                    value = tempRadius.toFloat(),
+                    steps = 39,
+                    valueRange = 0f..40f
+                )
                 Slider(
                     state = radiusSliderState,
-                    onValueChange = { tempRadius = it.toInt() },
+                    onValueChange = { tempRadius = it.roundToInt() },
                     onValueChangeFinished = {
                         HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
                         appSettings.setPlayerArtworkCornerRadius(tempRadius)
@@ -812,14 +923,11 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 24.dp)
             ) {
-                val intensitySliderState = remember(tempIntensity) {
-                    SliderState(
-                        value = tempIntensity,
-                        steps = 39,
-                        trackRange = 0.0f..1.0f
-                    )
-                }
-                intensitySliderState.value = tempIntensity
+                val intensitySliderState = rememberSyncedSliderState(
+                    value = tempIntensity,
+                    steps = 39,
+                    valueRange = 0.0f..1.0f
+                )
                 Slider(
                     state = intensitySliderState,
                     onValueChange = { tempIntensity = it },
@@ -1346,25 +1454,28 @@ fun PlayerTextAlignmentBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(scrollState)
-                    .padding(start = 24.dp, end = 24.dp + endPadding, top = 8.dp, bottom = 24.dp)
+                    .padding(start = 24.dp, end = 24.dp + endPadding, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                listOf(
+                val options = listOf(
                     Triple("START", "Left", MaterialSymbolIcon("align_horizontal_left", filled = true)),
                     Triple("CENTER", "Center", MaterialSymbolIcon("format_align_center")),
                     Triple("END", "Right", MaterialSymbolIcon("align_horizontal_right", filled = true))
-                ).forEach { (value, label, icon) ->
+                )
+                val descriptions = listOf(
+                    stringResource(R.string.text_alignment_left_desc),
+                    stringResource(R.string.text_alignment_center_desc),
+                    stringResource(R.string.text_alignment_right_desc)
+                )
+                options.forEachIndexed { index, (value, label, icon) ->
                     val isSelected = currentAlignment == value
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected)
-                                MaterialTheme.colorScheme.primaryContainer
-                            else
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                        ),
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = groupedBottomSheetItemShape(index, options.size),
+                        color = if (isSelected)
+                            MaterialTheme.colorScheme.primaryContainer
+                        else
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
                         onClick = {
                             HapticUtils.performHapticFeedback(context, haptics, HapticType.LIGHT)
                             onAlignmentSelected(value)
@@ -1373,44 +1484,40 @@ fun PlayerTextAlignmentBottomSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isSelected)
-                                    MaterialTheme.colorScheme.primary
-                                else
-                                    MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = label,
-                                        tint = if (isSelected)
-                                            MaterialTheme.colorScheme.onPrimary
-                                        else
-                                            MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected)
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = if (isSelected)
                                     MaterialTheme.colorScheme.onPrimaryContainer
                                 else
-                                    MaterialTheme.colorScheme.onSurface
+                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
                             )
-                            Spacer(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSelected)
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    else
+                                        MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = descriptions[index],
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isSelected)
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                                    else
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             if (isSelected) {
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Icon(
                                     imageVector = RhythmIcons.Check,
                                     contentDescription = stringResource(R.string.streaming_selected),

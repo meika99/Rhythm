@@ -7,6 +7,8 @@ package chromahub.rhythm.app.shared.presentation.components.bottomsheets
 import chromahub.rhythm.app.shared.presentation.components.bottomsheets.SheetAdaptiveType
 
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
+import chromahub.rhythm.app.ui.theme.ActiveItemCornerRadius
+import chromahub.rhythm.app.ui.theme.ActiveItemShape
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 
@@ -806,12 +808,7 @@ private fun NowPlayingCard(
         label = "pulseAlpha"
     )
     
-    val cardShape = RoundedCornerShape(
-        topStart = 26.dp,
-        topEnd = 20.dp,
-        bottomStart = 20.dp,
-        bottomEnd = 30.dp
-    )
+    val cardShape = ActiveItemShape
 
     Card(
         onClick = onClick,
@@ -907,6 +904,7 @@ private fun QueueItem(
     isDragging: Boolean,
     onSongClick: () -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
     showDragHandle: Boolean = true,
     dragHandleModifier: Modifier = Modifier
 ) {
@@ -949,7 +947,7 @@ private fun QueueItem(
         label = "queueItemSubtitleColor"
     )
 
-    val liftedCorner = 24.dp
+    val liftedCorner = ActiveItemCornerRadius
     // Ramp the shadow only after the drag morph settles so it isn't clipped mid-morph.
     var liftShadowReady by remember { mutableStateOf(false) }
     LaunchedEffect(dragActive) {
@@ -996,7 +994,7 @@ private fun QueueItem(
 
     Surface(
         onClick = onSongClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = animatedShape,
         color = cardColor,
         contentColor = MaterialTheme.colorScheme.onSurface,

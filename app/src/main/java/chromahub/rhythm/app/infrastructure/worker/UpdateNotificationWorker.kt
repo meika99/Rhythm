@@ -20,7 +20,9 @@ import chromahub.rhythm.app.activities.MainActivity
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.network.NetworkManager
+import chromahub.rhythm.app.network.NightlyBuildResolver
 import chromahub.rhythm.app.util.VersionComparator
+import chromahub.rhythm.app.util.diagnostics.SessionMarker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
@@ -117,8 +119,9 @@ class UpdateNotificationWorker(
     private val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
     private var lastCheckErrorMessage: String? = null
     
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        return@withContext try {
+    override suspend fun doWork(): Result = SessionMarker.traceWorker(applicationContext, "update_check") {
+        withContext(Dispatchers.IO) {
+            return@withContext try {
             Log.d(TAG, "Starting update check via webhook worker...")
             
             // Check if updates are enabled
@@ -139,7 +142,7 @@ class UpdateNotificationWorker(
                 return@withContext Result.success()
             }
             
-            val currentChannel = appSettings.updateChannel.value
+            val currentChannel = appSettings.updateChannel.value.lowercase(Locale.ROOT).trim()
             
             // Perform smart polling check
             when (checkForUpdateWithSmartPolling(currentChannel)) {
@@ -183,6 +186,7 @@ class UpdateNotificationWorker(
             )
             Result.retry()
         }
+        }
     }
     
     /**
@@ -201,20 +205,14 @@ class UpdateNotificationWorker(
             Log.d(TAG, "Consecutive 304 responses: $consecutiveNotModified")
             
             if (channel == "nightly") {
-                var nightlyVersionTag: String? = null
-                val runsResponse = gitHubApiService.getWorkflowRuns("cromaguy", "Rhythm", "nightly.yml")
-                if (runsResponse.isSuccessful && runsResponse.body() != null) {
-                    val latestRun = runsResponse.body()?.workflow_runs?.firstOrNull {
-                        it.status == "completed" && it.conclusion == "success"
+                val nightlyBuild =
+                    try {
+                        NightlyBuildResolver.resolveLatest(applicationContext)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Nightly resolution failed", e)
+                        null
                     }
-                    if (latestRun != null) {
-                        val shortSha = latestRun.head_sha.take(7)
-                        val cleanedBaseName = BuildConfig.VERSION_NAME
-                            .replace(" Beta", "")
-                            .replace(Regex("-nightly-r\\d+-[0-9a-f]+", RegexOption.IGNORE_CASE), "")
-                        nightlyVersionTag = "$cleanedBaseName-nightly-r${latestRun.run_number}-$shortSha"
-                    }
-                }
+                val nightlyVersionTag: String? = nightlyBuild?.versionName
 
                 // Also check releases for any equal/higher Stable or Beta releases
                 var releaseVersionTag: String? = null
@@ -239,6 +237,7 @@ class UpdateNotificationWorker(
                     val isNewer = VersionComparator.isNewer(
                         candidate = bestCandidateTag,
                         current = BuildConfig.VERSION_NAME,
+                        isCandidatePreRelease = nightlyBuild != null && bestCandidateTag == nightlyBuild.versionName,
                         isCurrentPreRelease = BuildConfig.IS_NIGHTLY || BuildConfig.VERSION_NAME.contains("Beta", ignoreCase = true),
                     )
                     val isSameAsLast = lastVersionTag == bestCandidateTag
@@ -261,7 +260,7 @@ class UpdateNotificationWorker(
                     }
                 }
 
-                lastCheckErrorMessage = "No builds or releases found on GitHub"
+                lastCheckErrorMessage = applicationContext.getString(R.string.updates_no_nightly_builds)
                 return UpdateCheckResult.ERROR
             }
 

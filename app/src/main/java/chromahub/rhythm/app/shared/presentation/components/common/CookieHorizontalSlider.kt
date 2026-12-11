@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Parametric 8-sided rounded star / cookie shape matching PixelPlayer design.
+ * Parametric 8-sided rounded star slider thumb.
  */
 class RoundedStarShape(
     private val sides: Int = 8,
@@ -263,9 +263,11 @@ fun CookieHorizontalSlider(
                                     break
                                 }
 
-                                if (pointerChange.position.x != pointerChange.previousPosition.x) {
+                                if (pointerChange.position != pointerChange.previousPosition) {
                                     pointerChange.consume()
-                                    dispatchValue(pointerChange.position.x)
+                                    if (pointerChange.position.x != pointerChange.previousPosition.x) {
+                                        dispatchValue(pointerChange.position.x)
+                                    }
                                 }
                             }
                         } finally {

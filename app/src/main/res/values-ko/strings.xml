@@ -35,7 +35,6 @@
     <string name="settings_rhythm_pulse_notifications">Rhythm 팁 알림</string>
     <string name="settings_rhythm_pulse_notifications_desc">친절한 알림과 청취 팁을 받아보세요.</string>
     <string name="settings_rhythm_pulse_interval">팁 간격</string>
-    <string name="settings_rhythm_pulse_interval_dialog_title">Rhythm 팁 간격</string>
     <!-- Settings - Queue & Playback -->
     <!-- Settings - Queue -->
     <string name="settings_queue">대기열</string>
@@ -458,12 +457,6 @@
     <string name="onboarding_rhythm_guard_age_hint">연령 프로필은 Rhythm Guard가 보다 안전한 청취 제한을 권장하는 데 도움이 됩니다.</string>
     <string name="onboarding_rhythm_guard_tip_1">자동 모드는 최소한의 설정으로 더 안전한 기본값을 적용합니다.</string>
     <string name="onboarding_rhythm_guard_tip_3">수동 모드에서는 경고 및 임계값을 완벽하게 제어할 수 있습니다.</string>
-    <string name="onboarding_full_tour_prompt_title">전체 설정 둘러보기를 계속하시겠습니까?</string>
-    <string name="onboarding_full_tour_prompt_desc">코어 설정이 완료되었습니다. 계속해서 고급 사용자 정의를 진행하거나, 지금 완료하고 나중에 설정에서 나머지 부분을 살펴보세요.</string>
-    <string name="onboarding_full_tour_prompt_tip_1">전체 둘러보기에는 재생, 테마, 제스처 및 미디어 검색 옵션이 포함됩니다.</string>
-    <string name="onboarding_full_tour_prompt_tip_3">여기에는 영구적인 것이 없습니다. 모든 선택 사항은 나중에 변경할 수 있습니다.</string>
-    <string name="onboarding_continue_full_tour">전체 둘러보기 계속</string>
-    <string name="onboarding_finish_now">지금 설정 완료</string>
     <string name="onboarding_step_progress">%2$d 중 %1$d</string>
     <string name="onboarding_media_scan_title">음악 라이브러리 필터링</string>
     <string name="onboarding_media_scan_desc">라이브러리에 표시되는 오디오 파일을 제어합니다. 블랙리스트 모드를 사용하여 원치 않는 파일(벨소리, 알림)을 숨기거나 화이트리스트 모드를 사용하여 특정 음악 폴더만 표시할 수 있습니다.</string>
@@ -472,10 +465,6 @@
     <string name="onboarding_media_scan_whitelist">화이트리스트 모드: 선택한 폴더의 노래만 표시</string>
     <string name="onboarding_complete_title">모든 준비가 완료되었습니다!</string>
     <string name="onboarding_complete_desc">Rhythm이(가) 플레이할 준비가 되었습니다! 음악 라이브러리가 백그라운드에서 검색되고 있습니다. 구성된 내용은 다음과 같습니다.</string>
-    <string name="onboarding_whats_next">다음은 무엇입니까?</string>
-    <string name="onboarding_next_browse">노래, 앨범, 아티스트 찾아보기</string>
-    <string name="onboarding_next_create">첫 번째 재생목록 만들기</string>
-    <string name="onboarding_next_finetune">이퀄라이저로 오디오 미세 조정</string>
     <string name="onboarding_settings_change">모든 설정은 설정에서 언제든지 변경할 수 있습니다.</string>
     <!-- Onboarding Navigation -->
     <string name="onboarding_back">뒤로</string>
@@ -545,13 +534,6 @@
     <string name="option_library">도서관</string>
     <!-- Onboarding Media Scan -->
     <string name="onboarding_how_it_works">작동 원리</string>
-    <!-- Onboarding Setup Complete -->
-    <string name="onboarding_library_configured">라이브러리 구성됨</string>
-    <string name="onboarding_library_configured_desc">음악 라이브러리 구성 기본 설정이 지정되었습니다.</string>
-    <string name="onboarding_theme_applied">테마 적용</string>
-    <string name="onboarding_theme_applied_desc">사용자 정의 테마 및 모양 설정이 준비되었습니다</string>
-    <string name="onboarding_backup_options">백업 옵션</string>
-    <string name="onboarding_backup_options_desc">자동 백업 및 복원 설정 구성</string>
     <!-- Onboarding Update Status UI -->
     <string name="onboarding_in_progress">진행 중</string>
     <string name="onboarding_dismiss">닫기</string>
@@ -604,16 +586,7 @@
     <string name="miniplayer_swipe_right_hint">← 이전</string>
     <string name="miniplayer_no_song">노래가 재생되지 않습니다.</string>
     <string name="badge_live">라이브</string>
-    <!-- Festive Greetings -->
     <!-- Settings -->
-    <string name="settings_tip_theme">색상, 글꼴, 축제 효과로 테마를 맞춤설정하세요.</string>
-    <string name="settings_tip_gestures">추가 메뉴가 필요 없이 직관적인 스와이프와 탭으로 재생을 더 빠르게 제어할 수 있습니다.</string>
-    <string name="settings_tip_gestures_swipe">미니 플레이어를 위로 스와이프하여 전체 플레이어를 열고, 완료되면 아래로 스와이프하여 닫습니다.</string>
-    <string name="settings_tip_gestures_artwork">아트워크를 스와이프하여 트랙을 전환하고 앨범 아트를 두 번 탭하여 빠르게 재생하거나 일시 중지하세요.</string>
-    <string name="settings_tip_media_scan">미디어 스캔을 사용하여 라이브러리에서 원치 않는 파일 숨기기</string>
-    <string name="settings_tip_rhythm_guard_off">Rhythm 가드를 활성화하여 청력을 보호하세요</string>
-    <string name="settings_tip_rhythm_guard_auto">Rhythm Guard는 안전 청취 제한을 자동으로 관리합니다.</string>
-    <string name="settings_tip_rhythm_guard_manual">Rhythm 가드 제한을 수동으로 제어하고 있습니다.</string>
     <string name="settings_default_screen">기본 랜딩 화면</string>
     <string name="settings_default_screen_desc">시작 화면을 선택하세요</string>
     <string name="settings_home_desc">새로운 음악과 추천을 찾아보세요</string>
@@ -625,8 +598,8 @@
     <string name="cache_max_size_desc">캐시된 데이터의 최대 크기 설정</string>
     <string name="cache_about">캐시에 대하여</string>
     <string name="cache_size_limit">캐시 크기 제한</string>
-    <string name="cache_auto_trim">90%에서 자동 트림</string>
-    <string name="cache_auto_trim_desc">사용량이 한도의 90%%에 도달하면 캐시가 자동으로 정리됩니다.</string>
+    <string name="cache_auto_trim" formatted="false">90%에서 자동 트림</string>
+    <string name="cache_auto_trim_desc" formatted="false">사용량이 한도의 90%에 도달하면 캐시가 자동으로 정리됩니다.</string>
     <!-- Lyrics -->
     <string name="lyrics_source_priority">가사 소스 우선순위</string>
     <string name="lyrics_choose_source">가사를 찾을 위치 선택</string>
@@ -667,12 +640,8 @@
     <!-- Components: Licenses -->
     <string name="licenses_title">오픈 소스 라이선스</string>
     <string name="licenses_desc">놀라운 오픈 소스 프로젝트로 구축됨</string>
-    <string name="licenses_apache">오픈 소스 라이선스</string>
     <string name="licenses_attribution">이 앱은 GPL-3.0에 따라 라이선스가 부여됩니다. 라이브러리는 Apache 2.0 또는 호환 라이센스에 따라 라이센스가 부여됩니다.</string>
     <!-- Components: Player Chip Order -->
-    <string name="player_chip_order_title">플레이어 칩 순서</string>
-    <string name="player_chip_order_desc">플레이어 칩 맞춤 설정</string>
-    <string name="player_chip_order_saved">플레이어 칩 순서 및 가시성이 저장되었습니다.</string>
     <!-- Components: Library Tab Order -->
     <string name="library_tab_order_title">라이브러리 탭 순서</string>
     <string name="library_tab_order_desc">가시성 재정렬 및 전환</string>
@@ -898,11 +867,6 @@
     <string name="cd_create_playlist">재생 목록 만들기</string>
     <string name="cd_song_info">노래 정보</string>
     <string name="cd_no_song_playing">노래가 재생되지 않습니다.</string>
-    <string name="cd_show_actions">작업 표시</string>
-    <string name="cd_toggle_favorite">즐겨찾기 전환</string>
-    <string name="cd_show_album">앨범 표시</string>
-    <string name="cd_show_artist">아티스트 쇼</string>
-    <string name="cd_reorder_chips">칩 재주문</string>
     <string name="cd_search">검색</string>
     <string name="cd_view_all">모두 보기</string>
     <string name="cd_rhythm_splash">Rhythm</string>
@@ -1215,8 +1179,6 @@
     <string name="player_chip_equalizer">이퀄라이저</string>
     <string name="player_chip_album">앨범</string>
     <string name="player_chip_artist">아티스트</string>
-    <string name="player_chip_one_visible">하나 이상의 칩이 표시되어야 합니다.</string>
-    <string name="player_chip_order_reset">기본 순서 및 가시성으로 재설정</string>
     <!-- AutoEQ & Device Configuration -->
     <string name="autoeq_manage">AutoEQ 관리</string>
     <string name="autoeq_configure_desc">최고의 청취 경험을 위해 최적화된 AutoEQ 프로필로 오디오 장치를 구성하십시오.</string>
@@ -1288,32 +1250,21 @@
     <!-- Additional PlaceholderScreens UI Strings -->
     <string name="settings_about_lyrics_sources">가사 소스 정보</string>
     <string name="settings_about_multi_artist">멀티 아티스트 파싱에 대하여</string>
-    <string name="settings_adjust_snowflake_size">눈송이 크기 조정(더 작은 크기 = 더 많은 눈송이)</string>
-    <string name="settings_adjust_festive_decorations">표시되는 축제 장식의 양을 조정합니다.</string>
     <string name="settings_adjust_artwork_corners">앨범 아트워크 모서리의 원형 정도를 조정합니다.</string>
     <string name="settings_always_start_collapsed">항상 축소된 상태로 시작</string>
     <string name="settings_artwork">작품</string>
     <string name="settings_bass_boost">베이스 부스트</string>
     <string name="settings_carousel_style">캐러셀 스타일</string>
-    <string name="settings_choose_festive_theme">축제 테마 선택</string>
     <string name="settings_choose_header_content">헤더에 표시할 항목 선택</string>
     <string name="settings_configure_delimiters">구분 기호 구성</string>
     <string name="settings_customize_home_layout">홈 화면 레이아웃 사용자 정의</string>
     <string name="settings_customize_miniplayer">화면 하단에 표시되는 소형 플레이어를 맞춤설정하세요.</string>
-    <string name="settings_decoration_elements">장식 요소</string>
-    <string name="settings_decoration_intensity">장식 강도</string>
     <string name="settings_disable_unused_gestures">더 빠른 응답을 위해 사용하지 않는 제스처를 비활성화합니다.</string>
     <string name="settings_disable_unused_sections">더 빠른 로딩을 위해 사용하지 않는 섹션을 비활성화합니다.</string>
     <string name="settings_discover_carousel">캐러셀을 발견하세요</string>
     <string name="settings_discover_carousel_info">캐러셀에서 추천 앨범을 소개합니다.</string>
     <string name="settings_display_options">표시 옵션</string>
     <string name="settings_examples">예</string>
-    <string name="settings_intensity">강도</string>
-    <string name="settings_more_festivals">향후 업데이트에 더 많은 축제가 추가될 예정입니다.</string>
-    <string name="settings_select_festival">셀렉트 페스티벌</string>
-    <string name="settings_snowflake_display_area">눈송이 표시 영역</string>
-    <string name="settings_snowflake_size">눈송이 크기</string>
-    <string name="settings_toggle_decoration_elements">위치별로 개별 장식 요소를 전환합니다.</string>
     <string name="settings_multi_artist_parsing_info">활성화되면 Rhythm는 여러 아티스트가 포함된 아티스트 태그를 자동으로 분할합니다. 이는 yt-dlp 또는 \'/\'와 같은 구분 기호를 사용하여 아티스트를 구분하는 기타 도구로 다운로드한 노래에 유용합니다.\n\n백슬래시(\\)를 사용하여 구분 기호를 이스케이프할 수 있습니다.</string>
     <!-- Format Strings with Placeholders -->
     <string name="settings_cache_size_2gb">2GB</string>
@@ -1510,12 +1461,6 @@
     <string name="settings_tablet_layout">휴대폰의 태블릿 레이아웃</string>
     <string name="settings_tablet_layout_desc">휴대폰에서 태블릿 스타일의 미니 플레이어 사용</string>
     <!-- Player Customization -->
-    <string name="settings_chip_order">칩 순서 및 가시성</string>
-    <string name="settings_chip_order_desc">플레이어 액션 칩 맞춤화 및 재정렬</string>
-    <string name="settings_artwork_overlay">아트워크 오버레이</string>
-    <string name="settings_artwork_overlay_desc">앨범 아트워크에 오버레이 표시</string>
-    <string name="settings_song_info_artwork">작품의 노래 정보</string>
-    <string name="settings_song_info_artwork_desc">앨범 아트에 제목 및 아티스트 오버레이 표시</string>
     <string name="settings_audio_quality_badges">오디오 품질 배지</string>
     <string name="settings_audio_quality_badges_desc">코덱 및 비트레이트 정보 표시</string>
     <string name="settings_show_lyrics_player">가사보기</string>
@@ -1554,26 +1499,9 @@
     <string name="settings_import_custom_font">사용자 정의 글꼴 가져오기</string>
     <string name="settings_font_imported_name">가져옴: %1$s</string>
     <string name="settings_import_font_desc">나만의 글꼴 파일(.ttf, .otf) 가져오기</string>
-    <string name="settings_festive_themes">축제 테마</string>
-    <string name="settings_enable_festive">축제 테마 활성화</string>
-    <string name="settings_enable_festive_desc">앱 전체에 축제 장식 표시</string>
-    <string name="settings_auto_detect_holidays">공휴일 자동 감지</string>
-    <string name="settings_auto_detect_holidays_desc">휴일 장식을 자동으로 표시합니다.</string>
     <string name="settings_theme_system">시스템</string>
     <string name="settings_theme_light">빛</string>
     <string name="settings_theme_dark">다크</string>
-    <string name="settings_festival_christmas">크리스마스</string>
-    <string name="settings_festival_new_year">새해</string>
-    <string name="settings_area_full">전체</string>
-    <string name="settings_area_top_third">상단 ⅓</string>
-    <string name="settings_snowfall">강설량</string>
-    <string name="settings_snowfall_desc">떨어지는 눈송이 애니메이션</string>
-    <string name="settings_top_lights">상단 조명</string>
-    <string name="settings_top_lights_desc">상단의 크리스마스 조명</string>
-    <string name="settings_side_garland">사이드 갈란드</string>
-    <string name="settings_side_garland_desc">측면 장식</string>
-    <string name="settings_snow_pile">눈더미</string>
-    <string name="settings_snow_pile_desc">바닥에 눈</string>
     <!-- Crash Log History -->
     <string name="settings_crash_log_details">충돌 로그 세부 정보</string>
     <string name="settings_log_copied">클립보드에 복사된 로그</string>
@@ -1590,7 +1518,6 @@
     <!-- Expressive Shapes -->
     <string name="settings_shapes_album_art">앨범아트</string>
     <string name="settings_shapes_player_controls">플레이어 컨트롤</string>
-    <string name="settings_shapes_mini_player">미니 플레이어</string>
     <!-- Lyrics Source -->
 
     <!-- API Management / Integrations -->
@@ -1624,10 +1551,6 @@
     <string name="settings_queue_hours_format">시간 형식으로 시간 사용</string>
     <string name="settings_queue_hours_format_desc">시간 형식의 시간</string>
     <!-- Experimental Features Search Strings -->
-    <string name="settings_exp_festive_theme">축제 테마</string>
-    <string name="settings_exp_festive_theme_desc">축제 장식</string>
-    <string name="settings_exp_auto_detect_holidays">공휴일 자동 감지</string>
-    <string name="settings_exp_auto_detect_holidays_desc">휴일 테마 자동 표시</string>
     <string name="settings_exp_ignore_mediastore">앨범 아트 대신 노래 아트 표시</string>
     <string name="settings_exp_ignore_mediastore_desc">각 노래에 포함된 아트워크를 선호합니다.</string>
     <string name="settings_exp_codec_monitoring">코덱 모니터링</string>
@@ -1705,8 +1628,6 @@
     <string name="settings_theme_import_font">사용자 정의 글꼴 가져오기</string>
     <string name="settings_theme_import_font_desc">나만의 글꼴 파일(.ttf, .otf) 가져오기</string>
     <!-- Player Customization Search Strings -->
-    <string name="settings_player_chip_order">칩 순서 및 가시성</string>
-    <string name="settings_player_chip_order_desc">플레이어 액션 칩 사용자 정의 및 재정렬</string>
     <string name="settings_lyrics_show_translation">번역 표시</string>
     <string name="settings_lyrics_show_translation_desc">가능한 경우 번역된 가사 표시</string>
     <string name="settings_lyrics_show_romanization">로마자 표시</string>
@@ -1754,7 +1675,6 @@
     <string name="exp_cellular_streaming">셀룰러 스트리밍 허용</string>
     <string name="exp_codec_monitoring">코덱 모니터링</string>
     <string name="exp_codec_monitoring_desc">디버깅을 위한 오디오 코덱 및 형식 정보 기록</string>
-    <string name="exp_developer_debugging">개발자 및 디버깅</string>
     <string name="exp_test_crash">테스트 충돌</string>
     <string name="exp_test_crash_desc">충돌 처리 및 보고를 테스트하기 위해 앱을 강제로 충돌시킵니다.</string>
     <string name="exp_force_player_compact_mode">강제 플레이어 컴팩트 모드</string>
@@ -1776,9 +1696,6 @@
     <string name="settings_home_screen">홈</string>
     <string name="settings_lyrics_source">가사</string>
     <string name="settings_theme">테마</string>
-    <string name="theme_auto_detect">공휴일 자동 감지</string>
-    <string name="theme_enable_festive">축제 테마 활성화</string>
-    <string name="theme_festive_settings">축제 테마 설정</string>
     <string name="theme_font_import_failed">글꼴 파일을 가져오지 못했습니다.</string>
     <string name="theme_font_imported">글꼴을 성공적으로 가져왔습니다.</string>
     <string name="theme_font_invalid">잘못된 글꼴 파일 형식</string>
@@ -1790,7 +1707,6 @@
     <string name="externalplaybackactivity_unable_to_open_audio">오디오 파일을 열 수 없습니다</string>
     <string name="externalplaybackactivity_unsupported_or_unreadable_audio">지원되지 않거나 읽을 수 없는 오디오 파일</string>
     <string name="externalplaybackactivity_failed_to_play_audio">오디오 파일 재생에 실패했습니다.</string>
-    <string name="externalplaybackactivity_open_rhythm">Rhythm 열기</string>
     <string name="mainactivity_error_opening_file">파일 열기 오류</string>
     <string name="mainactivity_unsupported_file_format">지원되지 않는 파일 형식</string>
     <string name="mainactivity_failed_to_initialize_media">미디어 플레이어 초기화에 실패했습니다.</string>
@@ -1822,7 +1738,6 @@
     <string name="multiselectionbottomsheet_go_to_artist">아티스트로 이동</string>
     <string name="multiselectionbottomsheet_edit_tags">태그 편집</string>
     <string name="multiselectionbottomsheet_multiselection">다중 선택</string>
-    <string name="playlistsongoptionsbottomsheet_song_options">노래 옵션</string>
     <string name="animatedplaybackcontrols_previous">이전</string>
     <string name="homesectionorderbottomsheet_fixed_position">고정 위치</string>
     <string name="homesectionorderbottomsheet_section_order_and_visibility">섹션 순서 및 가시성이 기본값으로 재설정됨</string>
@@ -1862,7 +1777,6 @@
     <string name="onboardingscreen_enter_server_password">서버 비밀번호를 입력하세요</string>
     <string name="onboardingscreen_successfully_connected">성공적으로 연결되었습니다!</string>
     <string name="onboardingscreen_connecting">연결 중…</string>
-    <string name="onboardingscreen_connect_verify">연결 및 확인</string>
     <string name="splashscreen_go">Go</string>
     <string name="musicviewmodel_failed_to_add_to">대기열 추가 실패: 플레이어가 초기화되지 않았습니다.</string>
     <string name="musicviewmodel_failed_to_play_next">다음 재생 실패: 플레이어가 초기화되지 않았습니다.</string>
@@ -1973,9 +1887,6 @@
     <string name="expressiveshapessettingsscreen_choose_a_preset">사전 설정 선택</string>
     <string name="expressiveshapessettingsscreen_select_a_theme_for">모든 구성 요소에 대한 테마 선택</string>
     <string name="expressiveshapessettingsscreen_choose_an_expressive_shape">표현력이 풍부한 모양을 선택하세요</string>
-    <string name="festivesettingsscreen_festive_theme_type">축제 테마 유형</string>
-    <string name="festivesettingsscreen_about_festive_themes">축제 테마에 대하여</string>
-    <string name="festivesettingsscreen_festive_decorations_add_a">축제 장식은 음악 경험에 축하의 느낌을 더해줍니다. 자동 감지가 활성화되면 크리스마스와 같은 휴일(12월 15~31일) 동안 장식이 자동으로 나타납니다.</string>
     <string name="homescreencustomizationsettingsscreen_immersive_mode_is_active">몰입형 모드가 활성화되었습니다. 지원되는 검색 컨트롤만 표시됩니다.</string>
     <string name="homescreencustomizationsettingsscreen_album_count">앨범 수</string>
     <string name="librarysettingsscreen_autofetch_artwork">아트워크 자동 가져오기</string>
@@ -2004,10 +1915,7 @@
     <string name="rhythmguardsettingsscreen_library_data">라이브러리 데이터</string>
     <string name="rhythmguardsettingsscreen_stats_rhythm_guard">통계 및 Rhythm 가드</string>
     <string name="settingsscreen_audio_offload">오디오 오프로드</string>
-    <string name="settingsscreen_personalization">개인화</string>
-    <string name="settingsscreen_library_focus">라이브러리 포커스</string>
     <string name="settingsscreen_audio_equalizer">오디오 이퀄라이저</string>
-    <string name="settingsscreen_library_settings">라이브러리 설정</string>
     <string name="settingssearch_settings_suggestions">설정 제안</string>
     <string name="updatessettingsscreen_simulating_update_installation_success">업데이트 설치 시뮬레이션(성공!)</string>
     <string name="updatessettingsscreen_unable_to_open_release">릴리스 페이지를 열 수 없습니다.</string>
@@ -2017,24 +1925,6 @@
     <string name="widgetsettingsscreen_widget_theme">위젯 테마</string>
     <string name="widgetsettingsscreen_applies_to_glance_widgets">Glance 위젯에만 적용됩니다.</string>
     <string name="widgetsettingsscreen_personalize_home_screen_widgets">홈 화면 위젯을 개인화하세요</string>
-    <string name="festivesplashgreeting_merry_christmas">메리 크리스마스!</string>
-    <string name="festivesplashgreeting_seasons_greetings">🎅 시즌그리팅 🎁</string>
-    <string name="festivesplashgreeting_happy_new_year">새해 복 많이 받으세요!</string>
-    <string name="festivesplashgreeting_happy_halloween">해피 할로윈!</string>
-    <string name="festivesplashgreeting_spooky_season">👻 으스스한 계절 🦇</string>
-    <string name="festivesplashgreeting_happy_valentines">해피 발렌타인!</string>
-    <string name="festivesplashgreeting_love_is_in_the">💖 사랑은 공중에 있습니다 💗</string>
-    <string name="festivethemeexamples_custom_festive_theme">맞춤 축제 테마</string>
-    <string name="festivethemeexamples_autodetected_theme">자동 감지된 테마</string>
-    <string name="festivethemeexamples_adjust_snowfall">강설량 조정</string>
-    <string name="festivethemeexamples_medium">미디엄</string>
-    <string name="festivethemeexamples_heavy">헤비</string>
-    <string name="festivethemeexamples_performance_mode">⚡ 성능 모드</string>
-    <string name="festivethemeexamples_optimized_for_lowerend_devices">저가형 장치에 최적화됨</string>
-    <string name="festivethemeexamples_select_theme">테마 선택</string>
-    <string name="festivethemeexamples_christmas">🎄 크리스마스</string>
-    <string name="festivethemeexamples_new_year">🎉 새해</string>
-    <string name="festivethemeexamples_using_app_settings">앱 설정 사용</string>
     <string name="playback_paused_zero_volume">볼륨이 0에 도달하여 재생이 일시 중지되었습니다. 듣기를 재개하려면 볼륨을 높이세요.</string>
     <string name="zero_volume_raise_volume">볼륨 높이기</string>
     <!-- New UI strings for translation -->
@@ -2087,43 +1977,6 @@
     <string name="settings_suggestions">설정 제안</string>
     <string name="settings_suggestions_desc">상단에 상황별 제안 표시</string>
     <string name="settings_performance_desc_optimized">지연을 줄이기 위해 햅틱, 디코딩, 선택 윤곽 및 아트워크 가져오기를 최적화합니다.</string>
-    <string name="moment_morning">오늘 아침</string>
-    <string name="moment_afternoon">오늘 오후</string>
-    <string name="moment_evening">오늘 저녁</string>
-    <string name="moment_night">오늘 밤</string>
-    <string name="pulse_fresh">신선한 세션 에너지</string>
-    <string name="pulse_steady">꾸준한 홈</string>
-    <string name="pulse_heavy">무거운 듣기</string>
-    <string name="pulse_marathon">마라톤 모드</string>
-    <!-- Settings Tips Details -->
-    <string name="settings_tip_theme_desc_1">생동감 넘치는 AMOLED 블랙과 아름다운 파스텔 컬러로 뮤직 플레이어를 새롭게 바꿔보세요.</string>
-    <string name="settings_tip_theme_desc_2">앱의 악센트를 귀하의 시스템과 일치시켜 Rhythm을(를) 진정으로 귀하의 것으로 만드십시오.</string>
-    <string name="settings_tip_media_scan_desc_1">원치 않는 오디오 클립을 피하세요. 음악을 검색해야 하는 폴더를 명시적으로 정의합니다.</string>
-    <string name="settings_tip_media_scan_desc_2">포커스 폴더를 사용하여 재생 목록에서 음성 메모와 벨소리를 멀리하세요.</string>
-    <string name="settings_tip_sleep_timer_desc_1">음악이 재생되는 동안 잠에 들어보세요. 자동으로 일시중지됩니다.</string>
-    <string name="settings_tip_sleep_timer_desc_2">잠자리에 들기 전에 자동 취침 타이머를 설정하면 재생이 완벽하게 중지됩니다.</string>
-    <string name="settings_tip_equalizer_desc_1">경험을 향상시키세요. 이퀄라이저를 사용하여 베이스를 강화하고 주파수를 조정하세요.</string>
-    <string name="settings_tip_equalizer_desc_2">고급 오디오 효과를 사용하여 헤드폰의 사운드를 안전하게 조정하세요.</string>
-    <string name="settings_tip_backup_active_desc_1">자동 백업이 활성화되었습니다. 복원이 깔끔하게 유지되도록 백업 섹션을 확인하세요.</string>
-    <string name="settings_tip_backup_active_desc_2">보호 활성화됨: 일정이 양호해 보입니다. 큰 편집을 하기 전에 수동 백업을 실행하십시오.</string>
-    <string name="settings_tip_backup_inactive_desc_1">자동 백업이 꺼져 있습니다. 재생 목록과 Rhythm 가드 통계를 보호하려면 활성화하세요.</string>
-    <string name="settings_tip_backup_inactive_desc_2">아직 안전망은 없습니다. 설정이 손실되지 않도록 백업을 켜세요.</string>
-    <string name="settings_tip_updates_active_desc_1">업데이트가 활성화되었습니다. 수정 및 성능 개선을 위해 계속 사용하세요.</string>
-    <string name="settings_tip_updates_active_desc_2">업데이트를 받도록 설정되었습니다. 안정성과 신선도에 대한 채널 기본 설정을 확인하세요.</string>
-    <string name="settings_tip_updates_inactive_desc_1">업데이트가 비활성화되었습니다. 보호되고 최신 상태를 유지하려면 다시 활성화하세요.</string>
-    <string name="settings_tip_updates_inactive_desc_2">현재 빌드에 고정되어 있습니다. 준비가 되면 업데이트를 다시 켜세요.</string>
-    <string name="settings_tip_queue_active_desc_1">플레이어 스와이프하여 건너뛰기가 활성화되었습니다. 보다 원활한 전환을 위해 대기열 규칙을 조정합니다.</string>
-    <string name="settings_tip_queue_active_desc_2">제스처 스킵이 켜져 있습니다. 청취 흐름에 맞게 대기열 동작을 일치시킵니다.</string>
-    <string name="settings_tip_queue_inactive_desc_1">스와이프하여 건너뛰기가 꺼져 있습니다. 대기열 제어는 재생 효율성을 유지하는 데 도움이 될 수 있습니다.</string>
-    <string name="settings_tip_queue_inactive_desc_2">명시적인 제어를 선호하시나요? 예측 가능한 재생을 위해 대기열 동작을 미세 조정합니다.</string>
-    <string name="settings_tip_controls_active_desc_1">탐색 버튼이 표시됩니다. 혼란을 줄이기 위해 플레이어 컨트롤을 사용자 정의하십시오.</string>
-    <string name="settings_tip_controls_active_desc_2">컨트롤이 풍부한 플레이어가 활성화되었습니다. 엄지손가락이 닿을 수 있도록 레이아웃을 조정하세요.</string>
-    <string name="settings_tip_controls_inactive_desc_1">최소한의 플레이어 컨트롤이 활성화되었습니다. 정확한 점프를 놓친 경우 탐색 버튼을 추가하세요.</string>
-    <string name="settings_tip_controls_inactive_desc_2">클린 레이아웃이 활성화되었습니다. 더 미세한 재생 처리를 위해 탐색 컨트롤을 다시 활성화합니다.</string>
-    <string name="settings_tip_miniplayer_active_desc_1">미니 플레이어 진행 상황이 표시됩니다. 테마에 맞는 스타일을 선택하세요.</string>
-    <string name="settings_tip_miniplayer_active_desc_2">미니 플레이어에서는 진행률 표시줄이 활성화됩니다. 다음에는 모양과 모서리를 조정해 보세요.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_1">미니 플레이어 진행 상황이 숨겨집니다. 빠른 추적 인식을 위해 활성화하십시오.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_2">이제 컴팩트 모드가 최소화됩니다. 더 나은 한눈에 볼 수 있도록 진행률을 켜세요.</string>
     <!-- Lyrics Source Dialog -->
     <string name="lyrics_source_embedded_first">임베디드 우선</string>
     <string name="lyrics_source_embedded_first_desc">오디오 파일 메타데이터 → 온라인 API → .lrc 파일 사용해 보기</string>
@@ -2471,7 +2324,6 @@
     <string name="nearby_server_discovery_scanning">근처 서버 검색 중…</string>
     <string name="nearby_server_discovery_empty">근처에 서버가 없습니다. 서버가 실행 중이고 동일한 Wi-Fi 네트워크에 연결되어 있는지 확인하세요.</string>
     <string name="nearby_server_discovery_rescan">재스캔</string>
-    <string name="settings_metadata_editing">메타데이터 편집</string>
     <string name="settings_enable_album_editing">앨범 편집 활성화</string>
     <string name="settings_enable_album_editing_desc">전체 앨범에 대한 메타데이터 및 아트워크 일괄 편집을 허용합니다.</string>
     <!-- F-Droid Update Warning -->

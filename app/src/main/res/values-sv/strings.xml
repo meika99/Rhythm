@@ -35,7 +35,6 @@
     <string name="settings_rhythm_pulse_notifications">Rhythm Tipsmeddelanden</string>
     <string name="settings_rhythm_pulse_notifications_desc">Ta emot vänliga påminnelser och lyssnande tips.</string>
     <string name="settings_rhythm_pulse_interval">Tipsintervall</string>
-    <string name="settings_rhythm_pulse_interval_dialog_title">Rhythm Tipsintervall</string>
     <!-- Settings - Queue & Playback -->
     <!-- Settings - Queue -->
     <string name="settings_queue">Kö</string>
@@ -469,12 +468,6 @@
     <string name="onboarding_rhythm_guard_age_hint">Åldersprofilen hjälper Rhythm Guard att rekommendera säkrare lyssningsgränser.</string>
     <string name="onboarding_rhythm_guard_tip_1">Autoläget tillämpar säkrare standardinställningar med minimal inställning.</string>
     <string name="onboarding_rhythm_guard_tip_3">Manuellt läge ger dig full kontroll över varningar och trösklar.</string>
-    <string name="onboarding_full_tour_prompt_title">Fortsätt med hela installationsturen?</string>
-    <string name="onboarding_full_tour_prompt_desc">Grundinställningen är klar. Fortsätt för avancerad anpassning, eller avsluta nu och utforska resten senare från Inställningar.</string>
-    <string name="onboarding_full_tour_prompt_tip_1">Hela rundturen inkluderar alternativ för uppspelning, tema, gester och mediaskanning.</string>
-    <string name="onboarding_full_tour_prompt_tip_3">Inget här är permanent. Alla val kan ändras senare.</string>
-    <string name="onboarding_continue_full_tour">Fortsätt hela rundturen</string>
-    <string name="onboarding_finish_now">Slutför installationen nu</string>
     <string name="onboarding_step_progress">%1$d av %2$d</string>
     <string name="onboarding_media_scan_title">Filtrera ditt musikbibliotek</string>
     <string name="onboarding_media_scan_desc">Styr vilka ljudfiler som visas i ditt bibliotek. Använd svartlistaläge för att dölja oönskade filer (ringsignaler, meddelanden) eller vitlistaläge för att bara visa specifika musikmappar.</string>
@@ -483,10 +476,6 @@
     <string name="onboarding_media_scan_whitelist">Vitlistläge: Visa endast låtar från valda mappar</string>
     <string name="onboarding_complete_title">Du är redo!</string>
     <string name="onboarding_complete_desc">Rhythm är redo att spela! Ditt musikbibliotek skannas i bakgrunden. Här är vad som är konfigurerat:</string>
-    <string name="onboarding_whats_next">Vad är nästa?</string>
-    <string name="onboarding_next_browse">Bläddra bland dina låtar, album och artister</string>
-    <string name="onboarding_next_create">Skapa din första spellista</string>
-    <string name="onboarding_next_finetune">Finjustera ljudet med Equalizer</string>
     <string name="onboarding_settings_change">Alla inställningar kan ändras när som helst i Inställningar</string>
     <!-- Onboarding Navigation -->
     <string name="onboarding_back">Tillbaka</string>
@@ -556,13 +545,6 @@
     <string name="option_library">Bibliotek</string>
     <!-- Onboarding Media Scan -->
     <string name="onboarding_how_it_works">Hur det fungerar</string>
-    <!-- Onboarding Setup Complete -->
-    <string name="onboarding_library_configured">Bibliotek konfigurerat</string>
-    <string name="onboarding_library_configured_desc">Dina musikbiblioteksorganisationsinställningar är inställda</string>
-    <string name="onboarding_theme_applied">Tema tillämpat</string>
-    <string name="onboarding_theme_applied_desc">Dina anpassade tema- och utseendeinställningar är klara</string>
-    <string name="onboarding_backup_options">Säkerhetskopieringsalternativ</string>
-    <string name="onboarding_backup_options_desc">Inställningar för automatisk säkerhetskopiering och återställning konfigurerade</string>
     <!-- Onboarding Update Status UI -->
     <string name="onboarding_in_progress">Pågår</string>
     <string name="onboarding_dismiss">Avvisa</string>
@@ -615,16 +597,7 @@
     <string name="miniplayer_swipe_right_hint">← Föregående</string>
     <string name="miniplayer_no_song">Ingen låt spelas</string>
     <string name="badge_live">LIVE</string>
-    <!-- Festive Greetings -->
     <!-- Settings -->
-    <string name="settings_tip_theme">Anpassa ditt tema med färger, typsnitt och festliga effekter</string>
-    <string name="settings_tip_gestures">Styr uppspelningen snabbare med intuitiva svep och tryck, inga extra menyer behövs.</string>
-    <string name="settings_tip_gestures_swipe">Svep uppåt på minispelaren för att öppna hela spelaren, svep sedan nedåt för att ta bort när du är klar.</string>
-    <string name="settings_tip_gestures_artwork">Dra konstverk för att byta spår och dubbeltryck på albumomslag för snabb uppspelning eller paus.</string>
-    <string name="settings_tip_media_scan">Använd mediaskanning för att dölja oönskade filer från ditt bibliotek</string>
-    <string name="settings_tip_rhythm_guard_off">Skydda din hörsel genom att aktivera Rhythm Guard</string>
-    <string name="settings_tip_rhythm_guard_auto">Rhythm Guard hanterar automatiskt säkra lyssningsgränser</string>
-    <string name="settings_tip_rhythm_guard_manual">Du kontrollerar manuellt Rhythm Guard-gränser</string>
     <string name="settings_default_screen">Standard landningsskärm</string>
     <string name="settings_default_screen_desc">Välj din startskärm</string>
     <string name="settings_home_desc">Upptäck ny musik och rekommendationer</string>
@@ -636,8 +609,8 @@
     <string name="cache_max_size_desc">Ställ in maximal storlek för cachad data</string>
     <string name="cache_about">Om cache</string>
     <string name="cache_size_limit">Gräns för cachestorlek</string>
-    <string name="cache_auto_trim">Autotrim vid 90 %</string>
-    <string name="cache_auto_trim_desc">Cache trimmas automatiskt när användningen når 90 %% av gränsen</string>
+    <string name="cache_auto_trim" formatted="false">Autotrim vid 90 %</string>
+    <string name="cache_auto_trim_desc" formatted="false">Cache trimmas automatiskt när användningen når 90 % av gränsen</string>
     <!-- Lyrics -->
     <string name="lyrics_source_priority">Lyrics Källprioritet</string>
     <string name="lyrics_choose_source">Välj var du vill leta efter sångtexter</string>
@@ -678,12 +651,8 @@
     <!-- Components: Licenses -->
     <string name="licenses_title">Licenser för öppen källkod</string>
     <string name="licenses_desc">Byggd med fantastiska projekt med öppen källkod</string>
-    <string name="licenses_apache">Licenser för öppen källkod</string>
     <string name="licenses_attribution">Denna app är licensierad under GPL-3.0. Bibliotek är licensierade under Apache 2.0 eller kompatibla licenser</string>
     <!-- Components: Player Chip Order -->
-    <string name="player_chip_order_title">Spelarchipsordning</string>
-    <string name="player_chip_order_desc">Anpassa spelarmarker</string>
-    <string name="player_chip_order_saved">Spelarmarkernas ordning och synlighet sparad</string>
     <!-- Components: Library Tab Order -->
     <string name="library_tab_order_title">Bibliotekets flikordning</string>
     <string name="library_tab_order_desc">Ändra ordning och växla synlighet</string>
@@ -909,11 +878,6 @@
     <string name="cd_create_playlist">Skapa spellista</string>
     <string name="cd_song_info">Låtinformation</string>
     <string name="cd_no_song_playing">Ingen låt spelas</string>
-    <string name="cd_show_actions">Visa åtgärder</string>
-    <string name="cd_toggle_favorite">Växla favorit</string>
-    <string name="cd_show_album">Visa album</string>
-    <string name="cd_show_artist">Visa artist</string>
-    <string name="cd_reorder_chips">Beställ om chips</string>
     <string name="cd_search">Sök</string>
     <string name="cd_view_all">Visa alla</string>
     <string name="cd_rhythm_splash">Rhythm</string>
@@ -1227,8 +1191,6 @@
     <string name="player_chip_equalizer">Equalizer</string>
     <string name="player_chip_album">Album</string>
     <string name="player_chip_artist">Konstnär</string>
-    <string name="player_chip_one_visible">Minst ett chip måste vara synligt</string>
-    <string name="player_chip_order_reset">Återställ till standardordning och synlighet</string>
     <!-- AutoEQ & Device Configuration -->
     <string name="autoeq_manage">Hantera AutoEQ</string>
     <string name="autoeq_configure_desc">Konfigurera dina ljudenheter med optimerade AutoEQ-profiler för den bästa lyssningsupplevelsen.</string>
@@ -1300,32 +1262,21 @@
     <!-- Additional PlaceholderScreens UI Strings -->
     <string name="settings_about_lyrics_sources">Om sångtextkällor</string>
     <string name="settings_about_multi_artist">Om Multi-Artist Parsing</string>
-    <string name="settings_adjust_snowflake_size">Justera snöflingornas storlek (mindre storlek = fler snöflingor)</string>
-    <string name="settings_adjust_festive_decorations">Justera mängden festliga dekorationer som visas</string>
     <string name="settings_adjust_artwork_corners">Justerar rundheten i hörnen för albumbilder</string>
     <string name="settings_always_start_collapsed">Börja alltid komprimerad</string>
     <string name="settings_artwork">Konstverk</string>
     <string name="settings_bass_boost">Basförstärkning</string>
     <string name="settings_carousel_style">Karusellstil</string>
-    <string name="settings_choose_festive_theme">Välj festtema</string>
     <string name="settings_choose_header_content">Välj vad som ska visas i rubriken</string>
     <string name="settings_configure_delimiters">Konfigurera avgränsare</string>
     <string name="settings_customize_home_layout">Anpassa startskärmens layout</string>
     <string name="settings_customize_miniplayer">Anpassa den kompakta spelaren som visas längst ner på skärmen.</string>
-    <string name="settings_decoration_elements">Dekorationselement</string>
-    <string name="settings_decoration_intensity">Dekorationsintensitet</string>
     <string name="settings_disable_unused_gestures">Inaktivera oanvända gester för snabbare svar</string>
     <string name="settings_disable_unused_sections">Inaktivera oanvända sektioner för snabbare laddning</string>
     <string name="settings_discover_carousel">Upptäck karusellen</string>
     <string name="settings_discover_carousel_info">Upptäck karusell visar utvalda album</string>
     <string name="settings_display_options">Visningsalternativ</string>
     <string name="settings_examples">Exempel</string>
-    <string name="settings_intensity">Intensitet</string>
-    <string name="settings_more_festivals">Fler festivaler kommer att läggas till i framtida uppdateringar</string>
-    <string name="settings_select_festival">Välj Festival</string>
-    <string name="settings_snowflake_display_area">Snöflingavisningsområde</string>
-    <string name="settings_snowflake_size">Snöflinga storlek</string>
-    <string name="settings_toggle_decoration_elements">Växla individuella dekorationselement efter position</string>
     <string name="settings_multi_artist_parsing_info">När det är aktiverat kommer Rhythm automatiskt att dela upp artisttaggar som innehåller flera artister. Detta är användbart för låtar som laddas ner med yt-dlp eller andra verktyg som använder avgränsare som \'/\' för att separera artister.\n\nOmvänt snedstreck (\\) kan användas för att undvika avgränsare.</string>
     <!-- Format Strings with Placeholders -->
     <string name="settings_cache_size_2gb">2 GB</string>
@@ -1525,12 +1476,6 @@
     <string name="settings_tablet_layout">Surfplattas layout på telefonen</string>
     <string name="settings_tablet_layout_desc">Använd minispelare i tablettstil på telefoner</string>
     <!-- Player Customization -->
-    <string name="settings_chip_order">Chipordning och synlighet</string>
-    <string name="settings_chip_order_desc">Anpassa och ordna om spelarens actionmarker</string>
-    <string name="settings_artwork_overlay">Konstverksöverlägg</string>
-    <string name="settings_artwork_overlay_desc">Visa överlagring på albumomslag</string>
-    <string name="settings_song_info_artwork">Låtinformation om konstverk</string>
-    <string name="settings_song_info_artwork_desc">Visa titel och artistöverlägg på albumomslaget</string>
     <string name="settings_audio_quality_badges">Ljudkvalitetsmärken</string>
     <string name="settings_audio_quality_badges_desc">Visa information om codec och bithastighet</string>
     <string name="settings_show_lyrics_player">Visa sångtexter</string>
@@ -1569,26 +1514,9 @@
     <string name="settings_import_custom_font">Importera anpassat teckensnitt</string>
     <string name="settings_font_imported_name">Importerad: %1$s</string>
     <string name="settings_import_font_desc">Importera din egen typsnittsfil (.ttf, .otf)</string>
-    <string name="settings_festive_themes">Festliga teman</string>
-    <string name="settings_enable_festive">Aktivera festligt tema</string>
-    <string name="settings_enable_festive_desc">Visa festliga dekorationer i hela appen</string>
-    <string name="settings_auto_detect_holidays">Autoupptäck helgdagar</string>
-    <string name="settings_auto_detect_holidays_desc">Visa dekorationer för helgdagar automatiskt</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Ljus</string>
     <string name="settings_theme_dark">Mörkt</string>
-    <string name="settings_festival_christmas">Jul</string>
-    <string name="settings_festival_new_year">Nytt år</string>
-    <string name="settings_area_full">Full</string>
-    <string name="settings_area_top_third">Topp ⅓</string>
-    <string name="settings_snowfall">Snöfall</string>
-    <string name="settings_snowfall_desc">Animerade fallande snöflingor</string>
-    <string name="settings_top_lights">Toppljus</string>
-    <string name="settings_top_lights_desc">Julbelysning i toppen</string>
-    <string name="settings_side_garland">Sidogirland</string>
-    <string name="settings_side_garland_desc">Ornament på sidorna</string>
-    <string name="settings_snow_pile">Snöhög</string>
-    <string name="settings_snow_pile_desc">Snö i botten</string>
     <!-- Crash Log History -->
     <string name="settings_crash_log_details">Information om kraschlogg</string>
     <string name="settings_log_copied">Loggen har kopierats till urklipp</string>
@@ -1605,7 +1533,6 @@
     <!-- Expressive Shapes -->
     <string name="settings_shapes_album_art">Albumkonst</string>
     <string name="settings_shapes_player_controls">Spelarkontroller</string>
-    <string name="settings_shapes_mini_player">Minispelare</string>
     <!-- Lyrics Source -->
 
     <!-- API Management / Integrations -->
@@ -1639,10 +1566,6 @@
     <string name="settings_queue_hours_format">Använd timmar i tidsformat</string>
     <string name="settings_queue_hours_format_desc">Timmar i tidsformat</string>
     <!-- Experimental Features Search Strings -->
-    <string name="settings_exp_festive_theme">Festligt tema</string>
-    <string name="settings_exp_festive_theme_desc">Festdekorationer</string>
-    <string name="settings_exp_auto_detect_holidays">Autoupptäck helgdagar</string>
-    <string name="settings_exp_auto_detect_holidays_desc">Visa semesterteman automatiskt</string>
     <string name="settings_exp_ignore_mediastore">Visa sångkonst istället för albumomslag</string>
     <string name="settings_exp_ignore_mediastore_desc">Föredrar inbäddade konstverk från varje låt</string>
     <string name="settings_exp_codec_monitoring">Codec-övervakning</string>
@@ -1720,8 +1643,6 @@
     <string name="settings_theme_import_font">Importera anpassat teckensnitt</string>
     <string name="settings_theme_import_font_desc">Importera din egen typsnittsfil (.ttf, .otf)</string>
     <!-- Player Customization Search Strings -->
-    <string name="settings_player_chip_order">Chipordning och synlighet</string>
-    <string name="settings_player_chip_order_desc">Anpassa och ordna om spelarens actionmarker</string>
     <string name="settings_lyrics_show_translation">Visa översättning</string>
     <string name="settings_lyrics_show_translation_desc">Visa översatta texter när de är tillgängliga</string>
     <string name="settings_lyrics_show_romanization">Visa romanisering</string>
@@ -1769,7 +1690,6 @@
     <string name="exp_cellular_streaming">Tillåt mobilströmning</string>
     <string name="exp_codec_monitoring">Codec-övervakning</string>
     <string name="exp_codec_monitoring_desc">Logga ljudcodec och formatinformation för felsökning</string>
-    <string name="exp_developer_debugging">Utvecklare och felsökning</string>
     <string name="exp_test_crash">Testkrasch</string>
     <string name="exp_test_crash_desc">Krascha appen med tvång för att testa kraschhantering och rapportering</string>
     <string name="exp_force_player_compact_mode">Forcera spelarens kompakta läge</string>
@@ -1791,9 +1711,6 @@
     <string name="settings_home_screen">Hem</string>
     <string name="settings_lyrics_source">Texter</string>
     <string name="settings_theme">Tema</string>
-    <string name="theme_auto_detect">Autoupptäck helgdagar</string>
-    <string name="theme_enable_festive">Aktivera festligt tema</string>
-    <string name="theme_festive_settings">Festliga temainställningar</string>
     <string name="theme_font_import_failed">Det gick inte att importera teckensnittsfil</string>
     <string name="theme_font_imported">Teckensnittet har importerats</string>
     <string name="theme_font_invalid">Ogiltigt teckensnittsfilformat</string>
@@ -1805,7 +1722,6 @@
     <string name="externalplaybackactivity_unable_to_open_audio">Det går inte att öppna ljudfilen</string>
     <string name="externalplaybackactivity_unsupported_or_unreadable_audio">Ljudfil som inte stöds eller är oläsbar</string>
     <string name="externalplaybackactivity_failed_to_play_audio">Det gick inte att spela upp ljudfilen</string>
-    <string name="externalplaybackactivity_open_rhythm">Öppna Rhythm</string>
     <string name="mainactivity_error_opening_file">Fel vid öppning av filen</string>
     <string name="mainactivity_unsupported_file_format">Filformat som inte stöds</string>
     <string name="mainactivity_failed_to_initialize_media">Det gick inte att initiera mediaspelaren</string>
@@ -1837,7 +1753,6 @@
     <string name="multiselectionbottomsheet_go_to_artist">Gå till artist</string>
     <string name="multiselectionbottomsheet_edit_tags">Redigera taggar</string>
     <string name="multiselectionbottomsheet_multiselection">Flerval</string>
-    <string name="playlistsongoptionsbottomsheet_song_options">Låtalternativ</string>
     <string name="animatedplaybackcontrols_previous">Föregående</string>
     <string name="homesectionorderbottomsheet_fixed_position">Fast position</string>
     <string name="homesectionorderbottomsheet_section_order_and_visibility">Sektionsordning och synlighet återställs till standard</string>
@@ -1877,7 +1792,6 @@
     <string name="onboardingscreen_enter_server_password">Ange serverlösenord</string>
     <string name="onboardingscreen_successfully_connected">Ansluten framgångsrikt!</string>
     <string name="onboardingscreen_connecting">Ansluter…</string>
-    <string name="onboardingscreen_connect_verify">Anslut och verifiera</string>
     <string name="splashscreen_go">Go</string>
     <string name="musicviewmodel_failed_to_add_to">Det gick inte att lägga till i kön: Spelaren har inte initierats</string>
     <string name="musicviewmodel_failed_to_play_next">Det gick inte att spela nästa: Spelaren har inte initierats</string>
@@ -1988,9 +1902,6 @@
     <string name="expressiveshapessettingsscreen_choose_a_preset">Välj en förinställning</string>
     <string name="expressiveshapessettingsscreen_select_a_theme_for">Välj ett tema för alla komponenter</string>
     <string name="expressiveshapessettingsscreen_choose_an_expressive_shape">Välj en uttrycksfull form</string>
-    <string name="festivesettingsscreen_festive_theme_type">Festlig tematyp</string>
-    <string name="festivesettingsscreen_about_festive_themes">Om festliga teman</string>
-    <string name="festivesettingsscreen_festive_decorations_add_a">Festliga dekorationer lägger till en touch av fest till din musikupplevelse. När automatisk identifiering är aktiverat visas dekorationer automatiskt under helgdagar som jul (15–31 december).</string>
     <string name="homescreencustomizationsettingsscreen_immersive_mode_is_active">Uppslukningsläget är aktivt. Endast stödda upptäcktskontroller visas.</string>
     <string name="homescreencustomizationsettingsscreen_album_count">Albumräkning</string>
     <string name="librarysettingsscreen_autofetch_artwork">Auto-hämta konstverk</string>
@@ -2019,10 +1930,7 @@
     <string name="rhythmguardsettingsscreen_library_data">Biblioteksdata</string>
     <string name="rhythmguardsettingsscreen_stats_rhythm_guard">Statistik &amp; Rhythm Guard</string>
     <string name="settingsscreen_audio_offload">Ljudavladdning</string>
-    <string name="settingsscreen_personalization">Personalisering</string>
-    <string name="settingsscreen_library_focus">Biblioteksfokus</string>
     <string name="settingsscreen_audio_equalizer">Audio Equalizer</string>
-    <string name="settingsscreen_library_settings">Biblioteksinställningar</string>
     <string name="settingssearch_settings_suggestions">Inställningsförslag</string>
     <string name="updatessettingsscreen_simulating_update_installation_success">Simulering av uppdateringsinstallation (framgång!)</string>
     <string name="updatessettingsscreen_unable_to_open_release">Det gick inte att öppna releasesidan</string>
@@ -2032,24 +1940,6 @@
     <string name="widgetsettingsscreen_widget_theme">Widgettema</string>
     <string name="widgetsettingsscreen_applies_to_glance_widgets">Gäller endast Glance widgets</string>
     <string name="widgetsettingsscreen_personalize_home_screen_widgets">Anpassa startskärmswidgetar</string>
-    <string name="festivesplashgreeting_merry_christmas">God jul!</string>
-    <string name="festivesplashgreeting_seasons_greetings">🎅 Säsongens hälsningar 🎁</string>
-    <string name="festivesplashgreeting_happy_new_year">Gott nytt år!</string>
-    <string name="festivesplashgreeting_happy_halloween">Glad Halloween!</string>
-    <string name="festivesplashgreeting_spooky_season">👻 Spooky Season 🦇</string>
-    <string name="festivesplashgreeting_happy_valentines">Glad alla hjärtans dag!</string>
-    <string name="festivesplashgreeting_love_is_in_the">💖 Kärlek finns i luften 💗</string>
-    <string name="festivethemeexamples_custom_festive_theme">Anpassat festligt tema</string>
-    <string name="festivethemeexamples_autodetected_theme">Autoupptäckt tema</string>
-    <string name="festivethemeexamples_adjust_snowfall">Justera snöfall</string>
-    <string name="festivethemeexamples_medium">Medium</string>
-    <string name="festivethemeexamples_heavy">Tung</string>
-    <string name="festivethemeexamples_performance_mode">⚡ Prestandaläge</string>
-    <string name="festivethemeexamples_optimized_for_lowerend_devices">Optimerad för lägre enheter</string>
-    <string name="festivethemeexamples_select_theme">Välj tema</string>
-    <string name="festivethemeexamples_christmas">🎄 Jul</string>
-    <string name="festivethemeexamples_new_year">🎉 Nytt år</string>
-    <string name="festivethemeexamples_using_app_settings">Använda appinställningar</string>
     <string name="playback_paused_zero_volume">Uppspelningen pausades eftersom volymen nådde noll. Höj volymen för att fortsätta lyssna.</string>
     <string name="zero_volume_raise_volume">Höj volymen</string>
     <!-- New UI strings for translation -->
@@ -2104,43 +1994,6 @@
     <string name="settings_suggestions">Inställningsförslag</string>
     <string name="settings_suggestions_desc">Visa kontextuella förslag överst</string>
     <string name="settings_performance_desc_optimized">Optimera haptik, avkodning, markeringsram och hämtning av konstverk för att minska eftersläpningen</string>
-    <string name="moment_morning">i morse</string>
-    <string name="moment_afternoon">i eftermiddag</string>
-    <string name="moment_evening">i kväll</string>
-    <string name="moment_night">ikväll</string>
-    <string name="pulse_fresh">Fräsch sessionsenergi</string>
-    <string name="pulse_steady">Stadigt spår</string>
-    <string name="pulse_heavy">Tungt lyssnande</string>
-    <string name="pulse_marathon">Maratonläge</string>
-    <!-- Settings Tips Details -->
-    <string name="settings_tip_theme_desc_1">Uppdatera din musikspelare med livlig AMOLED-svart och vackra pastellfärger.</string>
-    <string name="settings_tip_theme_desc_2">Gör Rhythm riktigt din genom att matcha appens accent med ditt system.</string>
-    <string name="settings_tip_media_scan_desc_1">Undvik oönskade ljudklipp. Definiera uttryckligen vilka mappar vi ska skanna efter musik.</string>
-    <string name="settings_tip_media_scan_desc_2">Håll röstanteckningar och ringsignaler borta från dina spellistor med fokusmappar.</string>
-    <string name="settings_tip_sleep_timer_desc_1">Gå i viloläge medan din musik spelas. Vi pausar det automatiskt.</string>
-    <string name="settings_tip_sleep_timer_desc_2">Ställ in en automatisk insomningstimer före sänggåendet så att uppspelningen stoppar perfekt.</string>
-    <string name="settings_tip_equalizer_desc_1">Förhöj din upplevelse. Förstärk basen och justera frekvenserna med Equalizer.</string>
-    <string name="settings_tip_equalizer_desc_2">Ställ in ljudet till dina hörlurar säkert med våra avancerade ljudeffekter.</string>
-    <string name="settings_tip_backup_active_desc_1">Automatisk säkerhetskopiering är aktiv. Verifiera dina säkerhetskopior så att återställningar förblir rena.</string>
-    <string name="settings_tip_backup_active_desc_2">Skydd aktiverat: schemat ser bra ut. Kör en manuell säkerhetskopiering innan stora ändringar.</string>
-    <string name="settings_tip_backup_inactive_desc_1">Automatisk säkerhetskopiering är avstängd. Aktivera det för att skydda spellistor och Rhythm Guard-statistik.</string>
-    <string name="settings_tip_backup_inactive_desc_2">Inget skyddsnät ännu. Aktivera säkerhetskopior för att undvika att förlora din installation.</string>
-    <string name="settings_tip_updates_active_desc_1">Uppdateringar är aktiverade. Behåll dem på för korrigeringar och prestandaförbättringar.</string>
-    <string name="settings_tip_updates_active_desc_2">Du är inställd på att ta emot uppdateringar. Kontrollera kanalpreferenser för stabilitet kontra färskhet.</string>
-    <string name="settings_tip_updates_inactive_desc_1">Uppdateringar är inaktiverade. Återaktivera dem att förbli skyddade och aktuella.</string>
-    <string name="settings_tip_updates_inactive_desc_2">Du är fäst vid det aktuella bygget. Slå på uppdateringar igen när du är klar.</string>
-    <string name="settings_tip_queue_active_desc_1">Spelarens svep för att hoppa över är aktivt. Justera köreglerna för smidigare övergångar.</string>
-    <string name="settings_tip_queue_active_desc_2">Hoppa över gester är på. Matcha köbeteende till ditt lyssningsflöde.</string>
-    <string name="settings_tip_queue_inactive_desc_1">Svep för att hoppa över är avstängt. Kökontroller kan hjälpa till att hålla uppspelningen effektiv.</string>
-    <string name="settings_tip_queue_inactive_desc_2">Föredrar du explicita kontroller? Finjustera köbeteende för förutsägbar uppspelning.</string>
-    <string name="settings_tip_controls_active_desc_1">Sökknapparna är synliga. Anpassa spelarkontrollerna för att minska röran.</string>
-    <string name="settings_tip_controls_active_desc_2">Kontrollrik spelare aktiverad. Tweak layout för din tumme räckvidd.</string>
-    <string name="settings_tip_controls_inactive_desc_1">Minimala spelarkontroller aktiverade. Lägg till sökknappar om du missar exakta hopp.</string>
-    <string name="settings_tip_controls_inactive_desc_2">Ren layout aktiv. Återaktivera sökkontroller för finare uppspelningshantering.</string>
-    <string name="settings_tip_miniplayer_active_desc_1">Minispelarens framsteg är synliga. Välj en stil som matchar ditt tema.</string>
-    <string name="settings_tip_miniplayer_active_desc_2">Förloppsindikatorn är aktiv på minispelaren. Testa form- och hörnjusteringar härnäst.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_1">Minispelarens framsteg är dold. Aktivera det för snabb spårmedvetenhet.</string>
-    <string name="settings_tip_miniplayer_inactive_desc_2">Kompaktläge är minimalt nu. Aktivera framsteg för bättre överblick.</string>
     <!-- Lyrics Source Dialog -->
     <string name="lyrics_source_embedded_first">Inbäddad först</string>
     <string name="lyrics_source_embedded_first_desc">Testa ljudfilsmetadata → Online-API:er → .lrc-filer</string>
@@ -2492,7 +2345,6 @@
     <string name="nearby_server_discovery_scanning">Söker efter närliggande servrar…</string>
     <string name="nearby_server_discovery_empty">Inga närliggande servrar hittades. Se till att din server är igång och ansluten till samma Wi-Fi-nätverk.</string>
     <string name="nearby_server_discovery_rescan">Skanna om</string>
-    <string name="settings_metadata_editing">Metadataredigering</string>
     <string name="settings_enable_album_editing">Aktivera albumredigering</string>
     <string name="settings_enable_album_editing_desc">Tillåt batchredigering av metadata och konstverk för hela album.</string>
     <!-- F-Droid Update Warning -->

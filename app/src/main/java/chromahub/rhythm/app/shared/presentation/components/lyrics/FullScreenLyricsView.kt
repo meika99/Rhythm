@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +49,8 @@ import chromahub.rhythm.app.shared.data.model.Song
 import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.network.CanvasArtwork
 import chromahub.rhythm.app.shared.presentation.components.player.CanvasArtworkPlayer
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.LocalRhythmDynamicTheme
+import chromahub.rhythm.app.shared.presentation.theme.dynamic.isReactiveTakeoverActive
 import chromahub.rhythm.app.shared.presentation.components.common.M3CircularLoader
 import androidx.compose.material3.ContainedLoadingIndicator
 import chromahub.rhythm.app.shared.presentation.components.common.M3PlaceholderType
@@ -92,7 +95,8 @@ fun FullScreenLyricsView(
     onNavigateToLyricsSettings: () -> Unit,
     modifier: Modifier = Modifier,
     canvasArtwork: CanvasArtwork? = null,
-    canvasLoading: Boolean = false
+    canvasLoading: Boolean = false,
+    positionProvider: (() -> Long)? = null
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -141,7 +145,13 @@ fun FullScreenLyricsView(
 
     // Detect light or dark theme based on the app's theme background luminance
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val baseBgColor = if (isDark) Color.Black else Color.White
+    val isDoomTakeover = LocalRhythmDynamicTheme.current.isReactiveTakeoverActive()
+    val rawBaseBg = if (isDark) Color.Black else Color.White
+    val baseBgColor = if (isDoomTakeover) {
+        lerp(rawBaseBg, MaterialTheme.colorScheme.primaryContainer, 0.28f)
+    } else {
+        rawBaseBg
+    }
     val textPrimaryColor = if (isDark) Color.White else Color.Black
     val textSecondaryColor = if (isDark) Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.65f)
     val glassBgColor = (if (isDark) Color.White else Color.Black).copy(alpha = 0.08f)
@@ -158,6 +168,7 @@ fun FullScreenLyricsView(
 
     // Local manual sync offset in milliseconds (real-time offset tuning!)
     var manualSyncOffsetMs by remember { mutableLongStateOf(0L) }
+    var showShareCardSheet by remember { mutableStateOf(false) }
 
     // Infinite transition for organic background morphing
     val infiniteTransition = rememberInfiniteTransition(label = "BackgroundAura")
@@ -239,24 +250,34 @@ fun FullScreenLyricsView(
             .fillMaxSize()
             .background(baseBgColor)
             .nestedScroll(nestedScrollConnection)
-            .pointerInput(autoHideLyricsControls) {
+            .pointerInput(autoHideLyricsControls, controlsVisible) {
                 if (autoHideLyricsControls) {
                     awaitPointerEventScope {
                         while (true) {
-                            awaitPointerEvent(PointerEventPass.Initial)
-                            touchDetected()
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (controlsVisible && event.changes.any { it.pressed }) {
+                                touchDetected()
+                            }
                         }
                     }
                 }
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
+            .then(
                 if (autoHideLyricsControls) {
-                    showControls()
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        val nextVisible = LyricsInteractionPolicy.toggleControlsVisibilityOnBackgroundTap(
+                            autoHideEnabled = true,
+                            controlsVisible = controlsVisible
+                        )
+                        if (nextVisible) showControls() else controlsVisible = false
+                    }
+                } else {
+                    Modifier
                 }
-            }
+            )
     ) {
         // 1. DYNAMIC BACKGROUND: Blurred scaled album art with animated moving orbs (if enabled)
         if (showLyricsBackgroundArtwork) {
@@ -672,10 +693,10 @@ fun FullScreenLyricsView(
 
                         else -> {
                             val appSettings = remember { AppSettings.getInstance(context) }
-                            val translationAutoWord by appSettings.translationAutoWord.collectAsState()
-                            val wordByWordLyrics = remember(lyrics, translationAutoWord) {
+                            val autoWordSync by appSettings.translationAutoWord.collectAsState()
+                            val wordByWordLyrics = remember(lyrics, autoWordSync) {
                                 lyrics.getWordByWordLyricsOrNull() ?: run {
-                                    if (translationAutoWord && lyrics.syncedLyrics != null) {
+                                    if (autoWordSync && lyrics.syncedLyrics != null) {
                                         try {
                                             val options = LrcUtils.LrcParserOptions(
                                                 trim = true, multiLine = true, errorText = null, autoWordSync = true
@@ -698,6 +719,8 @@ fun FullScreenLyricsView(
                                 WordByWordLyricsView(
                                     wordByWordLyrics = wordByWordLyrics,
                                     currentPlaybackTime = currentTimeMs,
+                                    isPlaying = isPlaying,
+                                    positionProvider = positionProvider,
                                     syncOffset = manualSyncOffsetMs,
                                     modifier = Modifier.fillMaxSize(),
                                     onSeek = onLyricsSeek,
@@ -714,6 +737,8 @@ fun FullScreenLyricsView(
                                 SyncedLyricsView(
                                     lyrics = lyricsText,
                                     currentPlaybackTime = currentTimeMs,
+                                    isPlaying = isPlaying,
+                                    positionProvider = positionProvider,
                                     syncOffset = manualSyncOffsetMs,
                                     modifier = Modifier.fillMaxSize(),
                                     onSeek = onLyricsSeek,
@@ -785,6 +810,22 @@ fun FullScreenLyricsView(
                         Column(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            if (lyrics?.hasLyrics() == true) {
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                        showShareCardSheet = true
+                                    },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbolIcon("share"),
+                                        contentDescription = stringResource(R.string.share_lyrics_card_title),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
                             // Quick Open Lyrics Editor
                             FilledTonalIconButton(
                                 onClick = {
@@ -990,10 +1031,10 @@ fun FullScreenLyricsView(
 
                         else -> {
                             val appSettingsInst = remember { AppSettings.getInstance(context) }
-                            val translationAutoWord2 by appSettingsInst.translationAutoWord.collectAsState()
-                            val wordByWordLyrics = remember(lyrics, translationAutoWord2) {
+                            val autoWordSync by appSettingsInst.translationAutoWord.collectAsState()
+                            val wordByWordLyrics = remember(lyrics, autoWordSync) {
                                 lyrics.getWordByWordLyricsOrNull() ?: run {
-                                    if (translationAutoWord2 && lyrics.syncedLyrics != null) {
+                                    if (autoWordSync && lyrics.syncedLyrics != null) {
                                         try {
                                             val options = LrcUtils.LrcParserOptions(
                                                 trim = true, multiLine = true, errorText = null, autoWordSync = true
@@ -1016,6 +1057,8 @@ fun FullScreenLyricsView(
                                 WordByWordLyricsView(
                                     wordByWordLyrics = wordByWordLyrics,
                                     currentPlaybackTime = currentTimeMs,
+                                    isPlaying = isPlaying,
+                                    positionProvider = positionProvider,
                                     syncOffset = manualSyncOffsetMs,
                                     modifier = Modifier.fillMaxSize(),
                                     onSeek = onLyricsSeek,
@@ -1032,6 +1075,8 @@ fun FullScreenLyricsView(
                                 SyncedLyricsView(
                                     lyrics = lyricsText,
                                     currentPlaybackTime = currentTimeMs,
+                                    isPlaying = isPlaying,
+                                    positionProvider = positionProvider,
                                     syncOffset = manualSyncOffsetMs,
                                     modifier = Modifier.fillMaxSize(),
                                     onSeek = onLyricsSeek,
@@ -1103,6 +1148,22 @@ fun FullScreenLyricsView(
                         Column(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            if (lyrics?.hasLyrics() == true) {
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        HapticUtils.performHapticFeedback(context, haptic, HapticType.LIGHT)
+                                        showShareCardSheet = true
+                                    },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbolIcon("share"),
+                                        contentDescription = stringResource(R.string.share_lyrics_card_title),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
                             // Quick Open Lyrics Editor
                             FilledTonalIconButton(
                                 onClick = {
@@ -1307,6 +1368,15 @@ fun FullScreenLyricsView(
                 }
             }
         }
+    }
+
+    if (showShareCardSheet) {
+        LyricsShareCardSheet(
+            song = song,
+            lyrics = lyrics,
+            currentPositionMs = currentTimeMs + manualSyncOffsetMs,
+            onDismiss = { showShareCardSheet = false }
+        )
     }
 }
 
