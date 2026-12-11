@@ -1370,9 +1370,8 @@ private fun LocalNavigationContent(
             val miniPlayerHeight = miniPlayerHeightFor(miniPlayerThemeId, 110.dp)
             val gradientHeight by animateDpAsState(
                 targetValue = when {
-                    effectiveShowBottomNav && effectiveShowMiniPlayer -> MusicDimensions.bottomNavigationHeight + 16.dp + miniPlayerHeight + 32.dp
-                    effectiveShowBottomNav -> MusicDimensions.bottomNavigationHeight + 32.dp
-                    effectiveShowMiniPlayer -> miniPlayerHeight + 32.dp
+                    effectiveShowBottomNav -> MusicDimensions.bottomNavigationHeight + 24.dp
+                    effectiveShowMiniPlayer -> 16.dp
                     else -> 0.dp
                 },
                 animationSpec = spring(
@@ -1398,9 +1397,9 @@ private fun LocalNavigationContent(
                                 brush = Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0f to Color.Transparent,
-                                        0.25f to MaterialTheme.colorScheme.background.copy(alpha = 0.28f),
-                                        0.62f to MaterialTheme.colorScheme.background.copy(alpha = 0.76f),
-                                        1f to MaterialTheme.colorScheme.background.copy(alpha = 1f)
+                                        0.30f to MaterialTheme.colorScheme.background.copy(alpha = 0.22f),
+                                        0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.62f),
+                                        1f to MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
                                     )
                                 )
                             )
@@ -5467,7 +5466,7 @@ private fun FloatingNavSearchButton(
                 scaleX = searchScale
                 scaleY = searchScale
             }
-            .liquidGlass(searchShape, MaterialTheme.colorScheme.primary, 0.50f)
+            .liquidGlass(searchShape, MaterialTheme.colorScheme.primary, 0.58f)
     ) {
         Icon(
             imageVector = RhythmIcons.Search,

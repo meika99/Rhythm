@@ -43,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -69,12 +71,12 @@ import chromahub.rhythm.app.util.M3ImageUtils
 /** true = mini reproductor de cristal. false = vuelven los mini reproductores Material/Expressive de siempre. */
 const val USE_GLASS_MINI_PLAYER = true
 
-/** false = sin degradado de color detras de la barra inferior: el contenido pasa por detras de la barra y del mini reproductor. */
-const val GLASS_BOTTOM_SCRIM = false
+/** true = un solo degradado de color de abajo hacia arriba detras de la barra Inicio/Biblioteca/Buscar y de los botones del sistema (no cubre el mini reproductor). */
+const val GLASS_BOTTOM_SCRIM = true
 
 /** Que tan opaco es el cristal (0 = invisible, 1 = solido). Subir si el texto se lee mal sobre portadas claras. */
-const val GLASS_FILL_ALPHA_MINI = 0.52f
-const val GLASS_FILL_ALPHA_NAV = 0.46f
+const val GLASS_FILL_ALPHA_MINI = 0.60f
+const val GLASS_FILL_ALPHA_NAV = 0.50f
 
 /** Alto total que reserva el mini reproductor de cristal (la pastilla visible mide 60 dp). */
 val GlassMiniPlayerHeight = 68.dp
@@ -134,6 +136,8 @@ fun GlassMiniPlayer(
     val haptic = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val pillShape = RoundedCornerShape(percent = 50)
+    // La pastilla se va llenando con el color del tema segun avanza la cancion
+    val progressFill = colors.primary.copy(alpha = 0.34f)
 
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
@@ -153,6 +157,12 @@ fun GlassMiniPlayer(
                 .height(GlassMiniPillHeight)
                 .graphicsLayer { translationX = shift }
                 .liquidGlass(pillShape, colors.surfaceContainerHigh, GLASS_FILL_ALPHA_MINI)
+                .drawBehind {
+                    val p = progress().coerceIn(0f, 1f)
+                    if (p > 0f) {
+                        drawRect(color = progressFill, size = Size(size.width * p, size.height))
+                    }
+                }
                 .pointerInput(onSkipNext, onSkipPrevious, thresholdPx) {
                     detectHorizontalDragGestures(
                         onDragStart = {
@@ -250,61 +260,30 @@ fun GlassMiniPlayer(
                     Spacer(modifier = Modifier.width(6.dp))
 
                     Box(
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(colors.primary)
+                            .clickable {
+                                HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
+                                onPlayPause()
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         if (isMediaLoading) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(46.dp),
-                                color = colors.primary,
-                                strokeWidth = 2.5.dp
+                                modifier = Modifier.size(22.dp),
+                                color = colors.onPrimary,
+                                strokeWidth = 2.dp
                             )
                         } else {
-                            CircularProgressIndicator(
-                                progress = { progress().coerceIn(0f, 1f) },
-                                modifier = Modifier.size(46.dp),
-                                color = colors.primary,
-                                strokeWidth = 2.5.dp,
-                                trackColor = colors.onSurface.copy(alpha = 0.14f),
-                                strokeCap = StrokeCap.Round
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(colors.primary)
-                                .clickable {
-                                    HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                                    onPlayPause()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
                             Icon(
                                 imageVector = if (isPlaying) RhythmIcons.Pause else RhythmIcons.Play,
                                 contentDescription = null,
                                 tint = colors.onPrimary,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
-                                onSkipNext()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = RhythmIcons.SkipNext,
-                            contentDescription = null,
-                            tint = colors.onSurface,
-                            modifier = Modifier.size(24.dp)
-                        )
                     }
                 }
             }
