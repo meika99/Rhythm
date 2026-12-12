@@ -263,36 +263,6 @@ fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
             settingKey = "status_bar_ticker_enabled"
         ))
         add(SearchableSettingItem(
-            id = "rhythm_themes",
-            title = context.getString(R.string.search_index_rhythm_themes_title),
-            description = context.getString(R.string.search_index_rhythm_themes_desc),
-            keywords = listOf("rhythm themes", "doom", "winter", "christmas", "new year", "seasonal", "festive", "dynamic theme"),
-            icon = MaterialSymbolIcon("auto_awesome"),
-            route = SettingsRoutes.RHYTHM_THEMES,
-            parentScreen = context.getString(R.string.settings_theme_customization),
-            settingKey = "rhythm_themes"
-        ))
-        add(SearchableSettingItem(
-            id = "rhythm_themes_blend_mode",
-            title = context.getString(R.string.search_index_rhythm_themes_blend_title),
-            description = context.getString(R.string.search_index_rhythm_themes_blend_desc),
-            keywords = listOf("rhythm themes", "blend", "tint", "full palette"),
-            icon = MaterialSymbolIcon("palette"),
-            route = SettingsRoutes.RHYTHM_THEMES,
-            parentScreen = context.getString(R.string.exp_section_rhythm_themes),
-            settingKey = "rhythm_themes_blend_mode"
-        ))
-        add(SearchableSettingItem(
-            id = "rhythm_themes_effects_enabled",
-            title = context.getString(R.string.search_index_rhythm_themes_effects_title),
-            description = context.getString(R.string.search_index_rhythm_themes_effects_desc),
-            keywords = listOf("rhythm themes", "visual effects", "animations", "particles"),
-            icon = MaterialSymbolIcon("blur_on"),
-            route = SettingsRoutes.RHYTHM_THEMES,
-            parentScreen = context.getString(R.string.exp_section_rhythm_themes),
-            settingKey = "rhythm_themes_effects_enabled"
-        ))
-        add(SearchableSettingItem(
             id = "agsl_fluid_backdrop_enabled",
             title = context.getString(R.string.player_ambient_backdrop_style),
             description = context.getString(R.string.player_ambient_backdrop_style_desc),

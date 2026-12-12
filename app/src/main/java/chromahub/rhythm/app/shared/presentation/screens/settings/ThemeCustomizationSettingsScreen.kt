@@ -512,13 +512,6 @@ fun ThemeCustomizationSettingsScreen(
                         context.getString(R.string.settings_amoled_theme_desc),
                         toggleState = amoledTheme,
                         onToggleChange = { appSettings.setAmoledTheme(it) }
-                    ),
-                    SettingItem(
-                        MaterialSymbolIcon("auto_awesome", filled = resolvedRhythmThemeMode != RhythmThemeSelectionMode.OFF),
-                        context.getString(R.string.exp_rhythm_themes),
-                        rhythmThemesStatusDesc,
-                        onClick = { onNavigateToRhythmThemes?.invoke() },
-                        settingKey = "rhythm_themes"
                     )
                 )
             ),

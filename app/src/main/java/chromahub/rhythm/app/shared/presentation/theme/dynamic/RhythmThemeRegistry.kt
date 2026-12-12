@@ -18,6 +18,9 @@ object RhythmThemeRegistry {
     const val ID_DOOM = "doom"
     const val ID_WINTER = "winter"
 
+    /** false = Rhythm Themes (Doom/Winter) desactivado por completo en esta version de la app. */
+    const val RHYTHM_THEMES_ENABLED = false
+
     val DOOM = RhythmThemePack(
         id = ID_DOOM,
         titleRes = R.string.rhythm_theme_doom_title,
@@ -76,6 +79,7 @@ object RhythmThemeRegistry {
         mode: RhythmThemeSelectionMode,
         manualPackId: String?
     ): RhythmThemePack? {
+        if (!RHYTHM_THEMES_ENABLED) return null
         return when (mode) {
             RhythmThemeSelectionMode.OFF -> null
             RhythmThemeSelectionMode.MANUAL -> findById(manualPackId) ?: packs.firstOrNull()
