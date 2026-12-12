@@ -105,6 +105,19 @@ data class SearchableSettingItem(
  * Builds the complete search index for all settings in the app
  */
 fun buildSettingsSearchIndex(context: Context): List<SearchableSettingItem> {
+    val spatialActive = chromahub.rhythm.app.shared.data.model.AppSettings.getInstance(context).playerThemeId.value == "SPATIAL"
+    val keepWithSpatial = setOf("player_customization", "show_lyrics")
+    val hiddenHomeHeader = setOf("home_choose_header_content", "home_greeting")
+    return buildSettingsSearchIndexAll(context).filterNot { item ->
+        (!SHOW_LEGACY_MINIPLAYER_SETTINGS &&
+            (item.route == SettingsRoutes.MINIPLAYER_CUSTOMIZATION || item.id == "gesture_miniplayer_swipe_dismiss")) ||
+            (!SHOW_LEGACY_HOME_HEADER_SETTINGS && item.id in hiddenHomeHeader) ||
+            (!SHOW_LEGACY_PLAYER_SETTINGS_WITH_SPATIAL && spatialActive &&
+                item.route == SettingsRoutes.PLAYER_CUSTOMIZATION && item.id !in keepWithSpatial)
+    }
+}
+
+private fun buildSettingsSearchIndexAll(context: Context): List<SearchableSettingItem> {
     return buildList {
         // ======================== MAIN SETTINGS SCREEN ========================
         

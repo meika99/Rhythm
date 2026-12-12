@@ -315,7 +315,7 @@ fun GesturesSettingsScreen(onBackClick: () -> Unit) {
 
                 Material3SettingsGroup(
                     title = context.getString(R.string.settings_miniplayer),
-                    items = miniPlayerItems.map { item ->
+                    items = miniPlayerItems.filterIndexed { index, _ -> SHOW_LEGACY_MINIPLAYER_SETTINGS || index < 2 }.map { item ->
                         toMaterial3SettingsItem(context = context, item = item, hapticFeedback = haptic)
                     },
                     containerColor = MaterialTheme.colorScheme.surfaceContainer

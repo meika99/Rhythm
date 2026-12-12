@@ -183,6 +183,8 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
     // State variables
     val playerThemeId by appSettings.playerThemeId.collectAsState()
     val isExpressiveActive = playerThemeId != "MATERIAL"
+    // Con Spatial activo, estas opciones no hacen nada (Spatial trae su propio diseno): se ocultan y vuelven al elegir otro estilo
+    val showLegacyPlayerOptions = SHOW_LEGACY_PLAYER_SETTINGS_WITH_SPATIAL || playerThemeId != "SPATIAL"
     val playerShowSeekButtons by appSettings.playerShowSeekButtons.collectAsState()
     val playerSeekIntervalSeconds by appSettings.playerSeekIntervalSeconds.collectAsState()
     val playerTextAlignment by appSettings.playerTextAlignment.collectAsState()
@@ -274,7 +276,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
             }
 
             // Player Controls Section
-            if (!isExpressiveActive) item {
+            if (showLegacyPlayerOptions && !isExpressiveActive) item {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
                     text = context.getString(R.string.settings_player_controls),
@@ -344,7 +346,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
             }
 
 
-            item {
+            if (showLegacyPlayerOptions) item {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
                     text = stringResource(R.string.settings_display_options),
@@ -393,7 +395,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                 )
             }
 
-            if (isExpressiveActive) item {
+            if (showLegacyPlayerOptions && isExpressiveActive) item {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
                     text = stringResource(R.string.settings_expressive_player),
@@ -510,7 +512,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
                 )
             }
 
-            item {
+            if (showLegacyPlayerOptions) item {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
                     text = context.getString(R.string.settings_layout_options),
@@ -593,7 +595,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
             }
 
             // Progress Bar Style Section
-            item {
+            if (showLegacyPlayerOptions) item {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
                     text = stringResource(R.string.settings_progress_display),
@@ -662,7 +664,7 @@ fun PlayerCustomizationSettingsScreen(onBackClick: () -> Unit) {
             }
 
             // Artwork Customization Section
-            item {
+            if (showLegacyPlayerOptions) item {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
                     text = stringResource(R.string.settings_artwork),

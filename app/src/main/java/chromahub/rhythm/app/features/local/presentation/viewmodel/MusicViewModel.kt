@@ -1595,8 +1595,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             Log.e(TAG, "Error starting progress updates", e)
         }
         
-        // Step 6: Wait for filteredSongs to be ready and populate playlists
-        populateDefaultPlaylistsSafely()
+        // Step 6: (movido) las playlists inteligentes se arman despues en segundo plano, ver startBackgroundTasksDeferred()
 
         // Step 7: Initialize queue state
         initializeQueueState()
@@ -2028,6 +2027,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun startBackgroundTasksDeferred() {
         armLibrarySetupCompletionNotification()
+
+        // Playlists inteligentes (Favoritas, Recientes, Mas escuchadas...): antes frenaban el arranque, ahora se arman con la app ya abierta
+        viewModelScope.launch {
+            delay(600)
+            try {
+                populateDefaultPlaylistsSafely()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error populating default playlists", e)
+            }
+        }
 
         // Note: The redundant full MediaStore sync on startup has been removed.
         // It used to call loadSongs(forceRefresh=true) 500ms after app launch,

@@ -367,8 +367,7 @@ class MainActivity : AppCompatActivity() {
                     Box(modifier = Modifier.fillMaxSize()) {
                         AnimatedVisibility(
                             visible = isInitialized,
-                            enter = fadeIn(animationSpec = tween(1000, easing = androidx.compose.animation.core.EaseOutCubic)) + 
-                                   scaleIn(initialScale = 0.92f, animationSpec = tween(1000, easing = androidx.compose.animation.core.EaseOutCubic)),
+                            enter = fadeIn(animationSpec = tween(220, easing = androidx.compose.animation.core.EaseOutCubic)),
                         ) {
                             PermissionHandler(
                                 onPermissionsGranted = {
@@ -394,7 +393,7 @@ class MainActivity : AppCompatActivity() {
                         
                         AnimatedVisibility(
                             visible = !isInitialized,
-                            exit = fadeOut(animationSpec = tween(600, easing = androidx.compose.animation.core.EaseInCubic))
+                            exit = fadeOut(animationSpec = tween(140, easing = androidx.compose.animation.core.EaseInCubic))
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
 
