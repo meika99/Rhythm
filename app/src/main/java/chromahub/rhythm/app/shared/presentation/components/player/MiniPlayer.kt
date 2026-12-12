@@ -32,7 +32,19 @@ fun MiniPlayer(
     val appSettings = remember { AppSettings.getInstance(context) }
     val miniPlayerThemeId by appSettings.miniPlayerThemeId.collectAsState()
 
-    if (miniPlayerThemeId == "EXPRESSIVE") {
+    if (USE_GLASS_MINI_PLAYER) {
+        GlassMiniPlayer(
+            song = song,
+            isPlaying = isPlaying,
+            progress = progress,
+            onPlayPause = onPlayPause,
+            onPlayerClick = onPlayerClick,
+            onSkipNext = onSkipNext,
+            onSkipPrevious = onSkipPrevious,
+            isMediaLoading = isMediaLoading,
+            modifier = modifier
+        )
+    } else if (miniPlayerThemeId == "EXPRESSIVE") {
         ExpressiveMiniPlayer(
             song = song,
             isPlaying = isPlaying,

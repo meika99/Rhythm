@@ -808,6 +808,10 @@ private val HOME_HEADER_HEIGHT = 48.dp
 /** Aviso del resumen anual (Re:Rhythm) en Inicio: apagado a peticion. Poner true para volver a mostrarlo. */
 private const val HOME_SHOW_RERHYTHM_BANNER = false
 
+/** Degradados del color de fondo sobre el borde superior (barra de estado) y bajo la barra inferior: apagados para que las portadas pasen por detras. */
+private const val HOME_TOP_SCRIM = false
+private const val HOME_BOTTOM_FADE = false
+
 /** Secciones cuyas filas horizontales llegan hasta el borde de la pantalla (la siguiente portada asoma cortada). */
 private val HOME_BLEED_SECTIONS = setOf("RECENTLY_PLAYED", "ARTISTS", "NEW_RELEASES", "RECENTLY_ADDED")
 
@@ -2186,7 +2190,7 @@ private fun ModernScrollableContent(
                 Spacer(modifier = Modifier.height(30.dp))
             }
         }
-            if (topInset > 0.dp) {
+            if (HOME_TOP_SCRIM && topInset > 0.dp) {
                 val scrimStatusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
                 // Al bajar por la lista, un velo suave bajo el encabezado para que logo y botones se lean sobre el contenido
                 val topScrimAlpha by remember {
@@ -2229,7 +2233,7 @@ private fun ModernScrollableContent(
             }
 
             val bottomBarSpace = LocalMiniPlayerPadding.current.calculateBottomPadding()
-            if (bottomBarSpace > 0.dp) {
+            if (HOME_BOTTOM_FADE && bottomBarSpace > 0.dp) {
                 // Fundido bajo la barra inferior flotante: las filas se desvanecen en vez de verse cortadas detras de ella
                 val bottomBase = MaterialTheme.colorScheme.background
                 Box(

@@ -125,7 +125,7 @@ fun RhythmPlayerSheet(
     ) {
         val screenHeightPx = constraints.maxHeight.toFloat()
 
-        val miniPlayerHeight = if (miniPlayerThemeId == "EXPRESSIVE") 84.dp else 110.dp
+        val miniPlayerHeight = miniPlayerHeightFor(miniPlayerThemeId, 110.dp)
         val miniPlayerHeightPx = with(density) { miniPlayerHeight.roundToPx() }
         val miniBottomOffsetPx = with(density) { miniPlayerBottomOffset.toPx() }
         val collapsedOffset = screenHeightPx - (miniBottomOffsetPx + miniPlayerHeight.let { with(density) { it.toPx() } })

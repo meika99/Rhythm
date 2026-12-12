@@ -144,6 +144,10 @@ import chromahub.rhythm.app.shared.presentation.components.dialogs.QueueActionDi
 import chromahub.rhythm.app.shared.presentation.components.dialogs.QueueListActionDialog
 import chromahub.rhythm.app.shared.presentation.components.player.MiniPlayer
 import chromahub.rhythm.app.shared.presentation.components.player.RhythmPlayerSheet
+import chromahub.rhythm.app.shared.presentation.components.player.GLASS_BOTTOM_SCRIM
+import chromahub.rhythm.app.shared.presentation.components.player.GLASS_FILL_ALPHA_NAV
+import chromahub.rhythm.app.shared.presentation.components.player.liquidGlass
+import chromahub.rhythm.app.shared.presentation.components.player.miniPlayerHeightFor
 import chromahub.rhythm.app.shared.presentation.components.player.SleepTimerBottomSheetNew
 import chromahub.rhythm.app.features.local.presentation.screens.LibraryScreen
 import chromahub.rhythm.app.features.local.presentation.screens.HomeScreen
@@ -718,7 +722,7 @@ fun LocalNavigation(
     val systemNavBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val miniPlayerBottomPadding by animateDpAsState(
         targetValue = if (!isTablet) {
-            val miniPlayerHeight = if (miniPlayerThemeId == "EXPRESSIVE") 84.dp else 96.dp
+            val miniPlayerHeight = miniPlayerHeightFor(miniPlayerThemeId, 96.dp)
             val bottomNavigationHeight = if (floatingNavigationBar) MusicDimensions.bottomNavigationHeight else 80.dp
             val basePadding = when {
                 effectiveShowBottomNav && effectiveShowMiniPlayer -> {
@@ -737,7 +741,7 @@ fun LocalNavigation(
             basePadding + systemNavBarPadding
         } else {
             if (effectiveShowMiniPlayer) {
-                val miniPlayerHeight = if (miniPlayerThemeId == "EXPRESSIVE") 84.dp else 96.dp
+                val miniPlayerHeight = miniPlayerHeightFor(miniPlayerThemeId, 96.dp)
                 miniPlayerHeight + 16.dp + systemNavBarPadding
             } else {
                 0.dp
@@ -1363,12 +1367,11 @@ private fun LocalNavigationContent(
                 label = "local_miniplayer_bottom_offset"
             )
 
-            val miniPlayerHeight = if (miniPlayerThemeId == "EXPRESSIVE") 84.dp else 110.dp
+            val miniPlayerHeight = miniPlayerHeightFor(miniPlayerThemeId, 110.dp)
             val gradientHeight by animateDpAsState(
                 targetValue = when {
-                    effectiveShowBottomNav && effectiveShowMiniPlayer -> MusicDimensions.bottomNavigationHeight + 16.dp + miniPlayerHeight + 32.dp
-                    effectiveShowBottomNav -> MusicDimensions.bottomNavigationHeight + 32.dp
-                    effectiveShowMiniPlayer -> miniPlayerHeight + 32.dp
+                    effectiveShowBottomNav -> MusicDimensions.bottomNavigationHeight + 24.dp
+                    effectiveShowMiniPlayer -> 16.dp
                     else -> 0.dp
                 },
                 animationSpec = spring(
@@ -1382,7 +1385,7 @@ private fun LocalNavigationContent(
                 modifier = Modifier
                     .fillMaxWidth()
             ) {
-                if (gradientHeight > 0.dp && !isTablet) {
+                if (GLASS_BOTTOM_SCRIM && gradientHeight > 0.dp && !isTablet) {
                     val systemNavBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     Box(
                         modifier = Modifier
@@ -1394,9 +1397,9 @@ private fun LocalNavigationContent(
                                 brush = Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0f to Color.Transparent,
-                                        0.25f to MaterialTheme.colorScheme.background.copy(alpha = 0.28f),
-                                        0.62f to MaterialTheme.colorScheme.background.copy(alpha = 0.76f),
-                                        1f to MaterialTheme.colorScheme.background.copy(alpha = 1f)
+                                        0.30f to MaterialTheme.colorScheme.background.copy(alpha = 0.22f),
+                                        0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.62f),
+                                        1f to MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
                                     )
                                 )
                             )
@@ -1638,13 +1641,14 @@ private fun LocalNavigationContent(
 
                                 // Expressive Navigation bar Surface with pill shape
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    shape = ExpressiveShapes.Full, // Full pill shape for expressive design
-                                    tonalElevation = 3.dp,
+                                    color = Color.Transparent,
+                                    shape = ExpressiveShapes.Full,
+                                    tonalElevation = 0.dp,
                                     shadowElevation = 0.dp,
                                     modifier = Modifier
                                         .height(navBarDims.heightDp.dp)
-                                        .weight(1f) // Make it take up available space
+                                        .weight(1f)
+                                        .liquidGlass(ExpressiveShapes.Full, MaterialTheme.colorScheme.surfaceContainer, GLASS_FILL_ALPHA_NAV)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxSize(),
@@ -1718,9 +1722,18 @@ private fun LocalNavigationContent(
 
                                             val haptic = LocalHapticFeedback.current
 
+                                            val itemWeight by animateFloatAsState(
+                                                targetValue = if (isSelected) 1.7f else 1f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessLow
+                                                ),
+                                                label = "navWeight_$title"
+                                            )
+
                                             Box(
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .weight(itemWeight)
                                                     .fillMaxHeight()
                                                     .clickable {
                                                         HapticUtils.performHapticFeedback(
@@ -1751,7 +1764,7 @@ private fun LocalNavigationContent(
                                                         .then(
                                                             if (isSelected) Modifier
                                                                 .clip(ExpressiveShapes.Full) // Expressive pill shape
-                                                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.80f))
                                                                 .heightIn(min = navBarDims.pillInnerHeightDp.dp)
                                                                 .widthIn(min = pillWidth) // Animated width
                                                                 .padding(
@@ -1807,13 +1820,21 @@ private fun LocalNavigationContent(
                                                     ) {
                                                         Row {
                                                             Spacer(modifier = Modifier.width(8.dp))
-                                                            Text(
-                                                                text = title,
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                color = iconColor,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
+                                                            CompositionLocalProvider(
+                                                                LocalDensity provides androidx.compose.ui.unit.Density(
+                                                                    LocalDensity.current.density,
+                                                                    fontScale = LocalDensity.current.fontScale.coerceAtMost(1.0f)
+                                                                )
+                                                            ) {
+                                                                Text(
+                                                                    text = title,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = iconColor,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -5438,6 +5459,7 @@ private fun FloatingNavSearchButton(
         label = "search_scale"
     )
 
+    val searchShape = rememberExpressiveShape("COOKIE_9")
     FilledIconButton(
         onClick = {
             HapticUtils.performHapticFeedback(context, haptic, HapticType.HEAVY)
@@ -5450,10 +5472,10 @@ private fun FloatingNavSearchButton(
             }
         },
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ),
-        shape = rememberExpressiveShape("COOKIE_9"),
+        shape = searchShape,
         interactionSource = searchInteractionSource,
         modifier = Modifier
             .size(height)
@@ -5461,6 +5483,7 @@ private fun FloatingNavSearchButton(
                 scaleX = searchScale
                 scaleY = searchScale
             }
+            .liquidGlass(searchShape, MaterialTheme.colorScheme.primary, 0.58f)
     ) {
         Icon(
             imageVector = RhythmIcons.Search,
