@@ -1722,9 +1722,18 @@ private fun LocalNavigationContent(
 
                                             val haptic = LocalHapticFeedback.current
 
+                                            val itemWeight by animateFloatAsState(
+                                                targetValue = if (isSelected) 1.7f else 1f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessLow
+                                                ),
+                                                label = "navWeight_$title"
+                                            )
+
                                             Box(
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .weight(itemWeight)
                                                     .fillMaxHeight()
                                                     .clickable {
                                                         HapticUtils.performHapticFeedback(
@@ -1811,13 +1820,21 @@ private fun LocalNavigationContent(
                                                     ) {
                                                         Row {
                                                             Spacer(modifier = Modifier.width(8.dp))
-                                                            Text(
-                                                                text = title,
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                color = iconColor,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
+                                                            CompositionLocalProvider(
+                                                                LocalDensity provides androidx.compose.ui.unit.Density(
+                                                                    LocalDensity.current.density,
+                                                                    fontScale = LocalDensity.current.fontScale.coerceAtMost(1.0f)
+                                                                )
+                                                            ) {
+                                                                Text(
+                                                                    text = title,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = iconColor,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
