@@ -669,7 +669,15 @@ fun LocalNavigation(
         currentRoute.substringBefore("?") == Screen.Library.route.substringBefore("?")
     }
 
-    var isMiniPlayerDismissed by rememberSaveable { mutableStateOf(false) }
+    // Si quitaste el mini reproductor, se queda quitado tambien al volver a abrir la app
+    // (hasta que empiece a sonar una cancion).
+    val uiStatePrefs = remember { context.getSharedPreferences("rhythm_ui_state", Context.MODE_PRIVATE) }
+    var isMiniPlayerDismissed by rememberSaveable {
+        mutableStateOf(uiStatePrefs.getBoolean("mini_player_dismissed", false))
+    }
+    LaunchedEffect(isMiniPlayerDismissed) {
+        uiStatePrefs.edit().putBoolean("mini_player_dismissed", isMiniPlayerDismissed).apply()
+    }
 
     LaunchedEffect(currentSong?.id, isPlaying) {
         if (currentSong != null && isPlaying) {
