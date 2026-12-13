@@ -1559,6 +1559,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun initializeViewModelSafely() {
         Log.d(TAG, "Starting safe data initialization")
         val initStartTime = System.currentTimeMillis()
+        chromahub.rhythm.app.util.StartupTiming.mark("vm")
         
         // Step 1: Load core music data with PARALLEL loading for better performance
         val initializationResults = initializeCoreDataParallel()
@@ -1568,8 +1569,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         
         Log.d(TAG, "Loaded ${_songs.value.size} songs, ${_albums.value.size} albums, ${_artists.value.size} artists in ${System.currentTimeMillis() - initStartTime}ms")
 
+        chromahub.rhythm.app.util.StartupTiming.mark("datos")
         // Step 2: Load settings and persisted data (can run in parallel with some tasks)
         val settingsLoaded = loadAllSettings()
+        chromahub.rhythm.app.util.StartupTiming.mark("ajustes")
         if (!settingsLoaded) {
             Log.w(TAG, "Some settings failed to load, continuing with defaults")
         }
@@ -1600,10 +1603,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         // Step 7: Initialize queue state
         initializeQueueState()
+        chromahub.rhythm.app.util.StartupTiming.mark("cola")
 
         // Step 7.5: esperar a que las listas derivadas (canciones/albumes/artistas filtrados) esten listas,
         // para que Inicio aparezca completo y no vacio ("No hay albumes destacados" unos instantes)
         awaitDerivedLibraryReady()
+        chromahub.rhythm.app.util.StartupTiming.mark("listas")
 
         // Step 8: Mark as initialized BEFORE starting background tasks
         // This allows UI to render immediately

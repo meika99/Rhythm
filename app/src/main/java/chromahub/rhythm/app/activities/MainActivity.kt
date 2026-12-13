@@ -373,6 +373,20 @@ class MainActivity : AppCompatActivity() {
                             onInitializationComplete()
                         }
                     }
+                    // TEMPORAL: aviso con los tiempos del arranque (chromahub.rhythm.app.util.StartupTiming.SHOW_TOAST)
+                    LaunchedEffect(isInitialized) {
+                        if (isInitialized && chromahub.rhythm.app.util.StartupTiming.SHOW_TOAST &&
+                            chromahub.rhythm.app.util.StartupTiming.claimToast()
+                        ) {
+                            androidx.compose.runtime.withFrameNanos { }
+                            androidx.compose.runtime.withFrameNanos { }
+                            chromahub.rhythm.app.util.StartupTiming.mark("pantalla")
+                            val timingText = chromahub.rhythm.app.util.StartupTiming.summary()
+                            Toast.makeText(this@MainActivity, timingText, Toast.LENGTH_LONG).show()
+                            kotlinx.coroutines.delay(3500L)
+                            Toast.makeText(this@MainActivity, timingText, Toast.LENGTH_LONG).show()
+                        }
+                    }
                     val scanProgress by musicViewModel.scanProgress.collectAsState()
                     val isStreamingMode = appMode == "STREAMING"
                     val streamingSyncProgress by streamingMusicViewModel.syncProgress.collectAsState()
