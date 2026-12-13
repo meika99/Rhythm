@@ -5,7 +5,7 @@ import android.os.SystemClock
 
 /**
  * Medicion TEMPORAL del arranque (marcas en ms desde que arranco el proceso).
- * Poner SHOW_TOAST = false para quitar el aviso con los tiempos.
+ * Poner SHOW_TOAST = false para quitar el recuadro con los tiempos.
  */
 object StartupTiming {
     const val SHOW_TOAST = true
@@ -28,18 +28,18 @@ object StartupTiming {
         return true
     }
 
+    /** Una linea por marca, en orden de tiempo: nombre, ms desde la marca anterior y ms desde el arranque. */
     @Synchronized
     fun summary(): String {
-        val order = listOf("vm" to "hasta VM", "datos" to "datos", "ajustes" to "ajustes", "cola" to "cola", "listas" to "listas", "pantalla" to "pantalla")
+        val sorted = marks.entries.sortedBy { it.value }
         val sb = StringBuilder()
+        val total = sorted.lastOrNull()?.value ?: 0L
+        sb.append("ARRANQUE ").append(total).append(" ms\n")
         var prev = 0L
-        var total = 0L
-        for ((key, label) in order) {
-            val t = marks[key] ?: continue
-            sb.append(if (key == "vm") "$label ${t}" else "$label +${t - prev}").append(" | ")
+        for ((name, t) in sorted) {
+            sb.append(name).append(" +").append(t - prev).append("  (").append(t).append(")\n")
             prev = t
-            total = t
         }
-        return "Arranque ${total} ms\n" + sb.toString().trimEnd(' ', '|') + " (ms)"
+        return sb.toString().trimEnd()
     }
 }

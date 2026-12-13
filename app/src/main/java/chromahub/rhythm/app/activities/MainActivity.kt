@@ -70,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.lifecycleScope
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
@@ -373,18 +374,19 @@ class MainActivity : AppCompatActivity() {
                             onInitializationComplete()
                         }
                     }
-                    // TEMPORAL: aviso con los tiempos del arranque (chromahub.rhythm.app.util.StartupTiming.SHOW_TOAST)
+                    // TEMPORAL: recuadro con los tiempos del arranque (chromahub.rhythm.app.util.StartupTiming.SHOW_TOAST)
+                    var startupTimingText by remember { mutableStateOf("") }
                     LaunchedEffect(isInitialized) {
                         if (isInitialized && chromahub.rhythm.app.util.StartupTiming.SHOW_TOAST &&
                             chromahub.rhythm.app.util.StartupTiming.claimToast()
                         ) {
                             androidx.compose.runtime.withFrameNanos { }
+                            chromahub.rhythm.app.util.StartupTiming.mark("pantalla_1")
                             androidx.compose.runtime.withFrameNanos { }
                             chromahub.rhythm.app.util.StartupTiming.mark("pantalla")
-                            val timingText = chromahub.rhythm.app.util.StartupTiming.summary()
-                            Toast.makeText(this@MainActivity, timingText, Toast.LENGTH_LONG).show()
-                            kotlinx.coroutines.delay(3500L)
-                            Toast.makeText(this@MainActivity, timingText, Toast.LENGTH_LONG).show()
+                            startupTimingText = chromahub.rhythm.app.util.StartupTiming.summary()
+                            kotlinx.coroutines.delay(20000L)
+                            startupTimingText = ""
                         }
                     }
                     val scanProgress by musicViewModel.scanProgress.collectAsState()
@@ -396,6 +398,20 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     Box(modifier = Modifier.fillMaxSize()) {
+                        if (startupTimingText.isNotEmpty()) {
+                            Text(
+                                text = startupTimingText,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .zIndex(100f)
+                                    .statusBarsPadding()
+                                    .background(Color(0xE6000000))
+                                    .padding(6.dp)
+                            )
+                        }
                         AnimatedVisibility(
                             visible = isInitialized,
                             enter = androidx.compose.animation.EnterTransition.None,

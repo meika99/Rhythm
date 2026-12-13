@@ -1584,6 +1584,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             Log.e(TAG, "Error initializing media controller", e)
         }
+        chromahub.rhythm.app.util.StartupTiming.mark("controlador")
 
         // Step 4: Initialize from persistence (needs songs to be loaded)
         try {
@@ -1591,6 +1592,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             Log.e(TAG, "Error initializing from persistence", e)
         }
+        chromahub.rhythm.app.util.StartupTiming.mark("persistencia")
 
         // Step 5: Start progress updates
         try {
@@ -1654,11 +1656,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             
             // 2. Load albums and artists concurrently, now that the Room database 
             // has been populated by the songs load.
+            chromahub.rhythm.app.util.StartupTiming.mark("canciones")
             val albumsDeferred = viewModelScope.async(Dispatchers.IO) {
-                repository.loadAlbums()
+                repository.loadAlbums().also { chromahub.rhythm.app.util.StartupTiming.mark("albumes") }
             }
             val artistsDeferred = viewModelScope.async(Dispatchers.IO) {
-                repository.loadArtists()
+                repository.loadArtists().also { chromahub.rhythm.app.util.StartupTiming.mark("artistas") }
             }
             
             // Await all results
