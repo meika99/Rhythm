@@ -89,6 +89,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -1600,6 +1601,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // Step 7: Initialize queue state
         initializeQueueState()
 
+        // Step 7.5: esperar a que las listas derivadas (canciones/albumes/artistas filtrados) esten listas,
+        // para que Inicio aparezca completo y no vacio ("No hay albumes destacados" unos instantes)
+        awaitDerivedLibraryReady()
+
         // Step 8: Mark as initialized BEFORE starting background tasks
         // This allows UI to render immediately
         _isInitialized.value = true
@@ -1612,6 +1617,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     private data class InitializationResult(val success: Boolean, val error: String? = null)
+
+    /** Espera (max. 3 s) a que filteredSongs / filteredAlbums / filteredArtists ya tengan datos si la biblioteca no esta vacia. */
+    private suspend fun awaitDerivedLibraryReady() {
+        val t0 = System.currentTimeMillis()
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(3000L) {
+                if (_songs.value.isNotEmpty()) filteredSongs.first { it.isNotEmpty() }
+                if (_albums.value.isNotEmpty()) filteredAlbums.first { it.isNotEmpty() }
+                if (_artists.value.isNotEmpty()) filteredArtists.first { it.isNotEmpty() }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error waiting for derived library lists", e)
+        }
+        Log.d(TAG, "Derived library lists ready after ${System.currentTimeMillis() - t0}ms")
+    }
     
     /**
      * Load core data efficiently. Songs are loaded first as they populate the 

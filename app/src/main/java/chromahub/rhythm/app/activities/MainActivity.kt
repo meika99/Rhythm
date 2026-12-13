@@ -195,8 +195,25 @@ class MainActivity : AppCompatActivity() {
     private val lifecycleScopeJobs = mutableListOf<kotlinx.coroutines.Job>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // La pantalla de inicio del sistema (el logo) se queda hasta que la biblioteca este lista (max. 5 s) y se desvanece
+        // con un pequeno zoom: asi no se ve "Preparing" y Inicio aparece ya completo.
+        val splashStartMs = android.os.SystemClock.uptimeMillis()
+        splashScreen.setKeepOnScreenCondition {
+            !musicViewModel.isInitialized.value && (android.os.SystemClock.uptimeMillis() - splashStartMs) < 5000L
+        }
+        splashScreen.setOnExitAnimationListener { splashProvider ->
+            val splashView = splashProvider.view
+            splashView.animate()
+                .alpha(0f)
+                .scaleX(1.12f)
+                .scaleY(1.12f)
+                .setDuration(280L)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .withEndAction { splashProvider.remove() }
+                .start()
+        }
         // Pantalla completa de verdad: barra de navegacion TRANSPARENTE y sin la capa oscura que Android pone detras
         // de los botones (asi el reproductor se ve por debajo de los botones, como en SpatialFlow).
         enableEdgeToEdge(
@@ -367,7 +384,7 @@ class MainActivity : AppCompatActivity() {
                     Box(modifier = Modifier.fillMaxSize()) {
                         AnimatedVisibility(
                             visible = isInitialized,
-                            enter = fadeIn(animationSpec = tween(220, easing = androidx.compose.animation.core.EaseOutCubic)),
+                            enter = androidx.compose.animation.EnterTransition.None,
                         ) {
                             PermissionHandler(
                                 onPermissionsGranted = {
@@ -403,14 +420,6 @@ class MainActivity : AppCompatActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     InitializationLoader(modifier = Modifier.size(64.dp))
-
-                                    Text(
-                                        text = stringResource(R.string.mainactivity_preparing),
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-                                    )
                                 }
 
                                 // App logo, name and tagline at the bottom (matches splash branding)
