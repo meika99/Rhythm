@@ -2265,6 +2265,15 @@ private fun ModernRecentlyPlayedSection(
     heightSizeClass: WindowHeightSizeClass = WindowHeightSizeClass.Medium
 ) {
     val context = LocalContext.current
+    // Al tocar una portada de esta fila, esa cancion pasa al primer lugar y toda la fila se reordenaba de golpe (se veia brusco).
+    // Ahora el orden se queda como estaba mientras sigues en Inicio; solo cambia si entra o sale alguna cancion (y con animacion).
+    val orderHolder = remember { arrayOf(recentlyPlayed.map { it.id }) }
+    val currentIds = recentlyPlayed.map { it.id }
+    if (orderHolder[0].size != currentIds.size || orderHolder[0].toSet() != currentIds.toSet()) {
+        orderHolder[0] = currentIds
+    }
+    val songsById = recentlyPlayed.associateBy { it.id }
+    val displayedRecent = orderHolder[0].mapNotNull { songsById[it] }
     Column {
         ModernSectionTitle(
             title = context.getString(R.string.home_recently_played),
@@ -2305,7 +2314,7 @@ private fun ModernRecentlyPlayedSection(
                     modifier = Modifier.height(300.dp)
                 ) {
                     items(
-                        items = recentlyPlayed,
+                        items = displayedRecent,
                         key = { "recentplay_${it.id}" },
                         contentType = { "song" }
                     ) { song ->
@@ -2328,11 +2337,12 @@ private fun ModernRecentlyPlayedSection(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(
-                        items = recentlyPlayed,
+                        items = displayedRecent,
                         key = { "recentplay_${it.id}" },
                         contentType = { "song" }
                     ) { song ->
                         ModernCoverTile(
+                            modifier = Modifier.animateItem(),
                             width = tileWidth,
                             title = song.title,
                             subtitle = song.artist,
@@ -2601,6 +2611,7 @@ private fun ModernCoverTile(
     onClick: () -> Unit,
     onPlay: (() -> Unit)? = null,
     playDescription: String = "",
+    modifier: Modifier = Modifier,
     cover: @Composable (Modifier, androidx.compose.ui.graphics.Shape) -> Unit
 ) {
     val context = LocalContext.current
@@ -2608,7 +2619,7 @@ private fun ModernCoverTile(
     val coverShape = RoundedCornerShape(22.dp)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(width)
             .clip(RoundedCornerShape(14.dp))
             .clickable {
