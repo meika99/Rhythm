@@ -70,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.lifecycleScope
 import chromahub.rhythm.app.R
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
@@ -195,8 +196,25 @@ class MainActivity : AppCompatActivity() {
     private val lifecycleScopeJobs = mutableListOf<kotlinx.coroutines.Job>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // La pantalla de inicio del sistema (el logo) se queda hasta que la biblioteca este lista (max. 5 s) y se desvanece
+        // con un pequeno zoom: asi no se ve "Preparing" y Inicio aparece ya completo.
+        val splashStartMs = android.os.SystemClock.uptimeMillis()
+        splashScreen.setKeepOnScreenCondition {
+            !musicViewModel.isInitialized.value && (android.os.SystemClock.uptimeMillis() - splashStartMs) < 5000L
+        }
+        splashScreen.setOnExitAnimationListener { splashProvider ->
+            val splashView = splashProvider.view
+            splashView.animate()
+                .alpha(0f)
+                .scaleX(1.12f)
+                .scaleY(1.12f)
+                .setDuration(280L)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .withEndAction { splashProvider.remove() }
+                .start()
+        }
         // Pantalla completa de verdad: barra de navegacion TRANSPARENTE y sin la capa oscura que Android pone detras
         // de los botones (asi el reproductor se ve por debajo de los botones, como en SpatialFlow).
         enableEdgeToEdge(
@@ -356,6 +374,21 @@ class MainActivity : AppCompatActivity() {
                             onInitializationComplete()
                         }
                     }
+                    // TEMPORAL: recuadro con los tiempos del arranque (chromahub.rhythm.app.util.StartupTiming.SHOW_TOAST)
+                    var startupTimingText by remember { mutableStateOf("") }
+                    LaunchedEffect(isInitialized) {
+                        if (isInitialized && chromahub.rhythm.app.util.StartupTiming.SHOW_TOAST &&
+                            chromahub.rhythm.app.util.StartupTiming.claimToast()
+                        ) {
+                            androidx.compose.runtime.withFrameNanos { }
+                            chromahub.rhythm.app.util.StartupTiming.mark("pantalla_1")
+                            androidx.compose.runtime.withFrameNanos { }
+                            chromahub.rhythm.app.util.StartupTiming.mark("pantalla")
+                            startupTimingText = chromahub.rhythm.app.util.StartupTiming.summary()
+                            kotlinx.coroutines.delay(20000L)
+                            startupTimingText = ""
+                        }
+                    }
                     val scanProgress by musicViewModel.scanProgress.collectAsState()
                     val isStreamingMode = appMode == "STREAMING"
                     val streamingSyncProgress by streamingMusicViewModel.syncProgress.collectAsState()
@@ -365,10 +398,23 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     Box(modifier = Modifier.fillMaxSize()) {
+                        if (startupTimingText.isNotEmpty()) {
+                            Text(
+                                text = startupTimingText,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .zIndex(100f)
+                                    .statusBarsPadding()
+                                    .background(Color(0xE6000000))
+                                    .padding(6.dp)
+                            )
+                        }
                         AnimatedVisibility(
                             visible = isInitialized,
-                            enter = fadeIn(animationSpec = tween(1000, easing = androidx.compose.animation.core.EaseOutCubic)) + 
-                                   scaleIn(initialScale = 0.92f, animationSpec = tween(1000, easing = androidx.compose.animation.core.EaseOutCubic)),
+                            enter = androidx.compose.animation.EnterTransition.None,
                         ) {
                             PermissionHandler(
                                 onPermissionsGranted = {
@@ -394,7 +440,7 @@ class MainActivity : AppCompatActivity() {
                         
                         AnimatedVisibility(
                             visible = !isInitialized,
-                            exit = fadeOut(animationSpec = tween(600, easing = androidx.compose.animation.core.EaseInCubic))
+                            exit = fadeOut(animationSpec = tween(140, easing = androidx.compose.animation.core.EaseInCubic))
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
 
@@ -404,14 +450,6 @@ class MainActivity : AppCompatActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     InitializationLoader(modifier = Modifier.size(64.dp))
-
-                                    Text(
-                                        text = stringResource(R.string.mainactivity_preparing),
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-                                    )
                                 }
 
                                 // App logo, name and tagline at the bottom (matches splash branding)

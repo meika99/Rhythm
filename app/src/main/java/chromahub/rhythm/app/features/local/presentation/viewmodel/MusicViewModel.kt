@@ -89,6 +89,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -807,25 +808,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (albums.isEmpty() || filteredSongs.isEmpty()) {
             return@combine emptyList()
         }
-        val albumNameToArtistGroups = java.util.HashMap<String, MutableList<Pair<String, List<Song>>>>()
-        val rawGroups = filteredSongs.groupBy { song ->
-            song.album.trim().lowercase(java.util.Locale.ROOT) to song.rawAlbumGroupKey()
-        }
-        for ((keyPair, songList) in rawGroups) {
-            val (albumNameKey, artistKey) = keyPair
-            albumNameToArtistGroups.getOrPut(albumNameKey) { java.util.ArrayList() }.add(artistKey to songList)
+        // Agrupa por (nombre de album, artista) con memoria de textos: el mismo resultado de antes,
+        // sin crear un Pair ni repetir lowercase() por cada cancion.
+        val albumLowerMemo = java.util.HashMap<String, String>()
+        val artistLowerMemo = java.util.HashMap<String, String>()
+        val albumNameToArtistGroups =
+            java.util.HashMap<String, java.util.LinkedHashMap<String, MutableList<Song>>>()
+        for (song in filteredSongs) {
+            val albumNameKey = albumLowerMemo.getOrPut(song.album) {
+                song.album.trim().lowercase(java.util.Locale.ROOT)
+            }
+            val artistSource = song.albumArtist?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) }
+                ?: song.artist.trim().takeIf { it.isNotBlank() }
+                ?: "Unknown Artist"
+            val artistKey = artistLowerMemo.getOrPut(artistSource) { artistSource.lowercase(java.util.Locale.ROOT) }
+            albumNameToArtistGroups
+                .getOrPut(albumNameKey) { java.util.LinkedHashMap() }
+                .getOrPut(artistKey) { java.util.ArrayList() }
+                .add(song)
         }
 
         val result = java.util.ArrayList<Album>(albums.size)
         for (album in albums) {
             val albumNameKey = album.title.trim().lowercase(java.util.Locale.ROOT)
             val groupsForAlbum = albumNameToArtistGroups[albumNameKey] ?: continue
-            val albumSongs = if (groupsForAlbum.size == 1) {
-                groupsForAlbum[0].second
+            val albumSongs: List<Song> = if (groupsForAlbum.size == 1) {
+                groupsForAlbum.values.first()
             } else {
                 val artistKey = album.artist.trim().lowercase(java.util.Locale.ROOT)
-                groupsForAlbum.firstOrNull { it.first == artistKey }?.second
-                    ?: groupsForAlbum.flatMap { it.second }
+                groupsForAlbum[artistKey] ?: groupsForAlbum.values.flatten()
             }
             if (albumSongs.isNotEmpty()) {
                 val sortedSongs = albumSongs.sortedWith(
@@ -865,22 +877,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val artistSongsMap = java.util.HashMap<String, MutableList<Song>>()
         val artistAlbumsMap = java.util.HashMap<String, java.util.HashSet<String>>()
 
+        // Memoria por texto: separar artistas y pasar a minusculas se hace una vez por texto distinto
+        // (antes se repetia por cada cancion). Mismo resultado.
+        val splitMemo = java.util.HashMap<String, List<Pair<String, String>>>()
+        val albumKeyMemo = java.util.HashMap<String, String>()
         for (song in filteredSongs) {
             val explicitAlbumArtist = song.albumArtist?.trim().orEmpty()
-            val artistsList = if (groupByAlbumArtist) {
-                if (explicitAlbumArtist.isNotBlank() && !explicitAlbumArtist.equals("<unknown>", ignoreCase = true)) {
-                    repository.splitArtistNames(explicitAlbumArtist, charDelimiters)
-                } else {
-                    repository.splitArtistNames(song.artist, charDelimiters)
-                }
+            val sourceText = if (groupByAlbumArtist &&
+                explicitAlbumArtist.isNotBlank() && !explicitAlbumArtist.equals("<unknown>", ignoreCase = true)
+            ) {
+                explicitAlbumArtist
             } else {
-                repository.splitArtistNames(song.artist, charDelimiters)
+                song.artist
             }
-            for (artistName in artistsList) {
-                val key = artistName.lowercase()
+            val parsed = splitMemo.getOrPut(sourceText) {
+                repository.splitArtistNames(sourceText, charDelimiters).map { name -> name to name.lowercase() }
+            }
+            if (parsed.isEmpty()) continue
+            val albumKey = albumKeyMemo.getOrPut(song.album) { song.album.trim().lowercase() }
+            for (entry in parsed) {
+                val key = entry.second
                 artistSongsMap.getOrPut(key) { mutableListOf() }.add(song)
-                
-                val albumKey = song.album.trim().lowercase()
                 artistAlbumsMap.getOrPut(key) { java.util.HashSet() }.add(albumKey)
             }
         }
@@ -1558,6 +1575,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun initializeViewModelSafely() {
         Log.d(TAG, "Starting safe data initialization")
         val initStartTime = System.currentTimeMillis()
+        chromahub.rhythm.app.util.StartupTiming.mark("vm")
         
         // Step 1: Load core music data with PARALLEL loading for better performance
         val initializationResults = initializeCoreDataParallel()
@@ -1567,8 +1585,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         
         Log.d(TAG, "Loaded ${_songs.value.size} songs, ${_albums.value.size} albums, ${_artists.value.size} artists in ${System.currentTimeMillis() - initStartTime}ms")
 
+        chromahub.rhythm.app.util.StartupTiming.mark("datos")
         // Step 2: Load settings and persisted data (can run in parallel with some tasks)
         val settingsLoaded = loadAllSettings()
+        chromahub.rhythm.app.util.StartupTiming.mark("ajustes")
         if (!settingsLoaded) {
             Log.w(TAG, "Some settings failed to load, continuing with defaults")
         }
@@ -1580,6 +1600,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             Log.e(TAG, "Error initializing media controller", e)
         }
+        chromahub.rhythm.app.util.StartupTiming.mark("controlador")
 
         // Step 4: Initialize from persistence (needs songs to be loaded)
         try {
@@ -1587,6 +1608,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             Log.e(TAG, "Error initializing from persistence", e)
         }
+        chromahub.rhythm.app.util.StartupTiming.mark("persistencia")
 
         // Step 5: Start progress updates
         try {
@@ -1595,11 +1617,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             Log.e(TAG, "Error starting progress updates", e)
         }
         
-        // Step 6: Wait for filteredSongs to be ready and populate playlists
-        populateDefaultPlaylistsSafely()
+        // Step 6: (movido) las playlists inteligentes se arman despues en segundo plano, ver startBackgroundTasksDeferred()
 
         // Step 7: Initialize queue state
         initializeQueueState()
+        chromahub.rhythm.app.util.StartupTiming.mark("cola")
+
+        // Step 7.5: esperar a que las listas derivadas (canciones/albumes/artistas filtrados) esten listas,
+        // para que Inicio aparezca completo y no vacio ("No hay albumes destacados" unos instantes)
+        awaitDerivedLibraryReady()
+        chromahub.rhythm.app.util.StartupTiming.mark("listas")
 
         // Step 8: Mark as initialized BEFORE starting background tasks
         // This allows UI to render immediately
@@ -1613,6 +1640,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     private data class InitializationResult(val success: Boolean, val error: String? = null)
+
+    /** Espera (max. 3 s) a que filteredSongs / filteredAlbums / filteredArtists ya tengan datos si la biblioteca no esta vacia. */
+    private suspend fun awaitDerivedLibraryReady() {
+        val t0 = System.currentTimeMillis()
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(3000L) {
+                if (_songs.value.isNotEmpty()) filteredSongs.first { it.isNotEmpty() }
+                if (_albums.value.isNotEmpty()) filteredAlbums.first { it.isNotEmpty() }
+                if (_artists.value.isNotEmpty()) filteredArtists.first { it.isNotEmpty() }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error waiting for derived library lists", e)
+        }
+        Log.d(TAG, "Derived library lists ready after ${System.currentTimeMillis() - t0}ms")
+    }
     
     /**
      * Load core data efficiently. Songs are loaded first as they populate the 
@@ -1630,25 +1672,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             
             // 2. Load albums and artists concurrently, now that the Room database 
             // has been populated by the songs load.
+            chromahub.rhythm.app.util.StartupTiming.mark("canciones")
+            // Publicar las canciones YA: filteredSongs empieza a calcularse mientras se arman albumes y artistas.
+            _songs.value = songs
             val albumsDeferred = viewModelScope.async(Dispatchers.IO) {
-                repository.loadAlbums()
+                repository.loadAlbums().also { chromahub.rhythm.app.util.StartupTiming.mark("albumes") }
             }
             val artistsDeferred = viewModelScope.async(Dispatchers.IO) {
-                repository.loadArtists()
+                repository.loadArtists().also { chromahub.rhythm.app.util.StartupTiming.mark("artistas") }
             }
             
-            // Await all results
-            val albums = albumsDeferred.await()
+            // Los artistas salen de Room (rapido): publicarlos antes de que terminen los albumes.
             val artists = artistsDeferred.await()
+            _artists.value = artists
+            val albums = albumsDeferred.await()
             
             if (songs.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
                 Log.w(TAG, "No media found, but this might be normal on first run")
             }
             
-            // Update state atomically
-            _songs.value = songs
             _albums.value = albums
-            _artists.value = artists
             viewModelScope.launch(Dispatchers.IO) {
                 _folderTree.value = repository.buildFolderTree(songs)
             }
@@ -2028,6 +2071,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun startBackgroundTasksDeferred() {
         armLibrarySetupCompletionNotification()
+
+        // Playlists inteligentes (Favoritas, Recientes, Mas escuchadas...): antes frenaban el arranque, ahora se arman con la app ya abierta
+        viewModelScope.launch {
+            delay(600)
+            try {
+                populateDefaultPlaylistsSafely()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error populating default playlists", e)
+            }
+        }
 
         // Note: The redundant full MediaStore sync on startup has been removed.
         // It used to call loadSongs(forceRefresh=true) 500ms after app launch,

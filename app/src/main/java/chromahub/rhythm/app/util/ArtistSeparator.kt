@@ -29,6 +29,19 @@ object ArtistSeparator {
 
     private val regexCache = ConcurrentHashMap<String, Regex>()
 
+    // Memoria de resultados por artista (se llama una vez por cancion con muchas canciones del mismo artista).
+    private const val MAX_RESULT_CACHE = 50_000
+    private class ResultCache(val tokens: List<String>, val map: ConcurrentHashMap<String, List<String>>)
+    @Volatile private var lastResultCache: ResultCache? = null
+
+    private fun resultCacheFor(tokens: List<String>): ConcurrentHashMap<String, List<String>> {
+        val current = lastResultCache
+        if (current != null && (current.tokens === tokens || current.tokens == tokens)) return current.map
+        val created = ResultCache(tokens.toList(), ConcurrentHashMap())
+        lastResultCache = created
+        return created.map
+    }
+
     /**
      * Parses a raw delimiters string (single characters, JSON array, or newline/pipe delimited)
      * into a list of individual delimiter strings.
@@ -161,6 +174,9 @@ object ArtistSeparator {
             return listOf(artistName.trim()).filter { it.isNotBlank() }
         }
 
+        val resultCache = resultCacheFor(tokens)
+        resultCache[artistName]?.let { return it }
+
         // Protect escaped "\<delim>" occurrences so they are never treated as split points
         val escapedTokens = mutableListOf<String>()
         val escaped = StringBuilder(artistName.length)
@@ -187,7 +203,7 @@ object ArtistSeparator {
         }
 
         val regex = getOrCreateRegex(sortedTokens)
-        return regex.split(escaped.toString())
+        val splitResult = regex.split(escaped.toString())
             .map { segment ->
                 var restored = segment
                 for ((index, originalToken) in escapedTokens.withIndex()) {
@@ -198,6 +214,9 @@ object ArtistSeparator {
             }
             .filter { it.isNotBlank() }
             .distinct()
+        if (resultCache.size > MAX_RESULT_CACHE) resultCache.clear()
+        resultCache[artistName] = splitResult
+        return splitResult
     }
 
     /**

@@ -265,6 +265,7 @@ fun HomeScreenCustomizationSettingsScreen(onBackClick: () -> Unit) {
                         )
                     )
 
+                    if (SHOW_LEGACY_HOME_HEADER_SETTINGS) {
                     add(
                         toMaterial3SettingsItem(
                             context = context,
@@ -343,6 +344,7 @@ fun HomeScreenCustomizationSettingsScreen(onBackClick: () -> Unit) {
                                 }
                             )
                         )
+                    }
                     }
                 }
 

@@ -463,7 +463,13 @@ class MusicRepository(context: Context) {
             }
 
 
-            val songs = entities.mapNotNull { entity ->
+            chromahub.rhythm.app.util.StartupTiming.mark("room_leer")
+            // El mapeo es trabajo puro por cancion: se reparte en varios nucleos (el orden se conserva).
+            val chunkSize = ((entities.size + 3) / 4).coerceAtLeast(400)
+            val songs = kotlinx.coroutines.coroutineScope {
+              entities.chunked(chunkSize).map { chunk ->
+               async(Dispatchers.Default) {
+                chunk.mapNotNull { entity ->
                 try {
                     val songUri = entity.uri.toUri()
                     
@@ -526,7 +532,11 @@ class MusicRepository(context: Context) {
                     Log.w(TAG, "Skipping corrupted Room entry: ${entity.id}", e)
                     null
                 }
+                }
+               }
+              }.map { it.await() }.flatten()
             }
+            chromahub.rhythm.app.util.StartupTiming.mark("room_mapeo")
             val songsWithMetadata = songs.count { it.bitrate != null && it.sampleRate != null && it.channels != null && it.codec != null }
             Log.d(TAG, "Loaded ${songs.size} songs from Room database (${songsWithMetadata} with metadata)")
             songs

@@ -2320,6 +2320,18 @@ private fun ModernRecentlyPlayedSection(
             } else {
                 // Horizontal scroll for phones
                 val recentlyPlayedListState = rememberLazyListState()
+                // Al tocar una portada esa cancion pasa al primer lugar: las portadas se deslizan a su nuevo sitio
+                // y la fila vuelve al inicio con suavidad (antes saltaba de golpe).
+                val firstRecentId = recentlyPlayed.firstOrNull()?.id
+                val lastFirstRecentId = remember { arrayOf(firstRecentId) }
+                LaunchedEffect(firstRecentId) {
+                    if (lastFirstRecentId[0] != null && firstRecentId != lastFirstRecentId[0] &&
+                        recentlyPlayedListState.firstVisibleItemIndex <= 2
+                    ) {
+                        recentlyPlayedListState.animateScrollToItem(0)
+                    }
+                    lastFirstRecentId[0] = firstRecentId
+                }
                 val tileWidth = rememberCoverTileWidth(widthSizeClass)
                 LazyRow(
                     state = recentlyPlayedListState,
@@ -2333,6 +2345,7 @@ private fun ModernRecentlyPlayedSection(
                         contentType = { "song" }
                     ) { song ->
                         ModernCoverTile(
+                            modifier = Modifier.animateItem(),
                             width = tileWidth,
                             title = song.title,
                             subtitle = song.artist,
@@ -2601,6 +2614,7 @@ private fun ModernCoverTile(
     onClick: () -> Unit,
     onPlay: (() -> Unit)? = null,
     playDescription: String = "",
+    modifier: Modifier = Modifier,
     cover: @Composable (Modifier, androidx.compose.ui.graphics.Shape) -> Unit
 ) {
     val context = LocalContext.current
@@ -2608,7 +2622,7 @@ private fun ModernCoverTile(
     val coverShape = RoundedCornerShape(22.dp)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(width)
             .clip(RoundedCornerShape(14.dp))
             .clickable {

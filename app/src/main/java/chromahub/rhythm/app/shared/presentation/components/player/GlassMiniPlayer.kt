@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chromahub.rhythm.app.shared.data.model.AppSettings
 import chromahub.rhythm.app.shared.data.model.Song
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
@@ -136,6 +138,10 @@ fun GlassMiniPlayer(
     val haptic = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val pillShape = RoundedCornerShape(percent = 50)
+    val appSettings = remember { AppSettings.getInstance(context) }
+    val swipeGestures by appSettings.miniPlayerSwipeGestures.collectAsState()
+    val swipeTracks by appSettings.miniPlayerSwipeTracks.collectAsState()
+    val canSwipeTracks = swipeGestures && swipeTracks
     // La pastilla se va llenando con el color del tema segun avanza la cancion
     val progressFill = colors.primary.copy(alpha = 0.34f)
 
@@ -163,7 +169,8 @@ fun GlassMiniPlayer(
                         drawRect(color = progressFill, size = Size(size.width * p, size.height))
                     }
                 }
-                .pointerInput(onSkipNext, onSkipPrevious, thresholdPx) {
+                .pointerInput(canSwipeTracks, onSkipNext, onSkipPrevious, thresholdPx) {
+                    if (!canSwipeTracks) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragStart = {
                             dragging = true
