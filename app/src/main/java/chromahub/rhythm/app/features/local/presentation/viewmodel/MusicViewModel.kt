@@ -808,25 +808,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (albums.isEmpty() || filteredSongs.isEmpty()) {
             return@combine emptyList()
         }
-        val albumNameToArtistGroups = java.util.HashMap<String, MutableList<Pair<String, List<Song>>>>()
-        val rawGroups = filteredSongs.groupBy { song ->
-            song.album.trim().lowercase(java.util.Locale.ROOT) to song.rawAlbumGroupKey()
-        }
-        for ((keyPair, songList) in rawGroups) {
-            val (albumNameKey, artistKey) = keyPair
-            albumNameToArtistGroups.getOrPut(albumNameKey) { java.util.ArrayList() }.add(artistKey to songList)
+        // Agrupa por (nombre de album, artista) con memoria de textos: el mismo resultado de antes,
+        // sin crear un Pair ni repetir lowercase() por cada cancion.
+        val albumLowerMemo = java.util.HashMap<String, String>()
+        val artistLowerMemo = java.util.HashMap<String, String>()
+        val albumNameToArtistGroups =
+            java.util.HashMap<String, java.util.LinkedHashMap<String, MutableList<Song>>>()
+        for (song in filteredSongs) {
+            val albumNameKey = albumLowerMemo.getOrPut(song.album) {
+                song.album.trim().lowercase(java.util.Locale.ROOT)
+            }
+            val artistSource = song.albumArtist?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) }
+                ?: song.artist.trim().takeIf { it.isNotBlank() }
+                ?: "Unknown Artist"
+            val artistKey = artistLowerMemo.getOrPut(artistSource) { artistSource.lowercase(java.util.Locale.ROOT) }
+            albumNameToArtistGroups
+                .getOrPut(albumNameKey) { java.util.LinkedHashMap() }
+                .getOrPut(artistKey) { java.util.ArrayList() }
+                .add(song)
         }
 
         val result = java.util.ArrayList<Album>(albums.size)
         for (album in albums) {
             val albumNameKey = album.title.trim().lowercase(java.util.Locale.ROOT)
             val groupsForAlbum = albumNameToArtistGroups[albumNameKey] ?: continue
-            val albumSongs = if (groupsForAlbum.size == 1) {
-                groupsForAlbum[0].second
+            val albumSongs: List<Song> = if (groupsForAlbum.size == 1) {
+                groupsForAlbum.values.first()
             } else {
                 val artistKey = album.artist.trim().lowercase(java.util.Locale.ROOT)
-                groupsForAlbum.firstOrNull { it.first == artistKey }?.second
-                    ?: groupsForAlbum.flatMap { it.second }
+                groupsForAlbum[artistKey] ?: groupsForAlbum.values.flatten()
             }
             if (albumSongs.isNotEmpty()) {
                 val sortedSongs = albumSongs.sortedWith(
@@ -866,22 +877,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val artistSongsMap = java.util.HashMap<String, MutableList<Song>>()
         val artistAlbumsMap = java.util.HashMap<String, java.util.HashSet<String>>()
 
+        // Memoria por texto: separar artistas y pasar a minusculas se hace una vez por texto distinto
+        // (antes se repetia por cada cancion). Mismo resultado.
+        val splitMemo = java.util.HashMap<String, List<Pair<String, String>>>()
+        val albumKeyMemo = java.util.HashMap<String, String>()
         for (song in filteredSongs) {
             val explicitAlbumArtist = song.albumArtist?.trim().orEmpty()
-            val artistsList = if (groupByAlbumArtist) {
-                if (explicitAlbumArtist.isNotBlank() && !explicitAlbumArtist.equals("<unknown>", ignoreCase = true)) {
-                    repository.splitArtistNames(explicitAlbumArtist, charDelimiters)
-                } else {
-                    repository.splitArtistNames(song.artist, charDelimiters)
-                }
+            val sourceText = if (groupByAlbumArtist &&
+                explicitAlbumArtist.isNotBlank() && !explicitAlbumArtist.equals("<unknown>", ignoreCase = true)
+            ) {
+                explicitAlbumArtist
             } else {
-                repository.splitArtistNames(song.artist, charDelimiters)
+                song.artist
             }
-            for (artistName in artistsList) {
-                val key = artistName.lowercase()
+            val parsed = splitMemo.getOrPut(sourceText) {
+                repository.splitArtistNames(sourceText, charDelimiters).map { name -> name to name.lowercase() }
+            }
+            if (parsed.isEmpty()) continue
+            val albumKey = albumKeyMemo.getOrPut(song.album) { song.album.trim().lowercase() }
+            for (entry in parsed) {
+                val key = entry.second
                 artistSongsMap.getOrPut(key) { mutableListOf() }.add(song)
-                
-                val albumKey = song.album.trim().lowercase()
                 artistAlbumsMap.getOrPut(key) { java.util.HashSet() }.add(albumKey)
             }
         }
