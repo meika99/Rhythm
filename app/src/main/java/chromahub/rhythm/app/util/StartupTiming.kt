@@ -8,7 +8,7 @@ import android.os.SystemClock
  * Poner SHOW_TOAST = false para quitar el recuadro con los tiempos.
  */
 object StartupTiming {
-    const val SHOW_TOAST = true
+    const val SHOW_TOAST = false
 
     private val marks = LinkedHashMap<String, Long>()
     private var toastClaimed = false
