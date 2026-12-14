@@ -62,15 +62,34 @@ class LibraryQueryDelegate(
             "bluetooth", "internal storage", "sdcard", "0", "emulated"
         )
 
+        // Memoria de resultados: estas funciones son puras y se llaman una vez por cancion,
+        // pero casi todas las canciones comparten carpeta / artista (arranque mas rapido).
+        private const val MAX_MEMO = 50_000
+        private val ROOT_FOLDER_MEMO = java.util.concurrent.ConcurrentHashMap<String, String>()
+        private val GENERIC_DIR_MEMO = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+        private val PRIMARY_ARTIST_MEMO = java.util.concurrent.ConcurrentHashMap<String, String>()
+
         fun getRootAlbumFolder(path: String?): String? {
             if (path.isNullOrBlank()) return null
             val parent = path.substringBeforeLast('/', "")
             if (parent.isBlank()) return null
+            ROOT_FOLDER_MEMO[parent]?.let { cached -> return cached.takeIf { it.isNotEmpty() } }
             val normalized = DISC_FOLDER_REGEX.replace(parent, "")
-            return normalized.lowercase(Locale.ROOT).takeIf { it.isNotBlank() }
+            val result = normalized.lowercase(Locale.ROOT).takeIf { it.isNotBlank() }
+            if (ROOT_FOLDER_MEMO.size > MAX_MEMO) ROOT_FOLDER_MEMO.clear()
+            ROOT_FOLDER_MEMO[parent] = result ?: ""
+            return result
         }
 
         fun isGenericRootDirectory(folderPath: String): Boolean {
+            GENERIC_DIR_MEMO[folderPath]?.let { return it }
+            val result = computeIsGenericRootDirectory(folderPath)
+            if (GENERIC_DIR_MEMO.size > MAX_MEMO) GENERIC_DIR_MEMO.clear()
+            GENERIC_DIR_MEMO[folderPath] = result
+            return result
+        }
+
+        private fun computeIsGenericRootDirectory(folderPath: String): Boolean {
             val trimmed = folderPath.trimEnd('/').lowercase(Locale.ROOT)
             if (trimmed.isEmpty()) return false
             val externalRoot = runCatching {
@@ -104,10 +123,17 @@ class LibraryQueryDelegate(
         }
 
         fun extractPrimaryArtist(artistStr: String): String {
+            PRIMARY_ARTIST_MEMO[artistStr]?.let { return it }
             val trimmed = artistStr.trim()
-            if (trimmed.isBlank() || trimmed.equals("<unknown>", ignoreCase = true)) return "Unknown Artist"
-            val main = trimmed.replace(PRIMARY_ARTIST_REGEX, "").trim()
-            return if (main.isNotBlank()) main else trimmed
+            val result = if (trimmed.isBlank() || trimmed.equals("<unknown>", ignoreCase = true)) {
+                "Unknown Artist"
+            } else {
+                val main = trimmed.replace(PRIMARY_ARTIST_REGEX, "").trim()
+                if (main.isNotBlank()) main else trimmed
+            }
+            if (PRIMARY_ARTIST_MEMO.size > MAX_MEMO) PRIMARY_ARTIST_MEMO.clear()
+            PRIMARY_ARTIST_MEMO[artistStr] = result
+            return result
         }
 
         fun getAlbumGroupingKey(song: Song): String {

@@ -1657,6 +1657,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             // 2. Load albums and artists concurrently, now that the Room database 
             // has been populated by the songs load.
             chromahub.rhythm.app.util.StartupTiming.mark("canciones")
+            // Publicar las canciones YA: filteredSongs empieza a calcularse mientras se arman albumes y artistas.
+            _songs.value = songs
             val albumsDeferred = viewModelScope.async(Dispatchers.IO) {
                 repository.loadAlbums().also { chromahub.rhythm.app.util.StartupTiming.mark("albumes") }
             }
@@ -1664,18 +1666,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 repository.loadArtists().also { chromahub.rhythm.app.util.StartupTiming.mark("artistas") }
             }
             
-            // Await all results
-            val albums = albumsDeferred.await()
+            // Los artistas salen de Room (rapido): publicarlos antes de que terminen los albumes.
             val artists = artistsDeferred.await()
+            _artists.value = artists
+            val albums = albumsDeferred.await()
             
             if (songs.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
                 Log.w(TAG, "No media found, but this might be normal on first run")
             }
             
-            // Update state atomically
-            _songs.value = songs
             _albums.value = albums
-            _artists.value = artists
             viewModelScope.launch(Dispatchers.IO) {
                 _folderTree.value = repository.buildFolderTree(songs)
             }
