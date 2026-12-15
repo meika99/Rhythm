@@ -5,9 +5,59 @@ name: Build APK (manual)
 # con identificador propio (.spatial) para que se instale junto al Rhythm original sin chocar.
 on:
   workflow_dispatch:
+    inputs:
+      exportar_clave:
+        description: 'Solo una vez: exporta la clave de firma actual, cifrada (no compila)'
+        type: boolean
+        default: false
 
 jobs:
+  exportar:
+    if: ${{ inputs.exportar_clave }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: spatial-signing-key-v1
+          fail-on-cache-miss: true
+      - name: Exportar clave cifrada (solo se puede abrir con la clave privada de quien la pidio)
+        run: |
+          cat > pub.pem <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEAzCCAmugAwIBAgIUFtPwbGeCI5oTTDaeTEOk1TgRtv0wDQYJKoZIhvcNAQEL
+          BQAwETEPMA0GA1UEAwwGZXhwb3J0MB4XDTI2MTIxNTA4NDcyMVoXDTI2MTIxODA4
+          NDcyMVowETEPMA0GA1UEAwwGZXhwb3J0MIIBojANBgkqhkiG9w0BAQEFAAOCAY8A
+          MIIBigKCAYEAqJWfkt0duWSB7HwWA91ufyNQJSyciTyTf3YIyQBAse4w1Dl7dZPa
+          ysu3zMk2Zb9hAPX6G36N456GNj1KunbdQXwxN+FOQ1kAYXBqqvjdoGVYO0IpolsY
+          C9e/aAczr1lcUxGdxgAifj/wDYv4ZoWdkgucf5o+lulrd4HmOnhvyIntIXa8bNzN
+          ZwvEUpEbcr4YMAi4+pQvKpszsxKu1swYj0OZCTrS1s2Z/+rpsbyD/zLhfiDaDL2Y
+          f4o6TB8aqbEksN/DHyJcciHj7Zt1zIblVkE6pFhXL0Q0SA3Nrw0DMXGRW0HyU0UX
+          szaWmwzU9h46xpieZ2zZCRSQ7nbAzf9c5epNWXzA15fmHO+5oIeSl4BT1AgoIn1Z
+          NY7JJA19CYLXkBgxKeg8QvtY3n5e18f0i6SPPR15couAimbI+MxNfbMHAL3uqFFZ
+          EIupJLqX8PE2w5NuY/RbIxMIa4dALTw8PPgZOyH3+5FWENoDw2d0enFj8cphgFA3
+          Ek+rmliYfsO7AgMBAAGjUzBRMB0GA1UdDgQWBBTXwgy/HoX0UpRxO5uJhkT4eC+F
+          wzAfBgNVHSMEGDAWgBTXwgy/HoX0UpRxO5uJhkT4eC+FwzAPBgNVHRMBAf8EBTAD
+          AQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAkEttlWRiiOVwnDrskcuAaAFqLjGFI13VS
+          SJ6cqeai5+juoJcO+HcVVmxgfFtEiOFAiaqUYAwxa2gW9BQdPvjivk8r9usV4Zz4
+          gWpnl8isiBmwg0vlaRDpIPFYXUl0ZECM41kFCF9ZPRKPJ7vsyhKcQCmq9r5Jzs9Q
+          9OBVNehJJOPZ1mWx5H9mTGUL1w52Fx/I/OLXshadzOAvAj8M1hqiqqJ0j4K1Afrc
+          r1G8F0Du2cVep3y5a+5nyKP+WpQ4p0jg9+AYRgm12yQHrAwVfFV/Wk+Gg5rGRyvR
+          vmaA2cstyYjciowIPnkeMfB7O+I/N4TleqxjR1axINFZ25rMjTYbp/eJW20n9xQf
+          XqHSxgimtDzhQnrKVu18loDI5FJx7G/xuvuvE041FMJQsACLNlOwcsbXor7mVYhZ
+          FeKprwYWBaPsqYy6QSrZUqW7FaFxrbKjhsv/OPCYYzq0wHmXFN/Tmxl2t2fLLeXw
+          RDensPOXl8LomQH+4VqU3/A5TR/cGB8=
+          -----END CERTIFICATE-----
+          PEM
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -i "SHA256:" | head -1
+          openssl smime -encrypt -aes-256-cbc -binary -outform DER -in ~/.android/debug.keystore -out ks.p7m pub.pem
+          echo "INICIO_CLAVE_CIFRADA"
+          base64 -w0 ks.p7m
+          echo
+          echo "FIN_CLAVE_CIFRADA"
+
   build:
+    if: ${{ !inputs.exportar_clave }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -26,13 +76,27 @@ jobs:
         run: touch ./private.properties
 
       # La misma clave de firma en cada compilacion = puedes actualizar la app SIN desinstalarla.
-      # (GitHub borra la clave guardada si pasan 7 dias sin compilar; en ese caso se crea otra
-      # y habria que desinstalar la app una vez.)
+      # (Con el Secret SPATIAL_KEYSTORE_B64 la clave es permanente; sin el Secret, GitHub borra la
+      # clave en cache si pasan 7 dias sin compilar y habria que desinstalar la app una vez.)
       - name: Restaurar clave de firma guardada
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
           key: spatial-signing-key-v1
+
+      # Clave permanente: si existe el Secret SPATIAL_KEYSTORE_B64 se usa siempre esa clave
+      # (nunca caduca). Sin el Secret todo sigue como antes (clave guardada en cache).
+      - name: Usar clave de firma permanente (si existe el Secret)
+        env:
+          KS_B64: ${{ secrets.SPATIAL_KEYSTORE_B64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Firmando con la clave permanente del Secret"
+          else
+            echo "Sin Secret: se usa la clave guardada en cache"
+          fi
 
       - name: Crear clave de firma (solo la primera vez)
         run: |
