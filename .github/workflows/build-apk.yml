@@ -26,13 +26,27 @@ jobs:
         run: touch ./private.properties
 
       # La misma clave de firma en cada compilacion = puedes actualizar la app SIN desinstalarla.
-      # (GitHub borra la clave guardada si pasan 7 dias sin compilar; en ese caso se crea otra
-      # y habria que desinstalar la app una vez.)
+      # (Con el Secret SPATIAL_KEYSTORE_B64 la clave es permanente; sin el Secret, GitHub borra la
+      # clave en cache si pasan 7 dias sin compilar y habria que desinstalar la app una vez.)
       - name: Restaurar clave de firma guardada
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
           key: spatial-signing-key-v1
+
+      # Clave permanente: si existe el Secret SPATIAL_KEYSTORE_B64 se usa siempre esa clave
+      # (nunca caduca). Sin el Secret todo sigue como antes (clave guardada en cache).
+      - name: Usar clave de firma permanente (si existe el Secret)
+        env:
+          KS_B64: ${{ secrets.SPATIAL_KEYSTORE_B64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Firmando con la clave permanente del Secret"
+          else
+            echo "Sin Secret: se usa la clave guardada en cache"
+          fi
 
       - name: Crear clave de firma (solo la primera vez)
         run: |
