@@ -151,6 +151,7 @@ import chromahub.rhythm.app.ui.theme.MusicDimensions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -664,15 +665,11 @@ fun LibraryScreen(
     }
     
     val topAppBarState = rememberTopAppBarState()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topAppBarState)
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(topAppBarState)
     val globalCollapseBehavior by appSettings.headerCollapseBehavior.collectAsState()
     val shouldStartCollapsed = globalCollapseBehavior == 1
     
-    LaunchedEffect(shouldStartCollapsed) {
-        if (shouldStartCollapsed) {
-            topAppBarState.heightOffset = topAppBarState.heightOffsetLimit
-        }
-    }
+    // El encabezado de Biblioteca ahora es fijo y compacto: ya no hay estado colapsado que restaurar.
     
     var showPlaylistFabMenu by remember { mutableStateOf(false) }
 
@@ -1054,13 +1051,12 @@ fun LibraryScreen(
                     }
                 }
             ) {
-                Spacer(modifier = Modifier.height(5.dp))
-                
-                LargeTopAppBar(
+                TopAppBar(
+                expandedHeight = 56.dp,
                 navigationIcon = { },
                 title = {
-                    val collapsedFraction = scrollBehavior.state.collapsedFraction
-                    val fontSize = (24 + (32 - 24) * (1 - collapsedFraction)).sp
+                    // Tamaño visual fijo (no crece con la letra grande del sistema) para que "Biblioteca" nunca se parta
+                    val fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 26.dp.toSp() }
 
                     Text(
                         text = if (isStreamingMode && streamingServiceConnected && streamingServiceName.isNotBlank()) {
@@ -1072,7 +1068,9 @@ fun LibraryScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = fontSize
                         ),
-                        modifier = Modifier.padding(start = 14.dp)
+                        modifier = Modifier.padding(start = 0.dp),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 },
                 actions = {
@@ -1175,15 +1173,8 @@ fun LibraryScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
                                                 imageVector = sortIcon,
-                                                contentDescription = null,
+                                                contentDescription = sortText,
                                                 modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = sortText,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Icon(
@@ -1210,15 +1201,8 @@ fun LibraryScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
                                                 imageVector = RhythmIcons.Sort,
-                                                contentDescription = null,
+                                                contentDescription = sortText,
                                                 modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = sortText,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Icon(
@@ -1247,15 +1231,8 @@ fun LibraryScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
                                                 imageVector = RhythmIcons.Sort,
-                                                contentDescription = null,
+                                                contentDescription = sortText,
                                                 modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = sortText,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Icon(
@@ -1529,8 +1506,7 @@ fun LibraryScreen(
                     containerColor = Color.Transparent,
                     scrolledContainerColor = Color.Transparent
                 ),
-                scrollBehavior = scrollBehavior,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                scrollBehavior = scrollBehavior
             )
             }
         },
@@ -1563,7 +1539,7 @@ fun LibraryScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .padding(horizontal = 0.dp, vertical = 2.dp),
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 0.dp
@@ -1572,10 +1548,10 @@ fun LibraryScreen(
                     state = tabRowState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(8.dp)
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
                         .horizontalEdgeBlend(lazyListState = tabRowState, fadeWidth = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
                     items(
                         count = tabs.size,
@@ -1719,7 +1695,7 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(start = 10.dp, top = 0.dp, end = 10.dp),
+                    .padding(start = 4.dp, top = 0.dp, end = 4.dp),
                 shape = RoundedCornerShape(20.dp),
                 color = Color.Transparent,
                 shadowElevation = 0.dp
@@ -1756,7 +1732,7 @@ fun LibraryScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 if (currentTabId == "SONGS") {
                                     val categoryRowState = rememberLazyListState()
@@ -2700,7 +2676,7 @@ fun SingleCardSongsContent(
                 derivedStateOf { listState.shouldShowScrollbar() }
             }
             val animatedEndPadding by animateDpAsState(
-                targetValue = if (canScroll) 36.dp else 16.dp,
+                targetValue = if (canScroll) 12.dp else 8.dp,
                 animationSpec = tween(durationMillis = 200)
             )
             chromahub.rhythm.app.shared.presentation.components.common.KeepUnscrolledListAtTop(
@@ -2738,9 +2714,9 @@ fun SingleCardSongsContent(
                         } else m
                     },
                 contentPadding = PaddingValues(
-                    start = 16.dp,
+                    start = 8.dp,
                     end = animatedEndPadding,
-                    top = 16.dp,
+                    top = 8.dp,
                     bottom = bottomPadding + 80.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -3064,7 +3040,7 @@ fun SingleCardPlaylistsContent(
                 }
             }
             val animatedEndPadding by animateDpAsState(
-                targetValue = if (canScroll) 36.dp else 16.dp,
+                targetValue = if (canScroll) 12.dp else 8.dp,
                 animationSpec = tween(durationMillis = 200)
             )
 
@@ -3084,9 +3060,9 @@ fun SingleCardPlaylistsContent(
                     columns = GridCells.Fixed(columnsCount),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 16.dp,
+                        start = 8.dp,
                         end = animatedEndPadding,
-                        top = 16.dp,
+                        top = 8.dp,
                         bottom = bottomPadding + 80.dp
                     ),
                     horizontalArrangement = Arrangement.spacedBy(if (columnsCount >= 3) 6.dp else 4.dp),
@@ -3124,9 +3100,9 @@ fun SingleCardPlaylistsContent(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 16.dp,
+                        start = 8.dp,
                         end = animatedEndPadding,
-                        top = 16.dp,
+                        top = 8.dp,
                         bottom = bottomPadding + 80.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -3231,7 +3207,7 @@ fun SingleCardAlbumsContent(
                 }
             }
             val animatedEndPadding by animateDpAsState(
-                targetValue = if (canScroll) 36.dp else 16.dp,
+                targetValue = if (canScroll) 12.dp else 8.dp,
                 animationSpec = tween(durationMillis = 200)
             )
 
@@ -3251,9 +3227,9 @@ fun SingleCardAlbumsContent(
                     columns = GridCells.Fixed(columnsCount),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 16.dp,
+                        start = 8.dp,
                         end = animatedEndPadding,
-                        top = 16.dp,
+                        top = 8.dp,
                         bottom = bottomPadding + 80.dp
                     ),
                     horizontalArrangement = Arrangement.spacedBy(if (columnsCount >= 3) 6.dp else 4.dp),
@@ -3291,9 +3267,9 @@ fun SingleCardAlbumsContent(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 16.dp,
+                        start = 8.dp,
                         end = animatedEndPadding,
-                        top = 16.dp,
+                        top = 8.dp,
                         bottom = bottomPadding + 80.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -3686,11 +3662,11 @@ fun LibrarySongItem(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier.padding(end = 16.dp)
+            modifier = Modifier.padding(end = 12.dp)
         ) {
             Surface(
                 shape = rememberExpressiveShapeFor(
@@ -5213,7 +5189,7 @@ fun SingleCardArtistsContent(
             }
         }
         val animatedEndPadding by animateDpAsState(
-            targetValue = if (canScroll) 36.dp else 16.dp,
+            targetValue = if (canScroll) 12.dp else 8.dp,
             animationSpec = tween(durationMillis = 200)
         )
 
@@ -5233,9 +5209,9 @@ fun SingleCardArtistsContent(
                 columns = GridCells.Fixed(columnsCount),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
+                    start = 8.dp,
                     end = animatedEndPadding,
-                    top = 16.dp,
+                    top = 8.dp,
                     bottom = bottomPadding + 80.dp
                 ),
                 horizontalArrangement = Arrangement.spacedBy(if (columnsCount >= 3) 6.dp else 4.dp),
@@ -5286,9 +5262,9 @@ fun SingleCardArtistsContent(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
+                    start = 8.dp,
                     end = animatedEndPadding,
-                    top = 16.dp,
+                    top = 8.dp,
                     bottom = bottomPadding + 80.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -7066,16 +7042,16 @@ fun YearGroupedSongsContent(
             derivedStateOf { listState.shouldShowScrollbar() }
         }
         val animatedEndPadding by animateDpAsState(
-            targetValue = if (canScroll) 36.dp else 16.dp,
+            targetValue = if (canScroll) 12.dp else 8.dp,
             animationSpec = tween(durationMillis = 200)
         )
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 16.dp,
+                start = 8.dp,
                 end = animatedEndPadding,
-                top = 16.dp,
+                top = 8.dp,
                 bottom = bottomPadding + 80.dp
             ),
             verticalArrangement = Arrangement.spacedBy(0.dp)
