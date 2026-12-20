@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -154,7 +156,8 @@ fun UniversalSearchScreen(
     val coroutineScope = rememberCoroutineScope()
     val isTablet = windowScreenWidthDp() >= 600
     val isLandscapeTablet = isTablet && windowScreenWidthDp() > windowScreenHeightDp()
-    val horizontalPadding = if (isTablet) 32.dp else 24.dp
+    val horizontalPadding = if (isTablet) 32.dp else 8.dp
+    val searchBarPadding = if (isTablet) 32.dp else 16.dp
 
     var query by rememberSaveable { mutableStateOf(savedQuery) }
     val searchTextFieldState = rememberTextFieldState(query)
@@ -969,10 +972,10 @@ fun UniversalSearchScreen(
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = horizontalPadding),
+                        modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
+                            start = horizontalPadding,
+                            end = horizontalPadding,
                             top = statusBarsTop + 16.dp,
                             bottom = totalBottomPadding
                         ),
@@ -1011,11 +1014,10 @@ fun UniversalSearchScreen(
                                             text = stringResource(R.string.settings_tab_songs),
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)
+                                            modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
                                         )
 
                                         Column(
-                                            modifier = Modifier.padding(horizontal = 4.dp),
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             allSongs.forEachIndexed { index, item ->
@@ -1047,7 +1049,6 @@ fun UniversalSearchScreen(
                                                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 4.dp)
                                                     .clickable {
                                                         HapticUtils.performHapticFeedback(context, haptics, HapticType.HEAVY)
                                                         showAllSongsPage = true
@@ -1102,16 +1103,17 @@ fun UniversalSearchScreen(
                             }
                             if (allAlbums.isNotEmpty()) {
                                 item(key = "albums_header") {
-                                    Text(stringResource(R.string.settings_tab_albums), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp).animateItem())
+                                    Text(stringResource(R.string.settings_tab_albums), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp, top = 8.dp).animateItem())
                                 }
                                 item(key = "albums_grid") {
                                     val searchAlbumsRowState = rememberLazyListState()
                                     LazyRow(
                                         state = searchAlbumsRowState,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        contentPadding = PaddingValues(horizontal = horizontalPadding),
                                         modifier = Modifier
                                             .animateItem()
-                                            .horizontalEdgeBlend(lazyListState = searchAlbumsRowState, fadeWidth = 12.dp)
+                                            .bleedHorizontally(horizontalPadding)
                                     ) {
                                         items(allAlbums.size, key = { i -> "album_${allAlbums[i].title}_$i" }) { i ->
                                             SearchGridCard(item = allAlbums[i], haptics = haptics, context = context, isAlbum = true)
@@ -1136,16 +1138,17 @@ fun UniversalSearchScreen(
                             }
                             if (allArtists.isNotEmpty()) {
                                 item(key = "artists_header") {
-                                    Text(stringResource(R.string.settings_tab_artists), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp).animateItem())
+                                    Text(stringResource(R.string.settings_tab_artists), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp, top = 8.dp).animateItem())
                                 }
                                 item(key = "artists_grid") {
                                     val searchArtistsRowState = rememberLazyListState()
                                     LazyRow(
                                         state = searchArtistsRowState,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        contentPadding = PaddingValues(horizontal = horizontalPadding),
                                         modifier = Modifier
                                             .animateItem()
-                                            .horizontalEdgeBlend(lazyListState = searchArtistsRowState, fadeWidth = 12.dp)
+                                            .bleedHorizontally(horizontalPadding)
                                     ) {
                                         items(allArtists.size, key = { i -> "artist_${allArtists[i].title}_$i" }) { i ->
                                             SearchGridCard(item = allArtists[i], haptics = haptics, context = context, isAlbum = false)
@@ -1232,7 +1235,7 @@ fun UniversalSearchScreen(
                         Modifier.fillMaxWidth()
                     }
                 )
-                .padding(horizontal = horizontalPadding)
+                .padding(horizontal = searchBarPadding)
                 .padding(top = 16.dp, bottom = 12.dp)
                 .animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium))
                 .align(Alignment.BottomCenter)
@@ -1797,6 +1800,16 @@ data class SongSearchItem(
     val onClick: () -> Unit
 )
 
+/** Hace que una fila horizontal ocupe todo el ancho de la pantalla aunque la lista tenga margen lateral. */
+private fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
+    val bleedPx = bleed.roundToPx()
+    val maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + bleedPx * 2 else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = maxWidth))
+    layout(constraints.maxWidth, placeable.height) {
+        placeable.place(-bleedPx, 0)
+    }
+}
+
 private fun groupedSongItemShape(index: Int, totalCount: Int): RoundedCornerShape {
     return when {
         totalCount <= 1 -> RoundedCornerShape(24.dp)
@@ -1844,7 +1857,7 @@ fun UniversalSearchSongItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             M3ImageUtils.TrackImage(
@@ -1857,7 +1870,7 @@ fun UniversalSearchSongItem(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = 10.dp)
             ) {
                 Text(
                     text = title,
@@ -2088,7 +2101,7 @@ fun UniversalAllSongsPage(
     val miniPlayerBottomPadding = LocalMiniPlayerPadding.current.calculateBottomPadding()
     val contentBottomPadding = (miniPlayerBottomPadding + 20.dp).coerceAtLeast(96.dp)
     val isTablet = windowScreenWidthDp() >= 600
-    val horizontalPadding = if (isTablet) 32.dp else 24.dp
+    val horizontalPadding = if (isTablet) 32.dp else 8.dp
 
     CollapsibleHeaderScreen(
         title = stringResource(R.string.settings_tab_songs),
