@@ -101,6 +101,7 @@ import chromahub.rhythm.app.shared.presentation.components.common.rememberExpres
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -117,6 +118,10 @@ import androidx.compose.ui.Modifier
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
 import chromahub.rhythm.app.ui.UiConstants
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
@@ -1991,12 +1996,22 @@ private fun LocalNavigationContent(
     }
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize()) {
+            // Al abrir el reproductor la pantalla de atras se elimina (ExitTransition.None).
+            // Guardamos su ultima imagen para verla detras cuando se desliza el reproductor hacia abajo.
+            val behindPlayerLayer = rememberGraphicsLayer()
+            val playerRouteShown = remember { mutableStateOf(false) }
             // Main content
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
                 modifier = Modifier
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .drawWithContent {
+                        if (!playerRouteShown.value) {
+                            behindPlayerLayer.record { this@drawWithContent.drawContent() }
+                        }
+                        drawLayer(behindPlayerLayer)
+                    },
                 predictivePopEnterTransition = { swipeEdge ->
                     when {
                         targetState.destination.route == Screen.Player.route -> {
@@ -4140,6 +4155,10 @@ private fun LocalNavigationContent(
                     popEnterTransition = { EnterTransition.None },
                     popExitTransition = { ExitTransition.None }
                 ) {
+                    SideEffect { playerRouteShown.value = true }
+                    DisposableEffect(Unit) {
+                        onDispose { playerRouteShown.value = false }
+                    }
                     Box(modifier = Modifier.fillMaxSize())
                 }
 
