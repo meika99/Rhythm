@@ -35,6 +35,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -626,7 +629,7 @@ class MainActivity : AppCompatActivity() {
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .statusBarsPadding()
-                                .padding(top = 16.dp)
+                                .padding(top = 6.dp)
                         ) {
                             val scanProgressValue: Float? = remember(isStreamingMode, scanProgress, streamingSyncProgress) {
                                 if (isStreamingMode) {
@@ -724,6 +727,28 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
 
+                            // Texto corto de una sola linea para la pastilla compacta
+                            val scanCompactText = remember(isStreamingMode, scanProgress, streamingSyncProgress, scanLabelText) {
+                                val es = Locale.getDefault().language == "es"
+                                if (isStreamingMode) {
+                                    scanLabelText
+                                } else {
+                                    when (scanProgress.stage) {
+                                        is ScanPhase.Songs, is ScanPhase.Incremental ->
+                                            if (scanProgress.total > 0) {
+                                                (if (es) "Escaneando " else "Scanning ") + "${scanProgress.current}/${scanProgress.total}"
+                                            } else {
+                                                if (es) "Escaneando…" else "Scanning…"
+                                            }
+                                        is ScanPhase.SavingDb -> if (es) "Guardando…" else "Saving…"
+                                        is ScanPhase.Complete -> if (es) "Biblioteca actualizada" else "Library updated"
+                                        is ScanPhase.Error -> if (es) "Error al escanear" else "Scan error"
+                                        is ScanPhase.PermissionDenied -> if (es) "Falta permiso de almacenamiento" else "Storage permission required"
+                                        else -> if (es) "Escaneando…" else "Scanning…"
+                                    }
+                                }
+                            }
+
                             val swipeFraction = remember(swipeOffsetX.value, swipeOffsetY.value) {
                                 val maxDist = swipeThresholdPx * 1.5f
                                 val dist = maxOf(abs(swipeOffsetX.value), abs(swipeOffsetY.value))
@@ -793,40 +818,41 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         }
                                     },
-                                shape = RoundedCornerShape(22.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                tonalElevation = 4.dp,
-                                shadowElevation = 8.dp
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.82f),
+                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier.size(34.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        RhythmWavyProgressLoader(
-                                            progress = scanProgressValue,
-                                            modifier = Modifier.fillMaxSize(),
-                                            indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    if (scanProgressValue != null) {
+                                        CircularProgressIndicator(
+                                            progress = { scanProgressValue },
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                        )
+                                    } else {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                                         )
                                     }
-
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = scanLabelText,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                        )
-                                        Text(
-                                            text = scanStatusText,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
+                                    Text(
+                                        text = scanCompactText,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                             }
                         }
